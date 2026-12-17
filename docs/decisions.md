@@ -285,3 +285,37 @@ What it leaves out:
 - A run can pass its limit by what CBMC allocates in 100 ms.
 - The memory of the driver itself, and of the Zig build that writes the C.
 
+## 20. The drivers of one user share slots of memory (2026-12-17)
+
+Before a run of CBMC starts, its driver locks one slot file for each GiB of the run's memory limit.
+The slots are in Zig's global cache, so every driver of the user shares them. The owner chose this
+through the question prompt. sapo's own `zig build examples` had started three drivers at once,
+and each took half of the machine's memory as its total (decision 19).
+
+- `add_proofs` gives the driver `--memory-slots=<global cache>/sapo/memory-slots`. A driver
+  locks slots `0..n`, where n is its `--memory-total` in GiB, rounded up.
+- A run takes all of its slots or none. The slots replace the driver's own sum of the limits of
+  its runs.
+- When the next run to report has not started, the slots that it needs belong to other drivers.
+  The driver then tries again every 100 ms, and writes once that it waits. After an hour it stops
+  with exit status 2.
+- The lock belongs to the open file, not to the process: Zig takes it with `O_EXLOCK` on macOS and
+  `flock` on Linux. So two runs of one driver exclude each other, and the kernel unlocks the slots
+  of a driver that dies.
+
+On 2026-12-17, with the slots, one of the three drivers of `zig build examples` waited for the
+slots of another.
+
+The alternatives refused:
+
+- Start a run only when the machine's free memory holds its limit. Two drivers can see the same
+  free memory at once, and a run grows after it starts.
+- Make the drivers of one build wait for each other. Two builds still run at once.
+
+What it leaves out:
+
+- A slot holds 1 GiB, so a run with a limit of 300 MiB holds a whole slot.
+- A large run can wait while small runs take each slot that comes free.
+- Two users, or two global caches of Zig, share no slots.
+- CBMC that outlives a driver that died holds memory that no slot counts.
+

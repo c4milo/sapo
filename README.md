@@ -197,9 +197,10 @@ value behind a pointer inside an argument. Kani's `modifies` and `old` have no e
   `.unwind`, CBMC unrolls each loop until it ends, and a loop whose count depends on an input does
   not end. sapo stops CBMC after 600 s on one proof and reports NOT DECIDED; `.timeout_seconds`
   of `add_proofs` sets another limit.
-- A run of CBMC holds at most 4096 MiB, and the runs at once hold at most half of the machine's
-  memory. sapo stops a run past its limit and reports NOT DECIDED. Each result line ends with the
-  proof's peak, so set `.memory_mib` from it.
+- A run of CBMC holds at most 4096 MiB. The runs of all the user's builds at once hold at most
+  half of the machine's memory, in slots of 1 GiB that they share. sapo stops a run past its
+  limit and reports NOT DECIDED. Each result line ends with the proof's peak, so set
+  `.memory_mib` from it.
 - The solver's time grows fast with the bytes a proof leaves free. A proof that holds stdx's UTF-8
   check to a simpler one took 3 s at 8 bytes, 42 s at 16 and 351 s at 24. Fix a length where
   you can: a length the proof leaves free makes each index a choice among all the bytes.

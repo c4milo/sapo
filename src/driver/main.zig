@@ -11,6 +11,7 @@ const rewrite = @import("rewrite.zig");
 const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
 const main_runs = @import("main_runs.zig");
+const memory_slots = @import("memory_slots.zig");
 const Runs = main_runs.Runs;
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
@@ -32,6 +33,9 @@ const usage =
     \\options:
     \\  --c=<file.c>        the C of the proof build
     \\  --zig-lib=<dir>     Zig's lib directory, which holds zig.h and std
+    \\  --memory-slots=<dir>
+    \\                      the slots of memory that every run of sapo shares; add_proofs
+    \\                      gives a directory in Zig's global cache
     \\  --module=<file>     the root file of a module the proofs use; give one for each module
     \\  --proof=<name>      prove only this proof; give it again for each other proof
     \\  --cbmc=<program>    the CBMC program (default: cbmc)
@@ -55,6 +59,8 @@ const usage =
 pub const Arguments = struct {
     c_path: []const u8 = "",
     zig_lib: []const u8 = "",
+    /// The directory of the slots of memory that every driver shares (decision 20).
+    memory_slots: []const u8 = "",
     modules: []const []const u8 = &.{},
     proofs: []const []const u8 = &.{},
     cbmc_program: []const u8 = "cbmc",
@@ -111,6 +117,7 @@ pub fn run(context: *const Context, given: []const []const u8) !u8 {
             error.UnknownArgument => "an argument is not an option sapo knows",
             error.MissingC => "--c=<file.c> is missing",
             error.MissingZigLib => "--zig-lib=<dir> is missing",
+            error.MissingMemorySlots => "--memory-slots=<dir> is missing",
             error.InvalidNumber => "--object-bits and --timeout take a number, and --jobs a number above 0",
             error.UnknownSolver => "--solver takes minisat, cadical or kissat",
         };
@@ -125,6 +132,7 @@ pub const ArgumentError = error{
     UnknownArgument,
     MissingC,
     MissingZigLib,
+    MissingMemorySlots,
     InvalidNumber,
     UnknownSolver,
 } || Allocator.Error;
@@ -143,6 +151,7 @@ pub fn parse_arguments(arena: Allocator, given: []const []const u8) ArgumentErro
     }
     if (arguments.c_path.len == 0) return error.MissingC;
     if (arguments.zig_lib.len == 0) return error.MissingZigLib;
+    if (arguments.memory_slots.len == 0) return error.MissingMemorySlots;
     arguments.modules = modules.items;
     arguments.proofs = proofs.items;
     return arguments;
@@ -154,6 +163,8 @@ fn parse_path(arguments: *Arguments, argument: []const u8) ArgumentError!void {
         arguments.c_path = value;
     } else if (value_of(argument, "--zig-lib=")) |value| {
         arguments.zig_lib = value;
+    } else if (value_of(argument, "--memory-slots=")) |value| {
+        arguments.memory_slots = value;
     } else if (value_of(argument, "--cbmc=")) |value| {
         arguments.cbmc_program = value;
     } else if (value_of(argument, "--work=")) |value| {
@@ -272,10 +283,19 @@ fn run_proofs(
     const cwd = try std.process.currentPathAlloc(context.io, arena);
     const selected = try select(arena, proofs, arguments.proofs);
     const limits = try main_runs.memory_limits(context, arguments, selected) orelse return exit_unusable;
-    var runs: Runs = try .init(arena, context.io, selected.len, jobs_of(arguments), limits.total_mib);
+    var slots = memory_slots.Slots.open(context.io, arguments.memory_slots, limits.total_mib) catch |failure| {
+        try context.errors.print("sapo: cannot open the memory slots at {s}: {s}\n", .{ arguments.memory_slots, @errorName(failure) });
+        return exit_unusable;
+    };
+    defer slots.close(context.io);
+    var runs: Runs = try .init(arena, context.io, selected.len, jobs_of(arguments), &slots);
     var passed: usize = 0;
     for (selected, 0..) |proof, index| {
-        try start_runs(context, &runs, limits.arguments, rewritten_path, selected, index);
+        main_runs.start_runs(context, &runs, limits.arguments, rewritten_path, selected, index) catch |failure| {
+            runs.cancel(index);
+            if (failure != error.MemoryWaitTooLong) try context.errors.print("sapo: cannot lock the memory of a run: {s}\n", .{@errorName(failure)});
+            return exit_unusable;
+        };
         const proved = runs.finish(index) catch |failure| {
             runs.cancel(index + 1);
             try context.errors.print("sapo: cannot run {s}: {s}\n", .{ arguments.cbmc_program, @errorName(failure) });
@@ -316,31 +336,13 @@ fn select(arena: Allocator, proofs: []const manifest.Proof, wanted: []const []co
     return selected.items;
 }
 
-/// Starts the runs that may go on beside run `index`: at most `jobs` from `index` on, while their
-/// memory limits fit in the total. Each run before `index` was released, so run `index` fits.
-fn start_runs(
-    context: *const Context,
-    runs: *Runs,
-    arguments: Arguments,
-    rewritten_path: []const u8,
-    selected: []const manifest.Proof,
-    index: usize,
-) Allocator.Error!void {
-    while (runs.started < selected.len and runs.started < index + runs.jobs) {
-        const options = try cbmc_options(context.arena, arguments, context.features, rewritten_path, selected[runs.started]);
-        if (!runs.has_memory_for(options.memory_mib)) break;
-        runs.start(options);
-    }
-    std.debug.assert(runs.started > index);
-}
-
 fn jobs_of(arguments: Arguments) u32 {
     if (arguments.jobs) |jobs| return jobs;
     const count = std.Thread.getCpuCount() catch 1;
     return @intCast(@min(count, std.math.maxInt(u32)));
 }
 
-fn cbmc_options(
+pub fn cbmc_options(
     arena: Allocator,
     arguments: Arguments,
     features: CpuFeatures,
@@ -389,6 +391,7 @@ test {
     _ = @import("locate.zig");
     _ = @import("main_runs.zig");
     _ = @import("memory.zig");
+    _ = @import("memory_slots.zig");
     _ = @import("cbmc_process.zig");
     _ = @import("replay.zig");
 }
@@ -399,15 +402,26 @@ test "parse_arguments reads the solver, the jobs and the memory, and refuses 0 f
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const arguments = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--solver=cadical", "--jobs=3", "--memory=512", "--memory-total=2048" });
+    const arguments = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--solver=cadical", "--jobs=3", "--memory=512", "--memory-total=2048" });
     try testing.expectEqual(.cadical, arguments.solver);
     try testing.expectEqual(3, arguments.jobs.?);
     try testing.expectEqual(512, arguments.memory_mib.?);
     try testing.expectEqual(2048, arguments.memory_total_mib.?);
     for ([_][]const u8{ "--jobs=0", "--memory=0", "--memory-total=0" }) |zero| {
-        try testing.expectError(error.InvalidNumber, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", zero }));
+        try testing.expectError(error.InvalidNumber, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", zero }));
     }
-    try testing.expectError(error.UnknownSolver, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--solver=z3" }));
+    try testing.expectError(error.UnknownSolver, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--solver=z3" }));
+}
+
+test "parse_arguments refuses arguments without the C, Zig's lib or the memory slots" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try testing.expectEqualStrings("/slots", (try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" })).memory_slots);
+    try testing.expectError(error.ExpectedVerify, parse_arguments(arena, &.{ "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" }));
+    try testing.expectError(error.MissingC, parse_arguments(arena, &.{ "verify", "--zig-lib=/lib", "--memory-slots=/slots" }));
+    try testing.expectError(error.MissingZigLib, parse_arguments(arena, &.{ "verify", "--c=p.c", "--memory-slots=/slots" }));
+    try testing.expectError(error.MissingMemorySlots, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib" }));
 }
 
 test "cbmc_options takes the solver of the proof first, then the solver of the arguments" {

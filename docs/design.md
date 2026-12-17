@@ -129,6 +129,9 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - Each run of CBMC may hold the proof's `.memory_mib`, else `--memory`, else 4096 MiB. The runs
   that go on hold at most `--memory-total` at once, half of the machine's memory by default
   (decision 19).
+- Before a run starts, `memory_slots.zig` locks one slot file for each GiB of its limit, in a
+  directory of Zig's global cache that every driver of the user shares (decision 20). So the
+  total holds for the runs of all drivers together.
 - `cbmc_process.zig` waits for CBMC's output in slices of 100 ms. After each slice, `memory.zig`
   reads the run's memory, and the driver adds the output it holds from the run. A run past its
   limit stops, and the verdict is NOT DECIDED. Each result line gives the run's peak in MiB.

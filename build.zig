@@ -123,6 +123,9 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     run.addArg("verify");
     run.addPrefixedFileArg("--c=", object.getEmittedBin());
     run.addPrefixedDirectoryArg("--zig-lib=", .{ .cwd_relative = b.graph.zig_lib_directory.path orelse "." });
+    // Every build of the user shares Zig's global cache, so every driver shares these slots.
+    const slots = b.graph.global_cache_root.join(b.allocator, &.{ "sapo", "memory-slots" }) catch @panic("OOM");
+    run.addArg(b.fmt("--memory-slots={s}", .{slots}));
     run.addPrefixedFileArg("--module=", options.root_source_file);
     run.addPrefixedFileArg("--module=", parts.proof_root);
     if (parts.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);

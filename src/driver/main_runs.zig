@@ -1,5 +1,5 @@
 //! The runs of CBMC that the driver keeps going at once: at most `--jobs` (decision 12), and only
-//! while their memory limits sum to at most `--memory-total` (decision 19). It is a piece of
+//! while the slots of their memory limits are free (decisions 19 and 20). It is a piece of
 //! `main.zig`.
 
 const std = @import("std");
@@ -9,9 +9,22 @@ const cbmc = @import("cbmc.zig");
 const main = @import("main.zig");
 const manifest = @import("manifest.zig");
 const memory = @import("memory.zig");
+const memory_slots = @import("memory_slots.zig");
 
 /// The part of the machine's memory that the runs of CBMC may hold at once by default: one half.
 pub const memory_total_divisor = 2;
+
+/// How long the driver waits for slots that other drivers hold, when no run of its own goes on.
+pub const memory_wait_seconds_max = 3600;
+
+/// How often the driver tries again to lock the slots that other drivers hold.
+pub const memory_wait_ms = 100;
+
+/// The tries of one wait for the slots that other drivers hold.
+pub const memory_wait_tries_max = memory_wait_seconds_max * std.time.ms_per_s / memory_wait_ms;
+
+/// The tries of a wait in a test: a test that waits longer has lost a slot.
+const test_wait_tries_max = 50;
 
 /// What one run of CBMC gave, and the seconds it took.
 pub const Proved = struct {
@@ -19,48 +32,78 @@ pub const Proved = struct {
     seconds: f64,
 };
 
-/// The runs of CBMC, at most `jobs` at once (decision 12), whose memory limits sum to at most
-/// `memory_total_mib` (decision 19). Each run has an arena of its own, since runs go on at once,
-/// and the report reads the runs in the order of the proofs.
+/// The runs of CBMC, at most `jobs` at once (decision 12). Each run holds the slots of its memory
+/// limit while it goes on (decisions 19 and 20). Each run has an arena of its own, since runs go on
+/// at once, and the report reads the runs in the order of the proofs.
 pub const Runs = struct {
+    arena: Allocator,
     io: Io,
     jobs: u32,
-    memory_total_mib: u64,
-    /// The sum of the memory limits of the runs that started and are not released.
-    memory_held_mib: u64 = 0,
+    slots: *const memory_slots.Slots,
     arenas: []std.heap.ArenaAllocator,
     futures: []Io.Future(cbmc.RunError!Proved),
-    /// The memory limit of each run that started.
-    memory_mib: []u32,
+    /// The slots that each run holds while it goes on.
+    held: [][]Io.File,
+    /// Room for the slots of the next run, until the run holds them.
+    trial: []Io.File,
+    /// The tries of one wait for the slots that other drivers hold.
+    wait_tries_max: usize = memory_wait_tries_max,
     /// The runs started so far: runs `0..started`.
     started: usize = 0,
 
-    pub fn init(arena: Allocator, io: Io, count: usize, jobs: u32, memory_total_mib: u32) Allocator.Error!Runs {
+    pub fn init(arena: Allocator, io: Io, count: usize, jobs: u32, slots: *const memory_slots.Slots) Allocator.Error!Runs {
         std.debug.assert(jobs > 0);
-        std.debug.assert(memory_total_mib > 0);
+        std.debug.assert(slots.count > 0);
+        const held = try arena.alloc([]Io.File, count);
+        @memset(held, &.{});
         return .{
+            .arena = arena,
             .io = io,
             .jobs = jobs,
-            .memory_total_mib = memory_total_mib,
+            .slots = slots,
             .arenas = try arena.alloc(std.heap.ArenaAllocator, count),
             .futures = try arena.alloc(Io.Future(cbmc.RunError!Proved), count),
-            .memory_mib = try arena.alloc(u32, count),
+            .held = held,
+            .trial = try arena.alloc(Io.File, slots.count),
         };
     }
 
-    /// Whether a run with the memory limit `memory_mib` fits beside the runs that hold memory now.
-    pub fn has_memory_for(runs: *const Runs, memory_mib: u32) bool {
-        std.debug.assert(memory_mib <= runs.memory_total_mib);
-        return runs.memory_held_mib + memory_mib <= runs.memory_total_mib;
+    /// Locks the slots of `memory_mib` for the next run: all of them or none (decision 20). True
+    /// when the run holds them.
+    pub fn take_memory(runs: *Runs, memory_mib: u32) (Io.File.OpenError || Allocator.Error)!bool {
+        std.debug.assert(runs.started < runs.futures.len);
+        std.debug.assert(runs.held[runs.started].len == 0);
+        const trial = runs.trial[0..memory_slots.slots_of(memory_mib)];
+        if (!try runs.slots.take(runs.io, trial)) return false;
+        errdefer Io.File.closeMany(runs.io, trial);
+        runs.held[runs.started] = try runs.arena.dupe(Io.File, trial);
+        return true;
     }
 
-    /// Starts the next run. A host with no room for another task runs it before this returns.
+    /// Locks the slots of `memory_mib` for the next run while no run of this driver goes on: the
+    /// slots that are not free belong to other drivers. It tries again every `memory_wait_ms`, and
+    /// writes once that it waits.
+    pub fn wait_for_memory(runs: *Runs, errors: *Io.Writer, memory_mib: u32) !void {
+        for (0..runs.wait_tries_max) |tries| {
+            if (try runs.take_memory(memory_mib)) return;
+            if (tries == 0) {
+                try errors.print("sapo: waiting for memory that other runs of sapo hold\n", .{});
+                try errors.flush();
+            }
+            const wait: Io.Clock.Duration = .{ .raw = .fromMilliseconds(memory_wait_ms), .clock = .awake };
+            try wait.sleep(runs.io);
+        }
+        const seconds = runs.wait_tries_max * memory_wait_ms / std.time.ms_per_s;
+        try errors.print("sapo: waited {d} s for memory that other runs of sapo hold\n", .{seconds});
+        return error.MemoryWaitTooLong;
+    }
+
+    /// Starts the next run, which holds the slots of its memory limit. A host with no room for
+    /// another task runs it before this returns.
     pub fn start(runs: *Runs, options: cbmc.Options) void {
         std.debug.assert(runs.started < runs.futures.len);
-        std.debug.assert(runs.has_memory_for(options.memory_mib));
+        std.debug.assert(runs.held[runs.started].len == memory_slots.slots_of(options.memory_mib));
         const index = runs.started;
-        runs.memory_mib[index] = options.memory_mib;
-        runs.memory_held_mib += options.memory_mib;
         runs.arenas[index] = .init(std.heap.page_allocator);
         const arena_state = &runs.arenas[index];
         runs.futures[index] = runs.io.concurrent(prove, .{ arena_state, runs.io, options }) catch .{
@@ -75,11 +118,12 @@ pub const Runs = struct {
         return runs.futures[index].await(runs.io);
     }
 
-    /// Frees what run `index` read, once the report holds it, and its share of the memory total.
+    /// Frees what run `index` read, once the report holds it, and unlocks its slots.
     pub fn release(runs: *Runs, index: usize) void {
         std.debug.assert(index < runs.started);
         runs.arenas[index].deinit();
-        runs.memory_held_mib -= runs.memory_mib[index];
+        Io.File.closeMany(runs.io, runs.held[index]);
+        runs.held[index] = &.{};
     }
 
     /// Stops each run from `first` on that started, and frees what each read.
@@ -98,6 +142,27 @@ fn prove(arena_state: *std.heap.ArenaAllocator, io: Io, options: cbmc.Options) c
     return .{ .outcome = outcome, .seconds = @as(f64, @floatFromInt(elapsed.nanoseconds)) / std.time.ns_per_s };
 }
 
+/// Starts the runs that may go on beside run `index`: at most `jobs` from `index` on, while the
+/// slots of their memory limits are free (decision 20). Each run before `index` was released. So
+/// when run `index` has not started, the slots it waits for belong to other drivers.
+pub fn start_runs(
+    context: *const main.Context,
+    runs: *Runs,
+    arguments: main.Arguments,
+    rewritten_path: []const u8,
+    selected: []const manifest.Proof,
+    index: usize,
+) !void {
+    while (runs.started < selected.len and runs.started < index + runs.jobs) {
+        const options = try main.cbmc_options(context.arena, arguments, context.features, rewritten_path, selected[runs.started]);
+        if (runs.started == index) {
+            try runs.wait_for_memory(context.errors, options.memory_mib);
+        } else if (!try runs.take_memory(options.memory_mib)) break;
+        runs.start(options);
+    }
+    std.debug.assert(runs.started > index);
+}
+
 /// The memory total of a run of the driver, and the arguments with `--memory` set: to the user's
 /// value, or else to the default, lowered to the total where the total is smaller.
 pub const MemoryLimits = struct {
@@ -113,6 +178,10 @@ pub fn memory_limits(context: *const main.Context, given: main.Arguments, select
         try context.errors.print("sapo: cannot read the memory of this machine; pass --memory-total\n", .{});
         return null;
     };
+    if (total_mib > memory_slots.memory_total_mib_max) {
+        try context.errors.print("sapo: --memory-total={d} is over the {d} MiB that the memory slots hold\n", .{ total_mib, memory_slots.memory_total_mib_max });
+        return null;
+    }
     // The default limit of a run cannot be over the total. A limit that the user gave can, and the
     // driver then refuses it.
     const default_mib = arguments.memory_mib orelse @min(cbmc.memory_mib_default, total_mib);
@@ -126,12 +195,12 @@ pub fn memory_limits(context: *const main.Context, given: main.Arguments, select
     return .{ .total_mib = total_mib, .arguments = arguments };
 }
 
-/// Half of the machine's memory in MiB, the default of `--memory-total`, or null when the system
-/// does not say.
+/// Half of the machine's memory in MiB, at most what the memory slots hold: the default of
+/// `--memory-total`. Null when the system does not say.
 fn half_of_machine() ?u32 {
     const bytes = memory.machine_bytes() orelse return null;
     const mib = bytes / memory_total_divisor / memory.mib_bytes;
-    return @intCast(@min(@max(mib, 1), std.math.maxInt(u32)));
+    return @intCast(@min(@max(mib, 1), memory_slots.memory_total_mib_max));
 }
 
 // Tests.
@@ -158,20 +227,123 @@ test "memory_limits lowers the default limit to the total, and refuses a limit o
     errors.end = 0;
     try testing.expectEqual(null, try memory_limits(&context, .{ .memory_total_mib = 1000, .memory_mib = 4096 }, &.{plain}));
     try testing.expectStringStartsWith(errors.buffered(), "sapo: proof_plain may hold 4096 MiB");
+    errors.end = 0;
+    try testing.expectEqual(null, try memory_limits(&context, .{ .memory_total_mib = memory_slots.memory_total_mib_max + 1 }, &.{plain}));
+    try testing.expectStringStartsWith(errors.buffered(), "sapo: --memory-total=1048577 is over the 1048576 MiB");
 }
 
-test "Runs starts a run only while the memory limits of the held runs fit in the total" {
+test "Runs holds the slots of a run until its release, and waits for slots that another driver holds" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    var runs: Runs = try .init(arena_state.allocator(), testing.io, 2, 2, 1000);
-    try testing.expect(runs.has_memory_for(1000));
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fs.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "slots" });
+    const two_slots = 2 * memory_slots.slot_mib;
+    var slots: memory_slots.Slots = try .open(testing.io, path, two_slots);
+    defer slots.close(testing.io);
+    // A second open of the directory stands for another driver.
+    var other: memory_slots.Slots = try .open(testing.io, path, two_slots);
+    defer other.close(testing.io);
+    var runs: Runs = try .init(arena, testing.io, 2, 2, &slots);
+    runs.wait_tries_max = test_wait_tries_max;
     // /bin/sh runs /dev/null as an empty script, and exits at once.
-    runs.start(.{ .program = "/bin/sh", .c_path = "/dev/null", .zig_lib = "/", .entry = "sapo_proof_a", .memory_mib = 600, .features = .{} });
-    try testing.expect(!runs.has_memory_for(401));
-    try testing.expect(runs.has_memory_for(400));
+    const options: cbmc.Options = .{ .program = "/bin/sh", .c_path = "/dev/null", .zig_lib = "/", .entry = "sapo_proof_a", .memory_mib = two_slots, .features = .{} };
+
+    try testing.expect(try runs.take_memory(two_slots));
+    runs.start(options);
+    var one: [1]Io.File = undefined;
+    try testing.expect(!try other.take(testing.io, &one));
     _ = try runs.finish(0);
     runs.release(0);
-    try testing.expect(runs.has_memory_for(1000));
+    try testing.expect(try other.take(testing.io, &one));
+
+    const Unlock = struct {
+        fn after_a_while(io: Io, files: []Io.File) void {
+            const wait: Io.Clock.Duration = .{ .raw = .fromMilliseconds(3 * memory_wait_ms), .clock = .awake };
+            wait.sleep(io) catch {};
+            Io.File.closeMany(io, files);
+        }
+    };
+    var unlock = try testing.io.concurrent(Unlock.after_a_while, .{ testing.io, &one });
+    var errors_buffer: [128]u8 = undefined;
+    var errors: Io.Writer = .fixed(&errors_buffer);
+    try runs.wait_for_memory(&errors, two_slots);
+    unlock.await(testing.io);
+    try testing.expectEqualStrings("sapo: waiting for memory that other runs of sapo hold\n", errors.buffered());
+    runs.start(options);
+    _ = try runs.finish(1);
+    runs.release(1);
+}
+
+test "wait_for_memory stops after its tries while another driver keeps the slots" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fs.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "slots" });
+    var slots: memory_slots.Slots = try .open(testing.io, path, memory_slots.slot_mib);
+    defer slots.close(testing.io);
+    var other: memory_slots.Slots = try .open(testing.io, path, memory_slots.slot_mib);
+    defer other.close(testing.io);
+    var one: [1]Io.File = undefined;
+    try testing.expect(try other.take(testing.io, &one));
+    defer Io.File.closeMany(testing.io, &one);
+
+    var runs: Runs = try .init(arena, testing.io, 1, 1, &slots);
+    // Ten tries of 100 ms: a wait of 1 s.
+    runs.wait_tries_max = 10;
+    var errors_buffer: [160]u8 = undefined;
+    var errors: Io.Writer = .fixed(&errors_buffer);
+    try testing.expectError(error.MemoryWaitTooLong, runs.wait_for_memory(&errors, memory_slots.slot_mib));
+    try testing.expectEqualStrings(
+        \\sapo: waiting for memory that other runs of sapo hold
+        \\sapo: waited 1 s for memory that other runs of sapo hold
+        \\
+    , errors.buffered());
+}
+
+test "start_runs waits for the slots of the first run, and stops at a later run with no slot" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fs.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "slots" });
+    var slots: memory_slots.Slots = try .open(testing.io, path, memory_slots.slot_mib);
+    defer slots.close(testing.io);
+    var other: memory_slots.Slots = try .open(testing.io, path, memory_slots.slot_mib);
+    defer other.close(testing.io);
+    var one: [1]Io.File = undefined;
+    try testing.expect(try other.take(testing.io, &one));
+
+    var out_buffer: [64]u8 = undefined;
+    var errors_buffer: [128]u8 = undefined;
+    var out: Io.Writer = .fixed(&out_buffer);
+    var errors: Io.Writer = .fixed(&errors_buffer);
+    const context: main.Context = .{ .arena = arena, .io = testing.io, .out = &out, .errors = &errors, .features = .{} };
+    // /bin/sh runs /dev/null as an empty script, and exits at once.
+    const arguments: main.Arguments = .{ .c_path = "p.c", .zig_lib = "/", .memory_slots = path, .cbmc_program = "/bin/sh", .memory_mib = memory_slots.slot_mib };
+    const proof: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false };
+    var runs: Runs = try .init(arena, testing.io, 2, 2, &slots);
+    runs.wait_tries_max = test_wait_tries_max;
+
+    const Unlock = struct {
+        fn after_a_while(io: Io, files: []Io.File) void {
+            const wait: Io.Clock.Duration = .{ .raw = .fromMilliseconds(3 * memory_wait_ms), .clock = .awake };
+            wait.sleep(io) catch {};
+            Io.File.closeMany(io, files);
+        }
+    };
+    var unlock = try testing.io.concurrent(Unlock.after_a_while, .{ testing.io, &one });
+    try start_runs(&context, &runs, arguments, "/dev/null", &.{ proof, proof }, 0);
+    unlock.await(testing.io);
+    // Run 0 holds the one slot, so run 1 waits for run 0 to end.
+    try testing.expectEqual(1, runs.started);
+    try testing.expectEqualStrings("sapo: waiting for memory that other runs of sapo hold\n", errors.buffered());
+    _ = try runs.finish(0);
+    runs.release(0);
 }
 
 test "Runs runs up to jobs programs at once, and gives each result by its index" {
@@ -185,9 +357,14 @@ test "Runs runs up to jobs programs at once, and gives each result by its index"
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const script = try std.fs.path.join(arena, &.{ root, "wait.sh" });
     const count = 4;
-    var runs: Runs = try .init(arena, testing.io, count, count, count * cbmc.memory_mib_default);
+    var slots: memory_slots.Slots = try .open(testing.io, try std.fs.path.join(arena, &.{ root, "slots" }), count * cbmc.memory_mib_default);
+    defer slots.close(testing.io);
+    var runs: Runs = try .init(arena, testing.io, count, count, &slots);
     const started = Io.Timestamp.now(testing.io, .awake);
-    for (0..count) |_| runs.start(.{ .program = "/bin/sh", .c_path = script, .zig_lib = root, .entry = "sapo_proof_a", .features = .{} });
+    for (0..count) |_| {
+        try testing.expect(try runs.take_memory(cbmc.memory_mib_default));
+        runs.start(.{ .program = "/bin/sh", .c_path = script, .zig_lib = root, .entry = "sapo_proof_a", .features = .{} });
+    }
     for (0..count) |index| {
         const proved = try runs.finish(index);
         try testing.expect(!proved.outcome.complete);
