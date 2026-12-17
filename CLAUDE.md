@@ -82,7 +82,8 @@ does not compile counts as neither.
   compiles each one and expects the error that `build.zig` names.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
   proofs, and exports each proof as `sapo_<name>`.
-- `src/driver/`: the driver. `main.zig` reads the arguments, `manifest.zig` reads the proofs from
+- `src/driver/`: the driver. `main.zig` reads the arguments, `main_runs.zig` keeps up to
+  `--jobs` runs of CBMC going at once, `manifest.zig` reads the proofs from
   the C, `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig
   line, `checks.zig` and `assembly.zig` rewrite statements, `stubs.zig` reads the stubs and writes
   their jumps, `rewrite.zig` writes the C that CBMC reads, `cbmc.zig` runs CBMC and reads its
