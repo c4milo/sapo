@@ -241,7 +241,9 @@ A proof with loop invariants runs five steps, under the proof's memory limit and
    function got a nondeterministic write set. In one proof, CBMC then held 7 GiB in 2 minutes.
 4. `goto-instrument --dfcc sapo_<proof> --apply-loop-contracts --loop-contracts-file <json>` puts
    the contracts on their loops. `--disable-loop-contracts-side-effect-check` lets the invariant
-   call `holds`, because the driver checked that `holds` writes only its own locals.
+   call `holds`, because the driver checked that `holds` writes only its own locals. `--dfcc`
+   gives each static variable any value when the proof starts, so `--nondet-static-matching '^$'`
+   keeps each one at its first value, as in a proof without contracts.
 5. CBMC proves the goto program. `--unwindset` bounds the loop of CBMC's library that walks a write
    set, at the most places of one contract and one more, with an unwinding assertion.
 

@@ -241,8 +241,8 @@ pub fn build(b: *std.Build) void {
     const loop_invariant = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/loop_invariant.zig") });
     loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n" });
     loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:14: note: [invariant] a pass of the loop breaks the loop invariant\n" });
-    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:69: note: [modifies] the loop writes memory that .modifies does not name\n" });
-    loop_invariant.addCheck(.{ .expect_stdout_match = "sapo: 6 of 6 proofs gave the result they expect\n" });
+    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:91: note: [modifies] the loop writes memory that .modifies does not name\n" });
+    loop_invariant.addCheck(.{ .expect_stdout_match = "sapo: 7 of 7 proofs gave the result they expect\n" });
     examples_step.dependOn(&loop_invariant.step);
     // A proof in the struct `proofs` reaches a private function, and the report names its line.
     const private = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/private.zig") });

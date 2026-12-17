@@ -31,6 +31,28 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
     sapo.loop_invariant(count_below, count_below_holds, .{ .values = &.{ "index", "limit", "total" } }),
 } };
 
+/// The most passes of `count_passes`. A global keeps its first value in a proof with loop
+/// invariants, as in each other proof.
+var passes_max: u32 = 10;
+
+fn count_passes() u32 {
+    var index: u32 = 0;
+    while (index < passes_max) : (index += 1) {}
+    return index;
+}
+
+fn count_passes_holds(index: u32) bool {
+    return index <= 10;
+}
+
+pub fn proof_count_passes_reads_a_global() void {
+    sapo.assert(count_passes() == 10, "the loop runs passes_max passes");
+}
+
+pub const proof_count_passes_reads_a_global_options: sapo.Options = .{ .loop_invariants = &.{
+    sapo.loop_invariant(count_passes, count_passes_holds, .{ .values = &.{"index"} }),
+} };
+
 /// An invariant that says too little: it does not tie `total` to `index`. After the loop, CBMC
 /// knows nothing of `total`, so `total += 1` can overflow and the count can differ from the
 /// limit.

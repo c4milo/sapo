@@ -10,7 +10,7 @@
 //!    set, and the call of `holds` in a contract cannot pass one. Without this step, a call
 //!    from `holds` to such a function gets a nondeterministic write set.
 //! 4. `goto-instrument --dfcc` puts the contracts on their loops, and checks each write of a loop
-//!    against the places of its contract.
+//!    against the places of its contract. Each static variable keeps its first value.
 //! 5. CBMC proves the goto program.
 //!
 //! Each step runs under the proof's memory limit, and the steps share the proof's time limit
@@ -28,6 +28,10 @@ const memory = @import("memory.zig");
 /// The loop of CBMC's contract library that walks the places of a write set. The driver unwinds
 /// it once more than the most places of one contract, with an unwinding assertion.
 pub const write_set_loop = "__CPROVER_contracts_write_set_check_assigns_clause_inclusion.0";
+
+/// A pattern that no C name matches: `--nondet-static-matching` then gives no static variable
+/// any value.
+pub const static_none = "^$";
 
 /// The most lines of a step's output that the error of a failed step holds.
 pub const error_lines_max = 8;
@@ -94,13 +98,8 @@ pub fn run(arena: Allocator, io: Io, options: cbmc.Options) cbmc.RunError!cbmc.O
         return steps.failed();
     const contracted_path = try steps.inline_holds(goto_path, inlined_path) orelse return steps.failed();
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = contracts_path, .data = try invariants_json.json(arena, options.contracts) });
-    _ = try steps.run(&.{
-        options.goto_instrument,                      "--dfcc",
-        options.entry,                                "--apply-loop-contracts",
-        "--disable-loop-contracts-side-effect-check", "--loop-contracts-file",
-        contracts_path,                               contracted_path,
-        instrumented_path,
-    }, true) orelse return steps.failed();
+    _ = try steps.run(&instrument_argv(options, contracts_path, contracted_path, instrumented_path), true) orelse
+        return steps.failed();
 
     var goto_options = options;
     goto_options.goto_path = instrumented_path;
@@ -108,6 +107,18 @@ pub fn run(arena: Allocator, io: Io, options: cbmc.Options) cbmc.RunError!cbmc.O
     var outcome = try cbmc.outcome_of(arena, result, options);
     outcome.peak_bytes = steps.peak_bytes;
     return outcome;
+}
+
+/// The command that puts the contracts on their loops. `--dfcc` gives each static variable any
+/// value when the proof starts, as `--nondet-static` does. `--nondet-static-matching` with
+/// `static_none` keeps each one at its first value, as in a proof without contracts.
+fn instrument_argv(options: cbmc.Options, contracts_path: []const u8, in_path: []const u8, out_path: []const u8) [11][]const u8 {
+    return .{
+        options.goto_instrument,                      "--dfcc",                options.entry,
+        "--nondet-static-matching",                   static_none,             "--apply-loop-contracts",
+        "--disable-loop-contracts-side-effect-check", "--loop-contracts-file", contracts_path,
+        in_path,                                      out_path,
+    };
 }
 
 /// The command that writes the C after the preprocessor, with the macros of each stub.
@@ -268,6 +279,24 @@ test "suite_program finds goto-cc beside the cbmc that the arguments name" {
     const arena = arena_state.allocator();
     try testing.expectEqualStrings("/opt/cbmc/bin/goto-cc", try suite_program(arena, "/opt/cbmc/bin/cbmc", "goto-cc"));
     try testing.expectEqualStrings("goto-cc", try suite_program(arena, "cbmc", "goto-cc"));
+}
+
+test "instrument_argv keeps each static variable at its first value" {
+    const arguments = instrument_argv(.{
+        .c_path = "p.c",
+        .zig_lib = "/lib",
+        .entry = "sapo_proof_a",
+        .goto_instrument = "goto-instrument",
+        .features = .{},
+    }, "p.json", "p.goto", "p.contracts.goto");
+    var joined_buffer: [256]u8 = undefined;
+    var joined: std.ArrayList(u8) = .initBuffer(&joined_buffer);
+    for (arguments, 0..) |argument, index| {
+        if (index > 0) joined.appendAssumeCapacity(' ');
+        joined.appendSliceAssumeCapacity(argument);
+    }
+    try testing.expectEqualStrings("goto-instrument --dfcc sapo_proof_a --nondet-static-matching ^$ --apply-loop-contracts " ++
+        "--disable-loop-contracts-side-effect-check --loop-contracts-file p.json p.goto p.contracts.goto", joined.items);
 }
 
 test "first_holds marks each function holds once" {
