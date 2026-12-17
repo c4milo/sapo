@@ -25,6 +25,12 @@ pub const Proof = struct {
     loop_invariants: []const LoopInvariant = &.{},
     /// The loop contracts of the invariants. The driver makes them from the C after it rewrites it.
     contracts: []const @import("invariants.zig").Contract = &.{},
+    /// The count of the places of the contract that the proof checks, or null for a proof that
+    /// checks none (decision 22).
+    contract_places: ?u32 = null,
+    /// The C contract of the function that the proof checks. The driver makes it from the C after
+    /// it rewrites it.
+    function_contract: ?@import("contract_check.zig").FunctionContract = null,
     /// The `-D` macros that turn on the proof's stubs. The manifest does not hold them: the
     /// driver reads them from the C after it parses the manifest.
     defines: []const []const u8 = &.{},
@@ -43,6 +49,8 @@ pub const loop_invariants_max = 16;
 /// The most names in the values, or in the `.modifies`, of one invariant: the library's
 /// `values_max`.
 pub const names_max = 16;
+/// The most places of the contract that a proof checks: the library's `sapo.places_max`.
+pub const places_max = 16;
 
 pub const Error = error{ ManifestMissing, ManifestMalformed } || Allocator.Error;
 
@@ -135,7 +143,16 @@ fn parse_field(arena: Allocator, proof: *Proof, field: []const u8) Error!void {
         proof.solver = if (is_null(value)) null else try parse_solver(value);
     } else if (value_of(field, "invariants=")) |value| {
         proof.loop_invariants = try parse_invariants(arena, value);
+    } else if (value_of(field, "contract=")) |value| {
+        proof.contract_places = try parse_places(value);
     } else return error.ManifestMalformed;
+}
+
+/// The count of the places of a contract, or null, at most `places_max`.
+fn parse_places(value: []const u8) Error!?u32 {
+    const places = try parse_optional_number(value) orelse return null;
+    if (places > places_max) return error.ManifestMalformed;
+    return places;
 }
 
 /// The loop invariants of `value`, joined by `;`, or none when it is empty.
@@ -204,7 +221,7 @@ test "parse reads each proof and its options" {
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
         \\zig_extern struct arr_71_u8_5596 const sapo_manifest;
-        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false solver=cadical memory_mib=512 object_bits=10 stubs=2 namespace=\nproof_b unwind=null should_fail=true solver=null memory_mib=null stubs=0 namespace=proofs\n"};
+        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false solver=cadical memory_mib=512 object_bits=10 stubs=2 contract=3 namespace=\nproof_b unwind=null should_fail=true solver=null memory_mib=null stubs=0 contract=null namespace=proofs\n"};
     ;
     const proofs = try parse(arena_state.allocator(), c_text);
     try testing.expectEqual(2, proofs.len);
@@ -223,6 +240,15 @@ test "parse reads each proof and its options" {
     try testing.expectEqual(0, proofs[1].stubs);
     try testing.expectEqualStrings("", proofs[0].namespace);
     try testing.expectEqualStrings("proofs", proofs[1].namespace);
+    try testing.expectEqual(3, proofs[0].contract_places.?);
+    try testing.expectEqual(null, proofs[1].contract_places);
+}
+
+test "parse refuses a contract with more places than a contract may have" {
+    var proof: Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false };
+    try parse_field(testing.allocator, &proof, "contract=16");
+    try testing.expectEqual(16, proof.contract_places.?);
+    try testing.expectError(error.ManifestMalformed, parse_field(testing.allocator, &proof, "contract=17"));
 }
 
 test "parse reads the loop invariants of a proof" {

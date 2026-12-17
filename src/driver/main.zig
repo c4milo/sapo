@@ -6,6 +6,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const cbmc_contracts = @import("cbmc_contracts.zig");
+const contract_check = @import("contract_check.zig");
 const manifest = @import("manifest.zig");
 const report = @import("report.zig");
 const rewrite = @import("rewrite.zig");
@@ -279,6 +280,13 @@ fn write_rewritten(
         },
         error.OutOfMemory => return error.OutOfMemory,
     };
+    contract_check.resolve(arena, output.text, proofs, &refusal) catch |failure| switch (failure) {
+        error.ContractRefused => {
+            try context.errors.print("sapo: {s}\n", .{refusal});
+            return null;
+        },
+        error.OutOfMemory => return error.OutOfMemory,
+    };
     try Io.Dir.cwd().createDirPath(context.io, work);
     try Io.Dir.cwd().writeFile(context.io, .{ .sub_path = rewritten_path, .data = output.text });
     return rewritten_path;
@@ -352,13 +360,14 @@ pub fn cbmc_options(
         .zig_lib = arguments.zig_lib,
         .entry = try std.mem.concat(arena, u8, &.{ "sapo_", proof.name }),
         .unwind = proof.unwind,
-        .object_bits = cbmc.object_bits_of(proof.object_bits, arguments.object_bits, proof.contracts.len > 0),
+        .object_bits = cbmc.object_bits_of(proof.object_bits, arguments.object_bits, proof.contracts.len > 0 or proof.function_contract != null),
         .timeout_seconds = arguments.timeout_seconds,
         .memory_mib = proof.memory_mib orelse arguments.memory_mib orelse cbmc.memory_mib_default,
         .solver = proof.solver orelse arguments.solver,
         .defines = proof.defines,
         .features = features,
         .contracts = proof.contracts,
+        .function_contract = proof.function_contract,
         .goto_cc = try cbmc_contracts.suite_program(arena, arguments.cbmc_program, "goto-cc"),
         .goto_instrument = try cbmc_contracts.suite_program(arena, arguments.cbmc_program, "goto-instrument"),
     };
@@ -391,6 +400,8 @@ test {
     _ = @import("checks.zig");
     _ = @import("invariants.zig");
     _ = @import("invariants_json.zig");
+    _ = @import("contract_check.zig");
+    _ = @import("cbmc_trace.zig");
     _ = @import("lines.zig");
     _ = @import("locate.zig");
     _ = @import("loops.zig");
@@ -454,6 +465,18 @@ test "cbmc_options takes the memory limit of the proof first, then of the argume
     try testing.expectEqual(700, (try cbmc_options(arena, given, .{}, "p.sapo.c", own_none)).memory_mib);
     const no_flag: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib" };
     try testing.expectEqual(cbmc.memory_mib_default, (try cbmc_options(arena, no_flag, .{}, "p.sapo.c", own_none)).memory_mib);
+}
+
+test "cbmc_options gives a proof that checks a contract the object bits of a proof with contracts" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const given: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib" };
+    const contract: contract_check.FunctionContract = .{ .function = "f", .contract = "c", .declaration = "", .places_len = 1 };
+    const checked: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false, .function_contract = contract };
+    try testing.expectEqual(cbmc.object_bits_contracts_default, (try cbmc_options(arena, given, .{}, "p.sapo.c", checked)).object_bits);
+    const plain: manifest.Proof = .{ .name = "proof_b", .unwind = null, .should_fail = false };
+    try testing.expectEqual(cbmc.object_bits_default, (try cbmc_options(arena, given, .{}, "p.sapo.c", plain)).object_bits);
 }
 
 test "select keeps the proofs that the arguments name, in the order of the manifest" {

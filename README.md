@@ -52,8 +52,8 @@ Without `should_fail`, the same failure prints `error` and the run exits 1.
 - `sapo.replay(proof, values)` runs a proof natively with the values of a failure. The report of
   a failed proof prints a test that calls it.
 - `sapo.stub(original, replacement)` makes a proof call `replacement` in place of `original`.
-- `sapo.Contract(function, Spec)` states what `function` needs and gives. A proof checks it, and
-  other proofs use its stub in place of the function.
+- `sapo.Contract(function, Spec)` states what `function` needs, writes and gives. A proof checks
+  it, and other proofs use its stub in place of the function.
 - `sapo.loop_invariant(function, holds, options)` gives the invariant of one loop of `function`,
   so CBMC proves the loop for every count of passes.
 - `sapo.Options` holds:
@@ -65,7 +65,8 @@ Without `should_fail`, the same failure prints `error` and the run exits 1.
   - `.contract`, the contract that the proof checks.
   - `.loop_invariants`, the invariants of the loops that the proof reaches.
   - `.object_bits`, the bits of a pointer that CBMC gives to the object number. A proof may hold
-    2^object_bits objects. The default is 16, or 12 for a proof with loop invariants.
+    2^object_bits objects. The default is 16, or 12 for a proof with loop invariants or a
+    contract.
 
 ## A proof file in a build
 
@@ -175,12 +176,12 @@ pub fn proof_midpoint_contract() void {
     midpoint_contract.check(.{ sapo.any(usize), sapo.any(usize) });
 }
 
-pub const proof_midpoint_contract_options: sapo.Options = .{ .contract = &midpoint_contract.check };
+pub const proof_midpoint_contract_options: sapo.Options = .{ .contract = midpoint_contract.checked };
 ```
 
 Another proof then uses the contract's stub in place of the function's body. The stub asserts
-`requires`, gives any value to each value that a mutable pointer or slice argument reaches, and
-gives any result that meets `ensures`:
+`requires`, gives any value to each place of `modifies`, and gives any result that meets
+`ensures`:
 
 ```zig
 pub const proof_search_with_midpoint_contract_options: sapo.Options = .{
@@ -193,8 +194,33 @@ A proof can use a contract's stub only when a proof of the same file checks the 
 failed clause prints `[requires]` at the line of the function under contract, or `[ensures]` at
 the call to `check`. A proof with stubs prints no replay: a native test cannot replace a function.
 
-A stub cannot know what else a function writes. Do not stub a function that writes a global, or a
-value behind a pointer inside an argument. Kani's `modifies` and `old` have no equivalent yet.
+`modifies` gives the places that the function may write, as a tuple of mutable pointers and
+slices. A place can be an argument, a field, a part of a slice or a global. `old` takes the
+arguments before the call, and `ensures` takes its value after the result:
+
+```zig
+const bump_contract = sapo.Contract(bump, struct {
+    pub fn modifies(counter: *u32) struct { *u32 } {
+        return .{counter};
+    }
+    pub fn old(counter: *u32) u32 {
+        return counter.*;
+    }
+    pub fn ensures(result: void, before: u32, counter: *u32) bool {
+        _ = result;
+        return counter.* == before +% 1;
+    }
+});
+```
+
+The check of a contract fails as `[modifies]` at each write outside those places, in the function
+and in each function that it calls. A contract with no `modifies` lets its function write only
+its own locals. The stub gives any value to the places of `modifies` alone, so it keeps the rest
+of memory.
+
+- A proof calls the contract's `check` once. A second call fails as `[contract]`.
+- sapo cannot check a contract of a recursive function.
+- The clauses run in Zig and must not write memory. sapo does not check that.
 
 ## Loop invariants
 
@@ -233,10 +259,10 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
   writes other memory.
 - A loop inside a loop with an invariant needs an invariant of its own.
 
-A failed invariant prints `[invariant]` at the line of the loop. A proof with loop invariants takes
-12 object bits by default, because CBMC's checks of `.modifies` cost about twice as much with each
-bit. Set `.object_bits` when a proof needs more than 4096 objects. `examples/loop_invariant.zig`
-shows each case.
+A failed invariant prints `[invariant]` at the line of the loop. A proof with loop invariants or a
+contract takes 12 object bits by default, because CBMC's checks of `modifies` cost about twice as
+much with each bit. Set `.object_bits` when a proof needs more than 4096 objects.
+`examples/loop_invariant.zig` shows each case.
 
 ## Limits
 

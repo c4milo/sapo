@@ -43,13 +43,14 @@ pub fn of_proof(arena: Allocator, c_text: []const u8, name: []const u8, count: u
     return stubs;
 }
 
-/// The C name of the function that the exported pointer `export_name` points at. The C backend
-/// defines the pointer by its internal name, and `#define <internal> <export_name>` gives that
-/// name:
+/// The C name of the function or variable that the exported pointer `export_name` points at. The
+/// C backend defines the pointer by its internal name, and `#define <internal> <export_name>`
+/// gives that name. A pointer to an array has a cast before the `&`:
 ///
 /// ```c
 /// #define root_Pointers_original__285 sapo_stub_original_proof_a_0
 /// void const *const root_Pointers_original__285 = ((void const *)&lib_twice__346);
+/// void const *const root_Pointers_places__290 = ((void const *)((struct arr_2_Place_9 *)&p__4));
 /// ```
 pub fn pointee(c_text: []const u8, export_name: []const u8) ?[]const u8 {
     var internal: ?[]const u8 = null;
@@ -64,15 +65,16 @@ pub fn pointee(c_text: []const u8, export_name: []const u8) ?[]const u8 {
         }
     }
     const name = internal orelse return null;
-    const marker = " = ((void const *)&";
+    const marker = " = ((void const *)";
     lines = std.mem.splitScalar(u8, c_text, '\n');
     while (lines.next()) |line| {
         const at = std.mem.indexOf(u8, line, name) orelse continue;
         const rest = line[at + name.len ..];
         if (!std.mem.startsWith(u8, rest, marker)) continue;
-        const function = rest[marker.len..];
-        const end = std.mem.indexOfScalar(u8, function, ')') orelse return null;
-        return function[0..end];
+        const address = std.mem.indexOfScalarPos(u8, rest, marker.len, '&') orelse return null;
+        const target = rest[address + 1 ..];
+        const end = std.mem.indexOfScalar(u8, target, ')') orelse return null;
+        return target[0..end];
     }
     return null;
 }

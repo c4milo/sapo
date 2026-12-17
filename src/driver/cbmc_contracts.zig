@@ -1,5 +1,5 @@
-//! Runs CBMC on a proof with loop invariants (decision 21). CBMC puts a loop contract only on a
-//! goto program, so the run has these steps:
+//! Runs CBMC on a proof with loop invariants (decision 21), or one that checks a contract (decision
+//! 22). CBMC puts a contract only on a goto program, so the run has these steps:
 //!
 //! 1. `cbmc --preprocess` writes the C after the preprocessor, with the macros that CBMC itself
 //!    gives the C for `--arch x86_64 --os linux`.
@@ -10,7 +10,8 @@
 //!    set, and the call of `holds` in a contract cannot pass one. Without this step, a call
 //!    from `holds` to such a function gets a nondeterministic write set.
 //! 4. `goto-instrument --dfcc` puts the contracts on their loops, and checks each write of a loop
-//!    against the places of its contract. Each static variable keeps its first value.
+//!    against the places of its contract. `--enforce-contract` checks each write of the function
+//!    of a contract against its places. Each static variable keeps its first value.
 //! 5. CBMC proves the goto program.
 //!
 //! Each step runs under the proof's memory limit, and the steps share the proof's time limit
@@ -38,8 +39,10 @@ pub const error_lines_max = 8;
 
 /// The check that the report gives a failed property of a loop invariant.
 pub const invariant_check = "invariant";
-/// The check that the report gives a write that the contract of a loop does not allow.
+/// The check that the report gives a write that a contract does not allow.
 pub const modifies_check = "modifies";
+/// The check that the report gives a proof that DFCC cannot check against its contract.
+pub const contract_check = "contract";
 
 /// The check and the message that the report gives each class of property that DFCC adds. CBMC's
 /// own descriptions name C locals, which mean nothing in the Zig code.
@@ -47,8 +50,10 @@ const named_classes = [_]struct { class: []const u8, check: []const u8, message:
     .{ .class = "loop_invariant_base", .check = invariant_check, .message = "the loop invariant does not hold when the loop starts" },
     .{ .class = "loop_invariant_step", .check = invariant_check, .message = "a pass of the loop breaks the loop invariant" },
     .{ .class = "loop_step_unwinding", .check = invariant_check, .message = "CBMC did not unwind the pass of the loop that checks the loop invariant" },
-    .{ .class = "assigns", .check = modifies_check, .message = "the loop writes memory that .modifies does not name" },
+    .{ .class = "assigns", .check = modifies_check, .message = "the code writes memory that modifies does not name" },
     .{ .class = "loop_assigns", .check = modifies_check, .message = "the loop may write memory that its function may not write" },
+    .{ .class = "single_top_level_call", .check = contract_check, .message = "the proof calls the function under its contract more than once; check one call in each proof" },
+    .{ .class = "no_recursive_call", .check = contract_check, .message = "the function under the contract calls itself, and sapo cannot check a recursive call" },
 };
 
 /// The prefix of each function of CBMC's contract library.
@@ -61,7 +66,9 @@ pub fn suite_program(arena: Allocator, cbmc_program: []const u8, name: []const u
     return std.fs.path.join(arena, &.{ directory, name });
 }
 
-/// The most places of one contract, which sets the unwinding of CBMC's write-set loop.
+/// The most places of one loop contract, which sets the unwinding of CBMC's write-set loop. That
+/// loop walks the write set of a loop. DFCC unwinds its loops over the places of a function
+/// contract itself, so those places do not count.
 pub fn targets_max(contracts: []const invariants.Contract) u32 {
     var most: u32 = 0;
     for (contracts) |contract| most = @max(most, contract.targets);
@@ -93,12 +100,17 @@ pub fn run(arena: Allocator, io: Io, options: cbmc.Options) cbmc.RunError!cbmc.O
     const instrumented_path = try std.mem.concat(arena, u8, &.{ base, ".contracts.goto" });
 
     const preprocessed = try steps.run(try preprocess_argv(arena, options), true) orelse return steps.failed();
-    try Io.Dir.cwd().writeFile(io, .{ .sub_path = preprocessed_path, .data = without_banner(preprocessed.stdout) });
+    // The C contract of a function names the global of its places, so it comes after the C.
+    const declaration = if (options.function_contract) |contract| contract.declaration else "";
+    const c_text = try std.mem.concat(arena, u8, &.{ without_banner(preprocessed.stdout), "\n", declaration });
+    try Io.Dir.cwd().writeFile(io, .{ .sub_path = preprocessed_path, .data = c_text });
     _ = try steps.run(&.{ options.goto_cc, "-m64", "--function", options.entry, preprocessed_path, "-o", goto_path }, true) orelse
         return steps.failed();
     const contracted_path = try steps.inline_holds(goto_path, inlined_path) orelse return steps.failed();
-    try Io.Dir.cwd().writeFile(io, .{ .sub_path = contracts_path, .data = try invariants_json.json(arena, options.contracts) });
-    _ = try steps.run(&instrument_argv(options, contracts_path, contracted_path, instrumented_path), true) orelse
+    if (options.contracts.len > 0) {
+        try Io.Dir.cwd().writeFile(io, .{ .sub_path = contracts_path, .data = try invariants_json.json(arena, options.contracts) });
+    }
+    _ = try steps.run(try instrument_argv(arena, options, contracts_path, contracted_path, instrumented_path), true) orelse
         return steps.failed();
 
     var goto_options = options;
@@ -109,16 +121,30 @@ pub fn run(arena: Allocator, io: Io, options: cbmc.Options) cbmc.RunError!cbmc.O
     return outcome;
 }
 
-/// The command that puts the contracts on their loops. `--dfcc` gives each static variable any
-/// value when the proof starts, as `--nondet-static` does. `--nondet-static-matching` with
-/// `static_none` keeps each one at its first value, as in a proof without contracts.
-fn instrument_argv(options: cbmc.Options, contracts_path: []const u8, in_path: []const u8, out_path: []const u8) [11][]const u8 {
-    return .{
-        options.goto_instrument,                      "--dfcc",                options.entry,
-        "--nondet-static-matching",                   static_none,             "--apply-loop-contracts",
-        "--disable-loop-contracts-side-effect-check", "--loop-contracts-file", contracts_path,
-        in_path,                                      out_path,
-    };
+/// The command that puts the contracts on their loops, and checks the function of the contract
+/// that the proof checks. `--dfcc` gives each static variable any value when the proof starts, as
+/// `--nondet-static` does. `--nondet-static-matching` with `static_none` keeps each one at its
+/// first value, as in a proof without contracts.
+fn instrument_argv(
+    arena: Allocator,
+    options: cbmc.Options,
+    contracts_path: []const u8,
+    in_path: []const u8,
+    out_path: []const u8,
+) Allocator.Error![]const []const u8 {
+    var arguments: std.ArrayList([]const u8) = .empty;
+    try arguments.appendSlice(arena, &.{ options.goto_instrument, "--dfcc", options.entry, "--nondet-static-matching", static_none });
+    if (options.contracts.len > 0) {
+        try arguments.appendSlice(arena, &.{
+            "--apply-loop-contracts", "--disable-loop-contracts-side-effect-check", "--loop-contracts-file", contracts_path,
+        });
+    }
+    if (options.function_contract) |contract| {
+        const pair = try std.mem.concat(arena, u8, &.{ contract.function, "/", contract.contract });
+        try arguments.appendSlice(arena, &.{ "--enforce-contract", pair });
+    }
+    try arguments.appendSlice(arena, &.{ in_path, out_path });
+    return arguments.items;
 }
 
 /// The command that writes the C after the preprocessor, with the macros of each stub.
@@ -282,21 +308,36 @@ test "suite_program finds goto-cc beside the cbmc that the arguments name" {
 }
 
 test "instrument_argv keeps each static variable at its first value" {
-    const arguments = instrument_argv(.{
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const contract: invariants.Contract = .{ .function = "f", .holds = "h", .goto_id = 0, .invariant = "", .assigns = "", .symbol_map = "", .targets = 1 };
+    const arguments = try instrument_argv(arena, .{
         .c_path = "p.c",
         .zig_lib = "/lib",
         .entry = "sapo_proof_a",
         .goto_instrument = "goto-instrument",
+        .contracts = &.{contract},
         .features = .{},
     }, "p.json", "p.goto", "p.contracts.goto");
-    var joined_buffer: [256]u8 = undefined;
-    var joined: std.ArrayList(u8) = .initBuffer(&joined_buffer);
-    for (arguments, 0..) |argument, index| {
-        if (index > 0) joined.appendAssumeCapacity(' ');
-        joined.appendSliceAssumeCapacity(argument);
-    }
     try testing.expectEqualStrings("goto-instrument --dfcc sapo_proof_a --nondet-static-matching ^$ --apply-loop-contracts " ++
-        "--disable-loop-contracts-side-effect-check --loop-contracts-file p.json p.goto p.contracts.goto", joined.items);
+        "--disable-loop-contracts-side-effect-check --loop-contracts-file p.json p.goto p.contracts.goto", try std.mem.join(arena, " ", arguments));
+}
+
+test "instrument_argv checks the function of a contract against its C contract" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const arguments = try instrument_argv(arena, .{
+        .c_path = "p.c",
+        .zig_lib = "/lib",
+        .entry = "sapo_proof_a",
+        .goto_instrument = "goto-instrument",
+        .function_contract = .{ .function = "p_fill__4", .contract = "sapo_contract_proof_a", .declaration = "", .places_len = 1 },
+        .features = .{},
+    }, "p.json", "p.goto", "p.contracts.goto");
+    try testing.expectEqualStrings("goto-instrument --dfcc sapo_proof_a --nondet-static-matching ^$ " ++
+        "--enforce-contract p_fill__4/sapo_contract_proof_a p.goto p.contracts.goto", try std.mem.join(arena, " ", arguments));
 }
 
 test "first_holds marks each function holds once" {

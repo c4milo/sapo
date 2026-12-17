@@ -92,11 +92,12 @@ does not compile counts as neither.
   jumps, `rewrite.zig` writes the C that CBMC reads, `c_text.zig` reads functions and statements
   from the C, `loops.zig` finds a function's loops and the locals they write, `purity.zig` checks
   that `holds` writes only its own locals, `invariants.zig` makes the loop contracts and
-  `invariants_json.zig` writes them, `cbmc.zig` runs CBMC and reads its JSON from the tree that
-  `cbmc_json.zig` builds, `cbmc_contracts.zig` runs the steps of a proof with loop contracts,
-  `cbmc_process.zig` stops a run at its time and memory limits, `memory.zig` reads the memory of a
-  run, `memory_slots.zig` locks the slots of memory that every driver shares, `report.zig` writes
-  the report, and `replay.zig` writes the test that replays a failure.
+  `invariants_json.zig` writes them, `contract_check.zig` writes the C contract of a function,
+  `cbmc.zig` runs CBMC and reads its JSON from the tree that `cbmc_json.zig` builds,
+  `cbmc_trace.zig` reads the trace of a failure, `cbmc_contracts.zig` runs the steps of a proof with
+  contracts, `cbmc_process.zig` stops a run at its time and memory limits, `memory.zig` reads the
+  memory of a run, `memory_slots.zig` locks the slots of memory that every driver shares,
+  `report.zig` writes the report, and `replay.zig` writes the test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
   contracts, `examples/loop_invariant.zig` shows loop invariants, and `examples/private.zig` shows
   proofs of private functions in `pub const proofs`. `zig build examples` runs them, and each

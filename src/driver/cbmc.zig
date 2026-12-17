@@ -6,7 +6,9 @@ const Allocator = std.mem.Allocator;
 const json = @import("cbmc_json.zig");
 const cbmc_process = @import("cbmc_process.zig");
 const cbmc_contracts = @import("cbmc_contracts.zig");
+const cbmc_trace = @import("cbmc_trace.zig");
 const invariants = @import("invariants.zig");
+const contract_check = @import("contract_check.zig");
 const memory = @import("memory.zig");
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
@@ -41,7 +43,10 @@ pub const Options = struct {
     /// The loop contracts of the proof's invariants (decision 21). A proof with one runs the
     /// steps of `cbmc_contracts`.
     contracts: []const invariants.Contract = &.{},
-    /// The programs of CBMC's suite that a proof with loop contracts runs.
+    /// The C contract of the function whose contract the proof checks (decision 22). A proof with
+    /// one runs the steps of `cbmc_contracts` too.
+    function_contract: ?contract_check.FunctionContract = null,
+    /// The programs of CBMC's suite that a proof with contracts runs.
     goto_cc: []const u8 = "goto-cc",
     goto_instrument: []const u8 = "goto-instrument",
     /// The goto program that CBMC reads in place of the C. `cbmc_contracts` sets it.
@@ -75,14 +80,14 @@ pub const RunError = cbmc_process.Error || Io.Dir.WriteFileError;
 /// Kani's. CBMC's own, 8, allows 256 objects, and a proof over a slice of 31 bytes already needs
 /// more (decision 10).
 pub const object_bits_default = 16;
-/// The object bits of a proof with loop invariants that sets none, when the driver has no
-/// `--object-bits`. DFCC's write sets hold arrays of 2^object_bits elements, so 16 bits cost
-/// ten times the time and memory of 12 (decision 10).
-pub const object_bits_invariants_default = 12;
+/// The object bits of a proof with loop invariants or a contract that sets none, when the driver
+/// has no `--object-bits`. DFCC's write sets hold arrays of 2^object_bits elements, so 16 bits
+/// cost ten times the time and memory of 12 (decision 10).
+pub const object_bits_contracts_default = 12;
 
 /// The object bits of a proof's run: its own, else the driver's, else the default for its kind.
-pub fn object_bits_of(own: ?u32, given: ?u32, has_invariants: bool) u32 {
-    return own orelse given orelse if (has_invariants) object_bits_invariants_default else object_bits_default;
+pub fn object_bits_of(own: ?u32, given: ?u32, has_contracts: bool) u32 {
+    return own orelse given orelse if (has_contracts) object_bits_contracts_default else object_bits_default;
 }
 
 /// The default of `--timeout`: 600 s. A loop whose count depends on an input, in a proof with no
@@ -173,7 +178,7 @@ pub const Outcome = struct {
 /// Runs CBMC and reads its report. A proof with loop contracts runs the steps of
 /// `cbmc_contracts`.
 pub fn run(arena: Allocator, io: Io, options: Options) RunError!Outcome {
-    if (options.contracts.len > 0) return cbmc_contracts.run(arena, io, options);
+    if (options.contracts.len > 0 or options.function_contract != null) return cbmc_contracts.run(arena, io, options);
     const result = try cbmc_process.run(arena, io, try argv(arena, options), .{
         .timeout_seconds = options.timeout_seconds,
         .memory_bytes = @as(u64, options.memory_mib) * memory.mib_bytes,
@@ -254,18 +259,18 @@ fn parse_property(arena: Allocator, entry: json.Value) !Property {
     };
     parse_description(&property, description);
     cbmc_contracts.rename(&property);
-    if (entry.get("trace")) |trace| property.trace = try parse_trace(arena, trace);
+    if (entry.get("trace")) |trace| property.trace = try cbmc_trace.parse(arena, trace);
     return property;
 }
 
-const Place = struct {
+pub const Place = struct {
     path: []const u8 = "",
     line: u32 = 0,
     function: []const u8 = "",
 };
 
 /// The `sourceLocation` of a property or a step, or an empty place when it has none.
-fn place_of(entry: json.Value) Place {
+pub fn place_of(entry: json.Value) Place {
     const location = entry.get("sourceLocation") orelse return .{};
     return .{
         .path = string_of(location, "file") orelse "",
@@ -284,51 +289,6 @@ fn parse_description(property: *Property, description: []const u8) void {
     property.message = description[second + 1 ..];
 }
 
-fn parse_trace(arena: Allocator, trace: json.Value) ![]const Step {
-    if (trace != .array) return &.{};
-    var steps: std.ArrayList(Step) = .empty;
-    for (trace.array) |entry| {
-        if (entry != .object or bool_of(entry, "hidden")) continue;
-        if (parse_step(entry)) |step| try steps.append(arena, step);
-    }
-    return steps.items;
-}
-
-/// The step of a trace entry, or null for a kind of step that sapo does not read.
-fn parse_step(entry: json.Value) ?Step {
-    const step_type = string_of(entry, "stepType") orelse return null;
-    const place = place_of(entry);
-    const step: Step = .{ .kind = undefined, .function = place.function, .path = place.path, .line = place.line };
-    if (std.mem.eql(u8, step_type, "function-call")) return parse_call(entry, step, .call);
-    if (std.mem.eql(u8, step_type, "function-return")) return parse_call(entry, step, .@"return");
-    if (std.mem.eql(u8, step_type, "assignment")) return parse_assignment(entry, step);
-    if (std.mem.eql(u8, step_type, "failure")) return with_kind(step, .failure);
-    return null;
-}
-
-/// A call or a return step: its function is the function that the step enters or leaves.
-fn parse_call(entry: json.Value, step: Step, kind: Step.Kind) ?Step {
-    const function = entry.get("function") orelse return null;
-    var call = with_kind(step, kind);
-    call.function = string_of(function, "identifier") orelse return null;
-    return call;
-}
-
-fn parse_assignment(entry: json.Value, step: Step) ?Step {
-    var assignment = with_kind(step, .assignment);
-    assignment.lhs = string_of(entry, "lhs") orelse return null;
-    const value = entry.get("value") orelse return null;
-    assignment.value = string_of(value, "data") orelse "";
-    assignment.binary = string_of(value, "binary") orelse "";
-    return assignment;
-}
-
-fn with_kind(step: Step, kind: Step.Kind) Step {
-    var result = step;
-    result.kind = kind;
-    return result;
-}
-
 /// The class in a CBMC property id, `<function>.<class>.<number>`.
 fn class_of(id: []const u8) []const u8 {
     const last = std.mem.lastIndexOfScalar(u8, id, '.') orelse return id;
@@ -343,7 +303,7 @@ fn status_of(text: []const u8) Status {
     return .other;
 }
 
-fn string_of(value: json.Value, key: []const u8) ?[]const u8 {
+pub fn string_of(value: json.Value, key: []const u8) ?[]const u8 {
     const field = value.get(key) orelse return null;
     return if (field == .string) field.string else null;
 }
@@ -353,7 +313,7 @@ fn number_of(value: json.Value, key: []const u8) u32 {
     return std.fmt.parseInt(u32, text, 10) catch 0;
 }
 
-fn bool_of(value: json.Value, key: []const u8) bool {
+pub fn bool_of(value: json.Value, key: []const u8) bool {
     const field = value.get(key) orelse return false;
     return field == .boolean and field.boolean;
 }
@@ -370,7 +330,7 @@ test "argv passes the unwind bound and the unwinding assertions together" {
     try testing.expectEqualStrings("cbmc p.c -I /lib --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --unwind 7 --unwinding-assertions --object-bits 16 --sat-solver minisat2", joined);
 }
 
-test "argv on a goto program bounds the loop of CBMC's write set, and leaves out the macros" {
+test "argv on a goto program bounds the loop of CBMC's write set by its loop contracts, and leaves out the macros" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const contract: invariants.Contract = .{ .function = "f", .holds = "h", .goto_id = 0, .invariant = "", .assigns = "", .symbol_map = "", .targets = 4 };
@@ -382,6 +342,7 @@ test "argv on a goto program bounds the loop of CBMC's write set, and leaves out
         .entry = "sapo_proof_a",
         .defines = &.{"SAPO_STUB_a=b"},
         .contracts = &.{ contract, wider },
+        .function_contract = .{ .function = "f", .contract = "c", .declaration = "", .places_len = 8 },
         .goto_path = "p.goto",
         .features = .{},
     });
@@ -424,6 +385,10 @@ test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {
         \\     "value": {"binary": "10000000000000000000000000000000", "data": "2147483648u"}},
         \\    {"hidden": false, "stepType": "function-call", "function": {"identifier": "basic_midpoint__5"},
         \\     "sourceLocation": {"file": "examples/basic.zig", "function": "x", "line": "35"}},
+        \\    {"hidden": false, "stepType": "function-call", "function": {"identifier": "__CPROVER_contracts_write_set_create"}},
+        \\    {"hidden": true, "stepType": "function-return", "function": {"identifier": "__CPROVER_contracts_write_set_create"}},
+        \\    {"hidden": false, "stepType": "function-call", "function": {"identifier": "memset"}},
+        \\    {"hidden": true, "stepType": "function-return", "function": {"identifier": "memset"}},
         \\    {"hidden": false, "stepType": "failure", "sourceLocation": {"file": "examples/basic.zig", "line": "8"}}
         \\   ]},
         \\  {"description": "dereference failure: pointer NULL in *res", "property": "zig_addo_u32.pointer_dereference.2",
@@ -440,10 +405,12 @@ test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {
     try testing.expectEqualStrings("integer overflow", overflow.message);
     try testing.expectEqual(8, overflow.line);
     try testing.expectEqual(Status.failure, overflow.status);
-    try testing.expectEqual(3, overflow.trace.len);
+    try testing.expectEqual(5, overflow.trace.len);
     try testing.expectEqualStrings("2147483648u", overflow.trace[0].value);
     try testing.expectEqual(Step.Kind.call, overflow.trace[1].kind);
     try testing.expectEqualStrings("basic_midpoint__5", overflow.trace[1].function);
+    try testing.expectEqual(Step.Kind.@"return", overflow.trace[3].kind);
+    try testing.expectEqualStrings("memset", overflow.trace[3].function);
     const dereference = outcome.properties[1];
     try testing.expectEqualStrings("pointer_dereference", dereference.check);
     try testing.expectEqualStrings("dereference failure: pointer NULL in *res", dereference.message);
@@ -452,7 +419,7 @@ test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {
 test "object_bits_of takes the proof's bits, then the driver's, then the default of its kind" {
     try testing.expectEqual(10, object_bits_of(10, 14, true));
     try testing.expectEqual(14, object_bits_of(null, 14, true));
-    try testing.expectEqual(object_bits_invariants_default, object_bits_of(null, null, true));
+    try testing.expectEqual(object_bits_contracts_default, object_bits_of(null, null, true));
     try testing.expectEqual(object_bits_default, object_bits_of(null, null, false));
 }
 

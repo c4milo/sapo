@@ -20,6 +20,18 @@ inline fn twice_inline(value: u8) u8 {
     return value *% 2;
 }
 
+fn bump(counter: *u32) void {
+    counter.* +%= 1;
+}
+
+/// A proof file whose only proof stubs `bump` with the contract of `Spec`.
+fn BumpProofs(comptime Spec: type) type {
+    return struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.Contract(bump, Spec).stub} };
+    };
+}
+
 const twice_contract = sapo.Contract(twice, struct {
     pub fn ensures(result: u8, value: u8) bool {
         return result == value *% 2;
@@ -143,4 +155,52 @@ const cases = struct {
             sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .modifies = &.{ "m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12", "m13", "m14", "m15", "m16" } }),
         } };
     };
+
+    pub const contract_old_without_ensures = BumpProofs(struct {
+        pub fn old(counter: *u32) u32 {
+            return counter.*;
+        }
+    });
+
+    pub const contract_old_type = BumpProofs(struct {
+        pub fn old(counter: *u32) u32 {
+            return counter.*;
+        }
+        pub fn ensures(result: void, before: u64, counter: *u32) bool {
+            _ = result;
+            return counter.* == before;
+        }
+    });
+
+    pub const contract_place_const = BumpProofs(struct {
+        pub fn modifies(counter: *u32) struct { *const u32 } {
+            return .{counter};
+        }
+    });
+
+    pub const contract_places_not_tuple = BumpProofs(struct {
+        pub fn modifies(counter: *u32) *u32 {
+            return counter;
+        }
+    });
+
+    pub const contract_places_many = BumpProofs(struct {
+        const Places = struct { *u32, *u32, *u32, *u32, *u32, *u32, *u32, *u32, *u32, *u32, *u32, *u32, *u32, *u32, *u32, *u32, *u32 };
+        pub fn modifies(counter: *u32) Places {
+            const c = counter;
+            return .{ c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c };
+        }
+    });
+
+    pub const contract_clause_parameters = BumpProofs(struct {
+        pub fn modifies() struct {} {
+            return .{};
+        }
+    });
+
+    pub const contract_requires_not_bool = BumpProofs(struct {
+        pub fn requires(counter: *u32) u32 {
+            return counter.*;
+        }
+    });
 };

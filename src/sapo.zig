@@ -43,16 +43,18 @@ pub const Options = struct {
     /// The functions that the proof replaces: `sapo.stub(original, replacement)`, or the `stub` of
     /// a contract (decision 15).
     stubs: []const Stub = &.{},
-    /// The contract that the proof checks, as `&<contract>.check`: the body calls the contract's
-    /// `check`, as Kani's `#[kani::proof_for_contract]` marks a proof. A proof may use a
-    /// contract's stub only when a proof of the same file checks the contract.
-    contract: ?*const anyopaque = null,
+    /// The contract that the proof checks, as `<contract>.checked`: the body calls the contract's
+    /// `check`, as Kani's `#[kani::proof_for_contract]` marks a proof. CBMC checks that the
+    /// function writes only the places of `modifies` (decision 22). A proof may use a contract's
+    /// stub only when a proof of the same file checks the contract.
+    contract: ?ContractCheck = null,
     /// The loop invariants of the proof: `sapo.loop_invariant(function, holds, options)` for each
     /// loop that CBMC proves for every count of passes, with no unwind bound (decision 21).
     loop_invariants: []const LoopInvariant = &.{},
     /// The bits of a pointer that CBMC gives to the object number: a proof may hold 2^object_bits
     /// objects. Null takes the driver's `--object-bits`, or else 16, or 12 for a proof with loop
-    /// invariants (decision 10). Too few bits stop CBMC with "too many addressed objects".
+    /// invariants or a contract (decision 10). Too few bits stop CBMC with "too many addressed
+    /// objects".
     object_bits: ?u32 = null,
 };
 
@@ -85,6 +87,9 @@ pub const replay = sapo_replay.replay;
 pub const Stub = sapo_contract.Stub;
 pub const stub = sapo_contract.stub;
 pub const Contract = sapo_contract.Contract;
+pub const ContractCheck = sapo_contract.ContractCheck;
+pub const Place = sapo_contract.Place;
+pub const places_max = sapo_contract.places_max;
 pub const LoopInvariant = sapo_invariant.LoopInvariant;
 pub const LoopInvariantOptions = sapo_invariant.LoopInvariantOptions;
 pub const loop_invariant = sapo_invariant.loop_invariant;

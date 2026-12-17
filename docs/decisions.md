@@ -122,6 +122,8 @@ and peaks:
 The owner chose 12 over 8, CBMC's own default, which is faster but holds 256 objects. A default of
 16 with a note in the README was refused: the smallest loop proof took 1 GiB.
 
+A proof that checks a contract runs through DFCC too, so it takes 12 bits by default (decision 22).
+
 ## 11. No default bound on loops, and a time limit on each proof (2026-12-17)
 
 A proof with no `.unwind` lets CBMC unroll each loop until its condition is false, as Kani does.
@@ -204,6 +206,10 @@ A proof can replace a function with another in `.stubs`, as `#[kani::stub]` does
   sapo's contract code. A failed `requires` then names the line of the function under contract,
   and a failed `ensures` names the call to `check`.
 - A native test cannot replace a function, so a proof with stubs prints no replay.
+
+Amended 2026-12-17 by decision 22. A spec now declares `modifies` and `old` too, and CBMC checks
+what the function writes. The stub gives any value to the places of `modifies` alone. `.contract`
+takes `<contract>.checked`, which holds the function and the places as well as `check`.
 
 ## 16. pepegrillo scores cognitive complexity and counts lines (2026-12-17)
 
@@ -375,3 +381,51 @@ What it leaves out:
 - A multiply in an invariant can make the SAT solver slow: a multiply of two 64-bit values did not
   end.
 - Kani's `old` and loop `decreases` clauses have no equivalent.
+
+## 22. `modifies` and `old` in a contract (2026-12-17)
+
+A spec states the memory that its function may write, as Kani's `#[kani::modifies]` does. Its
+`ensures` sees values from before the call, as Kani's `old` gives them. Before, a stub gave any
+value to each value that a mutable argument reached, and nothing checked what the function
+wrote. The stub of a function that wrote a global was not sound (decision 15).
+
+The owner made three rulings:
+
+- `modifies` is a `pub fn` of the spec. It takes the arguments, and gives a tuple of mutable
+  pointers and slices. A place can be an argument, a field, a part of a slice or a global.
+- A contract with no `modifies` lets its function write only its own locals, as in Kani. So CBMC
+  checks each contract, and a function that writes through a pointer needs `modifies`.
+- `old` is a `pub fn` of the spec. It takes the arguments before the call, and gives a value of
+  any type. `ensures` takes that value after the result.
+
+`check` writes the places to a global before the call. The driver writes a C contract whose
+assigns clause reads that global, and `goto-instrument --dfcc --enforce-contract` checks each
+write of the function against it (design §9). The stub needs no change to CBMC: it gives any
+value to each place in Zig.
+
+- `.contract` takes `<contract>.checked`, a `sapo.ContractCheck`, in place of `&<contract>.check`.
+  From a pointer to `check`, the proof root cannot reach the function or the places.
+- A global carries the places, because a C contract has the parameters of its function and no
+  more. DFCC reads the assigns clause when the call starts.
+- DFCC checks one call of the function in each proof, and refuses a recursive call. The report
+  names both `[contract]`.
+- The value of `old` holds only what `old` copies, so its memory has a bound.
+
+The alternatives refused:
+
+- Names of parameters, as loop invariants name `.modifies`. A name cannot reach a field or a
+  global, and the driver would have to write the stub's writes in C.
+- A contract with no `modifies` that lets its function write each mutable argument, as before.
+  Nothing would check a write to a global.
+- An `ensures` that takes copies of the values behind each pointer argument. A slice has no bound
+  on its length, so the copies would have no bound on their memory.
+- The clauses as C text for DFCC's own `--replace-call-with-contract`. Zig would not check their
+  types.
+
+This work found a fault in the call trail of a failure. DFCC's library, and CBMC's `memset`, show
+a call and hide its return, so the trail held calls that had ended. The driver now keeps each
+hidden call and return, and leaves out CBMC's own functions (design §10).
+
+The write-set unwind of design §10 counts the places of loop contracts alone. DFCC unwinds its
+own loops over the places of a function contract, and a mutation that left them out changed no
+verdict.

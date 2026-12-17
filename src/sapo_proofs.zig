@@ -19,10 +19,16 @@ pub const stub_replacement_prefix = "sapo_stub_replacement_";
 pub const invariant_function_prefix = "sapo_invariant_function_";
 /// The prefix of the C name of each exported pointer to the `holds` of a loop invariant.
 pub const invariant_holds_prefix = "sapo_invariant_holds_";
+/// The prefix of the C name of the exported pointer to the function under the contract that a
+/// proof checks: `sapo_contract_function_<proof>` (decision 22).
+pub const contract_function_prefix = "sapo_contract_function_";
+/// The prefix of the C name of the exported pointer to the places of that contract.
+pub const contract_places_prefix = "sapo_contract_places_";
 
 /// The proofs of `File`, one line each: the name, then `unwind=`, `should_fail=`, `solver=`,
-/// `memory_mib=`, `object_bits=`, `stubs=`, `invariants=` and `namespace=`. The proof root exports it as
-/// `sapo_manifest`, and the driver reads it from the C.
+/// `memory_mib=`, `object_bits=`, `stubs=`, `invariants=`, `contract=` and `namespace=`. The proof
+/// root exports it as `sapo_manifest`, and the driver reads it from the C. `contract=` gives the
+/// count of the places of the contract that the proof checks, or null.
 pub fn manifest(comptime File: type) []const u8 {
     comptime {
         const Proofs = Namespace(File);
@@ -33,7 +39,8 @@ pub fn manifest(comptime File: type) []const u8 {
             check_stubs(Proofs, name, options.stubs);
             check_limits(name, options);
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
-            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} solver={s} memory_mib={?d} object_bits={?d} stubs={d} invariants={s} namespace={s}\n", .{
+            const places_len: ?u32 = if (options.contract) |contract| contract.places_len else null;
+            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} solver={s} memory_mib={?d} object_bits={?d} stubs={d} invariants={s} contract={?d} namespace={s}\n", .{
                 name,
                 options.unwind,
                 options.should_fail,
@@ -42,6 +49,7 @@ pub fn manifest(comptime File: type) []const u8 {
                 options.object_bits,
                 options.stubs.len,
                 invariants_text(options.loop_invariants),
+                places_len,
                 namespace,
             });
         }
@@ -88,7 +96,10 @@ fn check_stubs(comptime Proofs: type, comptime name: []const u8, comptime stubs:
         }
         const check = stub.contract orelse continue;
         var checked = false;
-        for (proof_names(Proofs)) |other| checked = checked or proof_options(Proofs, other).contract == check;
+        for (proof_names(Proofs)) |other| {
+            const contract = proof_options(Proofs, other).contract orelse continue;
+            checked = checked or contract.check == check;
+        }
         if (!checked) @compileError("sapo: proof " ++ name ++ " stubs a contract that no proof of the file " ++
             "checks; give the proof that calls its check the option .contract");
     }
@@ -107,6 +118,7 @@ pub fn export_proofs(comptime File: type) void {
             @export(&Entry.run, .{ .name = sapo.export_prefix ++ name });
             export_stubs(name, proof_options(Proofs, name).stubs);
             export_invariants(name, proof_options(Proofs, name).loop_invariants);
+            if (proof_options(Proofs, name).contract) |contract| export_contract(name, contract);
         }
     }
 }
@@ -126,6 +138,19 @@ fn export_stubs(comptime name: []const u8, comptime stubs: []const sapo.Stub) vo
         @export(&Pointers.original, .{ .name = stub_original_prefix ++ Pointers.export_suffix });
         @export(&Pointers.replacement, .{ .name = stub_replacement_prefix ++ Pointers.export_suffix });
     }
+}
+
+/// Exports a pointer to the function under the contract that the proof checks, and to its places
+/// when it has some, so that the driver finds their C names.
+fn export_contract(comptime name: []const u8, comptime contract: sapo.ContractCheck) void {
+    // A struct of its own for each proof, as `export_stubs` makes for each stub.
+    const Pointers = struct {
+        const export_suffix = name;
+        const function: *const anyopaque = contract.function;
+        const places: *const anyopaque = contract.places;
+    };
+    @export(&Pointers.function, .{ .name = contract_function_prefix ++ Pointers.export_suffix });
+    if (contract.places_len > 0) @export(&Pointers.places, .{ .name = contract_places_prefix ++ Pointers.export_suffix });
 }
 
 /// Exports a pointer to the function and to the `holds` of each loop invariant, so that the driver
@@ -193,7 +218,7 @@ test "manifest lists each proof with its options" {
         pub fn helper() void {}
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=9 should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= namespace=\nproof_b unwind=null should_fail=true solver=cadical memory_mib=512 object_bits=10 stubs=0 invariants= namespace=\n",
+        "proof_a unwind=9 should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=\nproof_b unwind=null should_fail=true solver=cadical memory_mib=512 object_bits=10 stubs=0 invariants= contract=null namespace=\n",
         comptime manifest(Proofs),
     );
 }
@@ -218,7 +243,7 @@ test "manifest writes the loop, the values and the memory of each loop invariant
         } };
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=null should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants=0/index,n,total/;2/a,b,c/out,rest namespace=\n",
+        "proof_a unwind=null should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants=0/index,n,total/;2/a,b,c/out,rest contract=null namespace=\n",
         comptime manifest(Proofs),
     );
 }
@@ -235,7 +260,29 @@ test "manifest lists the proofs of the struct proofs, and names it" {
     };
     try std.testing.expect(Namespace(File) == File.proofs);
     try std.testing.expectEqualStrings(
-        "proof_secret unwind=2 should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= namespace=proofs\n",
+        "proof_secret unwind=2 should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=proofs\n",
         comptime manifest(File),
+    );
+}
+
+fn clear(bytes: []u8, last: *u8) void {
+    @memset(bytes, 0);
+    last.* = 0;
+}
+
+const clear_contract = sapo.Contract(clear, struct {
+    pub fn modifies(bytes: []u8, last: *u8) struct { []u8, *u8 } {
+        return .{ bytes, last };
+    }
+});
+
+test "manifest gives the count of the places of the contract that a proof checks" {
+    const Proofs = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .contract = clear_contract.checked };
+    };
+    try std.testing.expectEqualStrings(
+        "proof_a unwind=null should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=2 namespace=\n",
+        comptime manifest(Proofs),
     );
 }

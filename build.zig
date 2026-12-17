@@ -152,8 +152,8 @@ const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
     .{ .name = "proofs_not_struct_type", .error_text = "sapo: pub const proofs of the proof file must be a struct of proofs" },
     .{ .name = "stub_twice", .error_text = "sapo: proof proof_a stubs one function twice" },
     .{ .name = "contract_unchecked", .error_text = "sapo: proof proof_a stubs a contract that no proof of the file checks; give the proof that calls its check the option .contract" },
-    .{ .name = "spec_empty", .error_text = "sapo.Contract: the spec declares no pub fn requires or pub fn ensures" },
-    .{ .name = "spec_other", .error_text = "sapo.Contract: the spec declares require; a spec declares only requires and ensures" },
+    .{ .name = "spec_empty", .error_text = "sapo.Contract: the spec declares no clause; declare pub fn requires, ensures, modifies or old" },
+    .{ .name = "spec_other", .error_text = "sapo.Contract: the spec declares require; a spec declares only requires, ensures, modifies and old" },
     .{ .name = "stub_inline", .error_text = "sapo: a stub replaces a function with Zig's calling convention" },
     .{ .name = "object_bits_zero", .error_text = "sapo: proof proof_a sets .object_bits to 0; CBMC takes 1 to 63" },
     .{ .name = "invariants_many", .error_text = "sapo: proof proof_a has more than 16 loop invariants" },
@@ -162,6 +162,13 @@ const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
     .{ .name = "invariant_name", .error_text = "sapo: .values of a loop invariant names 'the index', which is not a Zig identifier" },
     .{ .name = "invariant_name_twice", .error_text = "sapo: .values of a loop invariant names index twice" },
     .{ .name = "invariant_modifies_many", .error_text = "sapo: .modifies of a loop invariant names more than 16 values" },
+    .{ .name = "contract_old_without_ensures", .error_text = "sapo.Contract: old gives a value to ensures, and the spec declares no ensures" },
+    .{ .name = "contract_old_type", .error_text = "sapo.Contract: ensures takes the value of old after the result, a u32" },
+    .{ .name = "contract_place_const", .error_text = "sapo.Contract: a place of modifies is a mutable pointer or slice, not a *const u32" },
+    .{ .name = "contract_places_not_tuple", .error_text = "sapo.Contract: modifies gives a tuple of pointers and slices, not a *u32" },
+    .{ .name = "contract_places_many", .error_text = "sapo.Contract: modifies gives more than 16 places" },
+    .{ .name = "contract_clause_parameters", .error_text = "sapo.Contract: modifies of the spec has 0 parameters, and must have 1" },
+    .{ .name = "contract_requires_not_bool", .error_text = "sapo.Contract: requires of the spec gives a bool" },
 };
 
 /// CLAUDE.md, Conventions: the cognitive-complexity threshold. Never raised: a function over it is
@@ -231,17 +238,21 @@ pub fn build(b: *std.Build) void {
         const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example) });
         examples_step.dependOn(&run.step);
     }
-    // The report must put a failed clause of a contract outside sapo's contract code.
+    // The report must put a failed clause of a contract outside sapo's contract code, and a write
+    // that modifies does not name at its Zig line.
     const contract = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/contract.zig") });
     contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:39: note: [requires] the arguments meet the requires of the contract\n" });
     contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:111: note: [ensures] the result meets the ensures of the contract\n" });
-    contract.addCheck(.{ .expect_stdout_match = "sapo: 10 of 10 proofs gave the result they expect\n" });
+    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:188: note: [modifies] the code writes memory that modifies does not name\n" });
+    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:245: note: [modifies] the code writes memory that modifies does not name\n" });
+    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:187: note: [contract] the proof calls the function under its contract more than once; check one call in each proof\n" });
+    contract.addCheck(.{ .expect_stdout_match = "sapo: 18 of 18 proofs gave the result they expect\n" });
     examples_step.dependOn(&contract.step);
     // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
     const loop_invariant = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/loop_invariant.zig") });
     loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n" });
     loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:14: note: [invariant] a pass of the loop breaks the loop invariant\n" });
-    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:91: note: [modifies] the loop writes memory that .modifies does not name\n" });
+    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:91: note: [modifies] the code writes memory that modifies does not name\n" });
     loop_invariant.addCheck(.{ .expect_stdout_match = "sapo: 7 of 7 proofs gave the result they expect\n" });
     examples_step.dependOn(&loop_invariant.step);
     // A proof in the struct `proofs` reaches a private function, and the report names its line.

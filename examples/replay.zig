@@ -49,7 +49,7 @@ pub fn proof_midpoint_below_high_fails() void {
 
 pub const proof_midpoint_below_high_fails_options: sapo.Options = .{
     .should_fail = true,
-    .contract = &midpoint_below_high.check,
+    .contract = midpoint_below_high.checked,
 };
 
 test "replay proof_midpoint_below_high_fails" {

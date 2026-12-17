@@ -26,7 +26,9 @@
   one function of that handler, which the driver finds by name.
 - `src/root.zig` exports a manifest, `sapo_manifest`: one line for each proof, as `<name>
   unwind=<n|null> should_fail=<true|false> solver=<name|null> memory_mib=<n|null>
-  object_bits=<n|null> stubs=<n> invariants=<loop>/<values>/<modifies>;... namespace=<proofs|>`.
+  object_bits=<n|null> stubs=<n> invariants=<loop>/<values>/<modifies>;... contract=<n|null>
+  namespace=<proofs|>`. `contract` gives the count of the places of the contract that the proof
+  checks (§9).
   `sapo.manifest` writes it at compile time. `namespace` is empty for a proof of the file itself.
 - `src/root.zig` exports each proof as a C function `sapo_<name>`, so the C keeps it and CBMC can
   start there.
@@ -198,15 +200,31 @@ that a proof has checked (decision 15).
   call the function's line, so a call trail through a stub names the function.
 - The driver passes CBMC `-D SAPO_STUB_<C name>=<replacement's C name>` for each stub of the proof.
   The other proofs run the function's own body.
-- A contract's `check` assumes `requires`, calls the function, and asserts `ensures` as the check
-  `ensures`. Its stub asserts `requires` as the check `requires`, gives any value to each value
-  that a mutable pointer or slice argument reaches, gives any result, and assumes `ensures`.
+- A contract's `check` assumes `requires`, takes the value of `old`, and writes the places of
+  `modifies` to its global `places`, one `sapo.Place` of a pointer and a byte count for each. It
+  then calls the function, and asserts `ensures` as the check `ensures`. Its stub asserts
+  `requires` as the check `requires`, takes the value of `old`, gives any value to each place of
+  `modifies`, gives any result, and assumes `ensures` (decision 22).
+- A proof names the contract it checks as `.contract = <contract>.checked`. The proof root exports
+  a pointer to the function, `sapo_contract_function_<proof>`, and one to the places,
+  `sapo_contract_places_<proof>`, and the manifest gives the count of the places.
+- The driver writes a C contract, `sapo_contract_<proof>`, with the function's definition line.
+  Its assigns clause holds `__CPROVER_object_upto(<places>.array[i].ptr, <places>.array[i].bytes)`
+  for each place: the C backend wraps the array in a struct. A contract with no places has
+  `__CPROVER_requires(1)` as its only clause, and DFCC then lets the function write only its own
+  locals.
+- The proof runs the steps of §10, and step 4 adds `--enforce-contract
+  <function>/sapo_contract_<proof>`. DFCC checks each write of the function, and of each function
+  that it calls, against the places that the global held when the call started.
 - The report puts a failed `requires` or `ensures` at the first call on the trail outside the file
   of the clause. A proof with stubs prints no replay, since a native test cannot apply them.
 - `sapo.Contract` and the proof file refuse at compile time: a spec with no clause, a public
-  declaration other than `requires` and `ensures`, two stubs of one function in one proof, the
-  stub of a contract that no proof of the file checks, and a function that is generic, inline or
-  has more than 8 parameters.
+  declaration other than `requires`, `ensures`, `modifies` and `old`, a clause with the wrong
+  parameters or result, a place that is not a mutable pointer or slice, more than 16 places, `old`
+  without `ensures`, two stubs of one function in one proof, the stub of a contract that no proof
+  of the file checks, and a function that is generic, inline or has more than 8 parameters.
+- The report names DFCC's checks of a function contract: `[modifies]` for a write outside the
+  places, and `[contract]` for a second call of the function in one proof, or a recursive call.
 
 ## 10. Loop invariants
 
@@ -231,21 +249,30 @@ A loop invariant lets CBMC prove a loop for every count of passes (decision 21).
 - The driver refuses a loop with an invariant that holds a loop with none: CBMC cannot unwind a
   loop inside a loop contract.
 
-A proof with loop invariants runs five steps, under the proof's memory limit and its time limit:
+A proof with loop invariants, or one that checks a contract (§9), runs five steps, under the
+proof's memory limit and its time limit:
 
-1. `cbmc --preprocess` writes the C after the preprocessor, for `--arch x86_64 --os linux`.
+1. `cbmc --preprocess` writes the C after the preprocessor, for `--arch x86_64 --os linux`. The
+   driver adds the C contract of a function at the end (§9).
 2. `goto-cc -m64 --function sapo_<proof>` compiles it to a goto program.
 3. `goto-instrument --function-inline <holds>` inlines each call that `holds` makes, once for each
-   function `holds`. CBMC's DFCC gives each function that the proof calls a parameter for its write
-   set. The call of `holds` in a contract cannot pass one, so a call from `holds` to such a
-   function got a nondeterministic write set. In one proof, CBMC then held 7 GiB in 2 minutes.
+   function `holds` of a loop invariant. CBMC's DFCC gives each function that the proof calls a
+   parameter for its write set. The call of `holds` in a contract cannot pass one, so a call from
+   `holds` to such a function got a nondeterministic write set. In one proof, CBMC then held 7 GiB
+   in 2 minutes.
 4. `goto-instrument --dfcc sapo_<proof> --apply-loop-contracts --loop-contracts-file <json>` puts
-   the contracts on their loops. `--disable-loop-contracts-side-effect-check` lets the invariant
-   call `holds`, because the driver checked that `holds` writes only its own locals. `--dfcc`
-   gives each static variable any value when the proof starts, so `--nondet-static-matching '^$'`
-   keeps each one at its first value, as in a proof without contracts.
-5. CBMC proves the goto program. `--unwindset` bounds the loop of CBMC's library that walks a write
-   set, at the most places of one contract and one more, with an unwinding assertion.
+   the contracts on their loops, and `--enforce-contract` checks a function contract (§9).
+   `--disable-loop-contracts-side-effect-check` lets the invariant call `holds`, because the driver
+   checked that `holds` writes only its own locals. `--dfcc` gives each static variable any value
+   when the proof starts, so `--nondet-static-matching '^$'` keeps each one at its first value, as
+   in a proof without contracts.
+5. CBMC proves the goto program. `--unwindset` bounds the loop of CBMC's library that walks the
+   write set of a loop, at the most places of one loop contract and one more, with an unwinding
+   assertion. DFCC unwinds its own loops over the places of a function contract.
+
+DFCC's library shows the call of each of its functions in a trace, and hides the return. CBMC's
+`memset` does the same. The driver keeps each hidden call and return, and leaves out each
+function whose name starts with `__CPROVER_`, so the call trail of a failure holds Zig's calls.
 
 The report gives DFCC's checks sapo's names: `[invariant]` for the checks before the first pass
 and after a pass, and `[modifies]` for a write outside the contract's places. A failure of these
@@ -258,10 +285,10 @@ checks prints no replay.
 - Inline assembly other than a barrier: a proof that reaches it fails (§6).
 - More loop passes than `.unwind` allows: the unwinding assertion fails instead.
 - Threads, and a proof with an argument.
-- What a stubbed function writes other than the values that its mutable pointer and slice
-  arguments reach. A stub cannot write a global or a value behind a pointer inside an argument,
-  so a contract stub of a function that writes there is not sound (§9).
-- A recursive function under a contract: its check runs the function's own recursive calls, which
-  need a bound for each loop and each recursion.
+- A clause of a contract that writes memory. The clauses run in Zig, outside the function under
+  the contract, so DFCC does not check their writes (§9).
+- A recursive function under a contract: DFCC refuses its recursive call as `[contract]`.
+- Two calls of the function under a contract in one proof: DFCC checks one call, and refuses the
+  second as `[contract]`.
 - A recursive call in `holds` to a function that the proof also calls. The inline step stops at
   the recursion, so that call gets a nondeterministic write set (§10).
