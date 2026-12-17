@@ -8,6 +8,7 @@ const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const manifest = @import("manifest.zig");
 const checks = @import("checks.zig");
+const replay = @import("replay.zig");
 const Locator = @import("locate.zig").Locator;
 
 /// What the report says for CBMC's unwinding assertion: a loop ran past the proof's bound.
@@ -76,6 +77,8 @@ pub fn write_proof(
     try write_header(out, proof.name, verdict, seconds, zig_checks(outcome));
     for (outcome.errors) |text| try out.print("sapo: cbmc: {s}\n", .{std.mem.trimEnd(u8, text, "\n")});
     const level = if (proof.should_fail) "note" else "error";
+    // One replay for the proof: a native run stops at its first failure.
+    var replay_written = verdict != .failed;
     for (outcome.properties) |property| {
         if (is_cover(property)) {
             const found = if (property.status == .failure) "SATISFIED" else "UNSATISFIABLE";
@@ -90,6 +93,12 @@ pub fn write_proof(
         try out.print(": {s}: [{s}] {s}{s}\n", .{ level, property.check, message, status });
         try write_inputs(out, arena, cwd, property.trace);
         try write_calls(out, arena, locator, cwd, property);
+        if (!replay_written and property.status == .failure and replay.replays(property)) {
+            if (try replay.values_of(arena, property.trace)) |values| {
+                try replay.write(out, proof.name, values);
+                replay_written = true;
+            }
+        }
     }
     return verdict;
 }
@@ -293,4 +302,37 @@ test "write_header names one check, and more as checks" {
         \\sapo: proof_b: FAILED in 2.00 s, 3 checks
         \\
     , out.buffered());
+}
+
+test "write_proof prints a replay for an unexpected failure alone" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var locator: Locator = try .init(arena, testing.io, &.{});
+    const value = "goto_symex$$return_value$$sapo_nondet_u32";
+    const trace = [_]cbmc.Step{
+        .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = value, .value = "7u", .binary = "00000000000000000000000000000111" },
+    };
+    const property: cbmc.Property = .{
+        .id = "p.assertion.1",
+        .check = "integer_overflow",
+        .column = 5,
+        .message = "integer overflow",
+        .path = "/w/p.zig",
+        .line = 3,
+        .function = "p",
+        .status = .failure,
+        .trace = &trace,
+    };
+    const outcome: cbmc.Outcome = .{ .properties = &.{ property, property }, .errors = &.{}, .complete = true };
+    var buffer: [1024]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    const failed = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false }, outcome, 0.5);
+    try testing.expectEqual(.failed, failed);
+    const text = out.buffered();
+    try testing.expectEqual(1, std.mem.count(u8, text, "sapo.replay(proof_a, &.{ 0x7 });"));
+    out = .fixed(&buffer);
+    const expected = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = true }, outcome, 0.5);
+    try testing.expectEqual(.failed_as_expected, expected);
+    try testing.expect(std.mem.indexOf(u8, out.buffered(), "replay") == null);
 }

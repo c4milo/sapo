@@ -79,9 +79,11 @@ does not compile counts as neither.
 - `src/driver/`: the driver. `main.zig` reads the arguments, `manifest.zig` reads the proofs from
   the C, `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig
   line, `checks.zig` and `assembly.zig` rewrite statements, `rewrite.zig` writes the C that CBMC
-  reads, `cbmc.zig` runs CBMC and reads its JSON, and `report.zig` writes the report.
+  reads, `cbmc.zig` runs CBMC and reads its JSON, `report.zig` writes the report, and
+  `replay.zig` writes the test that replays a failure.
 - `examples/`: proofs that show each feature. `zig build examples` runs them, and each must give
-  the result it expects.
+  the result it expects. It also runs each replay test of `examples/replay.zig`, which must stop
+  with the panic that `build.zig` names.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.

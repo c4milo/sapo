@@ -67,7 +67,7 @@ The build compiles for `x86_64-freestanding-none`, and CBMC runs with `--arch x8
 
 - The sizes of the types must match between the two: a `usize` of 64 bits in both.
 - `freestanding` needs no libc headers, and CBMC models no system call the proof could reach.
-- A module's code for another architecture is not checked (design §8).
+- A module's code for another architecture is not checked (design §9).
 
 ## 8. A message in the name of a symbol (2026-12-16)
 
@@ -131,3 +131,20 @@ so two runs print the same lines but for the times.
 - Kissat works only with a CBMC whose build includes it. Homebrew's CBMC 6.11.0 does not, and
   reports `unknown solver 'kissat'`, which the report shows.
 - Kani also takes any solver program, `bin=`. sapo leaves that out until a proof needs it.
+
+## 14. A failed proof prints a test that replays it (2026-12-17)
+
+The report of a proof that fails, against `should_fail`, ends with a Zig `test` that calls
+`sapo.replay` with the values CBMC chose. Under `zig test`, `sapo.any` gives those values in
+order, so the proof fails again, with Zig's own panic and a stack trace (design §8). Kani's
+concrete playback does the same.
+
+- The test holds the values that the `sapo_nondet_` functions return, not the values of `any`.
+  `any` of a struct, a slice or an enum makes several of those calls, and the replay gives them in
+  the same order, so one list serves each type.
+- The report prints the test, and leaves it to the user to add it to the proof file. Kani can also
+  write it into the file. A file that the driver changes is a change that the user did not make.
+- `sapo.any` tells a proof build from a native one by a declaration of sapo's proof root. A wrong
+  answer gives a compile error, not a wrong run.
+- A replay of CBMC's own checks would run with no failure, so the report gives none.
+

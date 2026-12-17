@@ -58,14 +58,45 @@ pub fn add_proofs(b: *std.Build, dependency: *std.Build.Dependency, options: Pro
     }, options);
 }
 
+/// Adds a run of the tests of `options.root_source_file`, built for the host in Debug, and
+/// returns it. A replay test that a report printed runs there, and fails as the proof failed,
+/// with Zig's own panic, until the code changes (decision 14).
+pub fn add_replays(b: *std.Build, dependency: *std.Build.Dependency, options: ProofOptions) *std.Build.Step.Run {
+    return add_replays_with(b, dependency.module("sapo"), options);
+}
+
+fn add_replays_with(b: *std.Build, module: *std.Build.Module, options: ProofOptions) *std.Build.Step.Run {
+    const run = b.addRunArtifact(replay_tests(b, module, options, &.{}));
+    run.setName("sapo replay");
+    return run;
+}
+
+fn replay_tests(
+    b: *std.Build,
+    module: *std.Build.Module,
+    options: ProofOptions,
+    filters: []const []const u8,
+) *std.Build.Step.Compile {
+    return b.addTest(.{ .filters = filters, .root_module = b.createModule(.{
+        .root_source_file = options.root_source_file,
+        .target = b.graph.host,
+        .optimize = .Debug,
+        .imports = with_sapo(b, options.imports, module),
+    }) });
+}
+
+fn with_sapo(b: *std.Build, imports: []const std.Build.Module.Import, module: *std.Build.Module) []const std.Build.Module.Import {
+    return std.mem.concat(b.allocator, std.Build.Module.Import, &.{
+        imports,
+        &.{.{ .name = "sapo", .module = module }},
+    }) catch @panic("OOM");
+}
+
 fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Build.Step.Run {
     const c_target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .freestanding, .abi = .none, .ofmt = .c });
     const proofs = b.createModule(.{
         .root_source_file = options.root_source_file,
-        .imports = std.mem.concat(b.allocator, std.Build.Module.Import, &.{
-            options.imports,
-            &.{.{ .name = "sapo", .module = parts.module }},
-        }) catch @panic("OOM"),
+        .imports = with_sapo(b, options.imports, parts.module),
     });
     const root = b.createModule(.{
         .root_source_file = parts.proof_root,
@@ -130,8 +161,22 @@ pub fn build(b: *std.Build) void {
 
     const examples_step = b.step("examples", "Prove the example proofs under CBMC (needs cbmc on PATH)");
     const parts: Parts = .{ .module = module, .proof_root = b.path("src/root.zig"), .driver = driver };
-    for ([_][]const u8{ "examples/basic.zig", "examples/assembly.zig" }) |example| {
+    for ([_][]const u8{ "examples/basic.zig", "examples/assembly.zig", "examples/replay.zig" }) |example| {
         const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example) });
+        examples_step.dependOn(&run.step);
+    }
+    // Each replay must stop at the failure that its proof found. A test runs with no build
+    // protocol, so its panic reaches stderr.
+    const replays = [_]struct { test_name: []const u8, panic: []const u8 }{
+        .{ .test_name = "replay proof_midpoint_naive_overflows", .panic = "panic: integer overflow" },
+        .{ .test_name = "replay proof_value_is_not_seven", .panic = "panic: sapo.assert: the value is not 7" },
+    };
+    for (replays) |replay| {
+        const tests = replay_tests(b, module, .{ .root_source_file = b.path("examples/replay.zig") }, &.{replay.test_name});
+        const run = std.Build.Step.Run.create(b, b.fmt("sapo {s}", .{replay.test_name}));
+        run.addArtifactArg(tests);
+        run.addCheck(.{ .expect_stderr_match = replay.panic });
+        run.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
         examples_step.dependOn(&run.step);
     }
 }

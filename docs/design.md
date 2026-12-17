@@ -122,7 +122,24 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - A proof's verdict is PROVED when each property holds, and FAILED when one fails. A proof with
   `should_fail` expects FAILED. A cover takes no part in the verdict.
 
-## 8. What sapo does not check
+## 8. Replay
+
+A failed proof's report ends with a Zig `test` that calls `sapo.replay` (decision 14). The test
+gives the proof the values that CBMC chose, and the proof runs natively under `zig test`.
+
+- The driver reads each return value of a `sapo_nondet_` function in the failure's trace, in
+  order. Each one fits in a `u64`: the prelude gives `bool`, `u8`, `u16`, `u32` and `u64`.
+- `sapo.any` asks the replay in place of CBMC when the build's root has no `sapo_proof_root`, which
+  sapo's proof root declares. `any` of a type wider than 64 bits takes two or more values, as it
+  takes two or more calls from CBMC.
+- In a replay, `assume` and `assert` panic when their condition is false, and `cover` does
+  nothing. A replay that takes more values than it holds panics, and so does a proof that ends.
+- The driver writes one replay for each proof that fails, against `should_fail` alone, and only
+  for a Zig safety check or an assert. CBMC's own checks, such as a pointer check or an unwinding
+  assertion, are not in the native code, and inline assembly runs there as the CPU runs it.
+- `add_replays` builds the proof file's tests for the host in Debug and runs them.
+
+## 9. What sapo does not check
 
 - Code under `@setRuntimeSafety(false)`: Zig writes no check there, so there is no property.
 - The paths that a module takes on a target other than x86-64.

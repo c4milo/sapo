@@ -321,6 +321,7 @@ test {
     _ = @import("checks.zig");
     _ = @import("lines.zig");
     _ = @import("locate.zig");
+    _ = @import("replay.zig");
 }
 
 const testing = std.testing;

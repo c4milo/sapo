@@ -1,0 +1,115 @@
+//! Writes the test that runs a failure again under `zig test`, as Kani's concrete playback does
+//! (decision 14). The test calls `sapo.replay` with each value that a `sapo_nondet_` function gave
+//! on the way to the failure, in the order the proof took them.
+
+const std = @import("std");
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const cbmc = @import("cbmc.zig");
+const checks = @import("checks.zig");
+
+/// The values that the test writes on one line.
+pub const values_per_line = 8;
+
+/// The variable CBMC assigns the return value of a `sapo_nondet_` function to.
+const value_prefix = "goto_symex$$return_value$$sapo_nondet_";
+
+/// Whether a native run can give the failure again: a Zig safety check and an assert can, but
+/// CBMC's own checks, such as a pointer check or an unwinding assertion, are not in the native
+/// code, and inline assembly runs there as the CPU runs it.
+pub fn replays(property: cbmc.Property) bool {
+    if (std.mem.eql(u8, property.check, checks.assert_check)) return true;
+    for (checks.kinds) |kind| {
+        if (std.mem.eql(u8, property.check, kind.check)) return true;
+    }
+    return false;
+}
+
+/// The value of each `sapo_nondet_` call in `trace`, in order, or null when one has no value of
+/// at most 64 bits.
+pub fn values_of(arena: Allocator, trace: []const cbmc.Step) Allocator.Error!?[]const u64 {
+    var values: std.ArrayList(u64) = .empty;
+    for (trace) |step| {
+        if (step.kind != .assignment or !std.mem.startsWith(u8, step.lhs, value_prefix)) continue;
+        if (step.binary.len == 0 or step.binary.len > 64) return null;
+        try values.append(arena, std.fmt.parseInt(u64, step.binary, 2) catch return null);
+    }
+    return values.items;
+}
+
+/// Writes the test that replays `values` for the proof `name`.
+pub fn write(out: *Io.Writer, name: []const u8, values: []const u64) Io.Writer.Error!void {
+    try out.print("    replay: add this test to the proof file, and run it with zig test:\n", .{});
+    try out.print("test \"replay {s}\" {{\n", .{name});
+    if (values.len <= values_per_line) {
+        try out.print("    sapo.replay({s}, &.{{", .{name});
+        for (values, 0..) |value, index| try out.print("{s}0x{x}", .{ if (index == 0) " " else ", ", value });
+        try out.print("{s}}});\n}}\n", .{if (values.len == 0) "" else " "});
+        return;
+    }
+    try out.print("    sapo.replay({s}, &.{{\n", .{name});
+    var start: usize = 0;
+    while (start < values.len) : (start += values_per_line) {
+        const end = @min(start + values_per_line, values.len);
+        try out.writeAll("        ");
+        for (values[start..end], 0..) |value, index| try out.print("{s}0x{x},", .{ if (index == 0) "" else " ", value });
+        try out.writeByte('\n');
+    }
+    try out.writeAll("    });\n}\n");
+}
+
+// Tests.
+
+const testing = std.testing;
+
+test "values_of reads each nondet value in order, and nothing else" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const trace: []const cbmc.Step = &.{
+        .{ .kind = .assignment, .function = "f", .path = "p.zig", .line = 3, .lhs = "goto_symex$$return_value$$sapo_nondet_u8", .value = "7", .binary = "00000111" },
+        .{ .kind = .assignment, .function = "f", .path = "p.zig", .line = 3, .lhs = "x", .value = "9", .binary = "00001001" },
+        .{ .kind = .assignment, .function = "f", .path = "p.zig", .line = 4, .lhs = "goto_symex$$return_value$$sapo_nondet_bool", .value = "TRUE", .binary = "1" },
+    };
+    const values = (try values_of(arena_state.allocator(), trace)).?;
+    try testing.expectEqualSlices(u64, &.{ 7, 1 }, values);
+}
+
+test "write gives a short replay one line, and a long one a line for each eight values" {
+    var buffer: [1024]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try write(&out, "proof_a", &.{ 0x80000000, 0x1 });
+    try testing.expectEqualStrings(
+        \\    replay: add this test to the proof file, and run it with zig test:
+        \\test "replay proof_a" {
+        \\    sapo.replay(proof_a, &.{ 0x80000000, 0x1 });
+        \\}
+        \\
+    , out.buffered());
+    out = .fixed(&buffer);
+    try write(&out, "proof_b", &.{ 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+    try testing.expectEqualStrings(
+        \\    replay: add this test to the proof file, and run it with zig test:
+        \\test "replay proof_b" {
+        \\    sapo.replay(proof_b, &.{
+        \\        0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8,
+        \\        0x9,
+        \\    });
+        \\}
+        \\
+    , out.buffered());
+}
+
+test "replays takes Zig's checks and asserts, and leaves out CBMC's own and assembly" {
+    const base: cbmc.Property = .{ .id = "", .check = "", .column = 0, .message = "", .path = "", .line = 0, .function = "", .status = .failure, .trace = &.{} };
+    var property = base;
+    property.check = "integer_overflow";
+    try testing.expect(replays(property));
+    property.check = "assert";
+    try testing.expect(replays(property));
+    property.check = "pointer_dereference";
+    try testing.expect(!replays(property));
+    property.check = "unwind";
+    try testing.expect(!replays(property));
+    property.check = "assembly";
+    try testing.expect(!replays(property));
+}

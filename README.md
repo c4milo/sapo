@@ -49,6 +49,8 @@ Without `should_fail`, the same failure prints `error` and the run exits 1.
 - `sapo.assert(condition, "message")` is a property with its own message.
 - `sapo.cover(condition, "message")` asks whether `condition` can hold. The report says SATISFIED
   or UNSATISFIABLE, and the proof's verdict does not change.
+- `sapo.replay(proof, values)` runs a proof natively with the values of a failure. The report of
+  a failed proof prints a test that calls it.
 - `sapo.Options` holds `.unwind`, the most passes of any loop, `.should_fail`, for a proof that
   must fail, and `.solver`, the SAT solver: `.minisat`, `.cadical` or `.kissat`.
 
@@ -78,6 +80,28 @@ pub fn build(b: *std.Build) void {
 must take its target from the module that imports it.
 
 `zig build verify` needs CBMC on PATH. sapo was written against CBMC 6.11.0.
+
+## Replay a failure
+
+A proof that fails, against `should_fail`, ends its report with a test:
+
+```text
+    replay: add this test to the proof file, and run it with zig test:
+test "replay proof_midpoint_naive" {
+    sapo.replay(proof_midpoint_naive, &.{ 0x80000000, 0x80000001 });
+}
+```
+
+Add the test to the proof file. `add_replays` takes the options of `add_proofs` and runs the proof
+file's tests for the host in Debug, so the failure happens again with Zig's own panic, where a
+debugger can stop at it:
+
+```zig
+verify.dependOn(&sapo.add_replays(b, dependency, options).step);
+```
+
+A failure of one of CBMC's own checks, such as a pointer check, has no replay: the native code does
+not hold that check.
 
 ## Limits
 

@@ -52,6 +52,10 @@ pub const export_prefix = "sapo_";
 /// the name of a C symbol, two hexadecimal digits for each byte.
 pub const message_len_max = 200;
 
+/// True in a proof build, whose root is sapo's proof root. In any other build, such as a test
+/// that calls `replay`, `any` takes its values from the replay (decision 14).
+const proof_build = @hasDecl(@import("root"), "sapo_proof_root");
+
 extern fn sapo_nondet_bool() bool;
 extern fn sapo_nondet_u8() u8;
 extern fn sapo_nondet_u16() u16;
@@ -66,7 +70,7 @@ extern fn sapo_unrewritten() void;
 pub inline fn any(comptime T: type) T {
     switch (@typeInfo(T)) {
         .void => return {},
-        .bool => return sapo_nondet_bool(),
+        .bool => return nondet_bool(),
         .int => |int| {
             const Unsigned = @Int(.unsigned, int.bits);
             return @bitCast(any_unsigned(Unsigned));
@@ -94,11 +98,11 @@ pub inline fn any(comptime T: type) T {
             return elements;
         },
         .optional => |optional| {
-            if (sapo_nondet_bool()) return any(optional.child);
+            if (nondet_bool()) return any(optional.child);
             return null;
         },
         .error_union => |error_union| {
-            if (sapo_nondet_bool()) return any(error_union.payload);
+            if (nondet_bool()) return any(error_union.payload);
             return any_error(error_union.error_set);
         },
         .@"union" => return any_union(T),
@@ -119,12 +123,20 @@ pub inline fn any_slice(comptime T: type, storage: []T) []T {
 /// Keeps only the inputs for which `condition` holds. A check after it is proved for those
 /// inputs alone.
 pub inline fn assume(condition: bool) void {
+    if (!proof_build) {
+        if (!condition) @panic("sapo.replay: an input breaks a sapo.assume, so the replay does not match the proof");
+        return;
+    }
     sapo_assume(condition);
 }
 
 /// A check that `condition` holds for each input. The proof fails at this call when an input
 /// makes `condition` false, and the report names `message`.
 pub inline fn assert(condition: bool, comptime message: []const u8) void {
+    if (!proof_build) {
+        if (!condition) @panic("sapo.assert: " ++ message);
+        return;
+    }
     const check = @extern(*const fn (bool) callconv(.c) void, .{ .name = check_symbol("sapo_assert_", message) });
     check(condition);
 }
@@ -132,6 +144,7 @@ pub inline fn assert(condition: bool, comptime message: []const u8) void {
 /// A check that some input makes `condition` true. The report says whether one does; a
 /// condition that no input makes true does not fail the proof.
 pub inline fn cover(condition: bool, comptime message: []const u8) void {
+    if (!proof_build) return;
     const check = @extern(*const fn (bool) callconv(.c) void, .{ .name = check_symbol("sapo_cover_", message) });
     check(condition);
 }
@@ -156,14 +169,69 @@ fn check_symbol(comptime prefix: []const u8, comptime message: []const u8) [:0]c
 inline fn any_unsigned(comptime Unsigned: type) Unsigned {
     const bits = @typeInfo(Unsigned).int.bits;
     if (bits == 0) return 0;
-    if (bits <= 8) return @truncate(sapo_nondet_u8());
-    if (bits <= 16) return @truncate(sapo_nondet_u16());
-    if (bits <= 32) return @truncate(sapo_nondet_u32());
-    if (bits <= 64) return @truncate(sapo_nondet_u64());
+    if (bits <= 8) return @truncate(nondet(u8));
+    if (bits <= 16) return @truncate(nondet(u16));
+    if (bits <= 32) return @truncate(nondet(u32));
+    if (bits <= 64) return @truncate(nondet(u64));
     const Wide = @Int(.unsigned, (bits + 63) / 64 * 64);
     var value: Wide = 0;
-    inline for (0..@bitSizeOf(Wide) / 64) |_| value = (value << 64) | sapo_nondet_u64();
+    inline for (0..@bitSizeOf(Wide) / 64) |_| value = (value << 64) | nondet(u64);
     return @truncate(value);
+}
+
+/// Any value of `Unsigned`, one of the four widths that the C prelude gives: from CBMC in a proof
+/// build, and from the replay elsewhere.
+inline fn nondet(comptime Unsigned: type) Unsigned {
+    if (!proof_build) return replay_next(Unsigned);
+    return switch (Unsigned) {
+        u8 => sapo_nondet_u8(),
+        u16 => sapo_nondet_u16(),
+        u32 => sapo_nondet_u32(),
+        u64 => sapo_nondet_u64(),
+        else => @compileError("sapo: no nondet function gives " ++ @typeName(Unsigned)),
+    };
+}
+
+inline fn nondet_bool() bool {
+    if (!proof_build) return replay_next(u1) == 1;
+    return sapo_nondet_bool();
+}
+
+/// The values of a replay, and how many the proof took.
+const Replay = struct {
+    values: []const u64 = &.{},
+    taken: usize = 0,
+};
+
+/// The replay that runs now. Only `replay` sets it, and a test runs one proof at a time.
+var replay_state: Replay = .{};
+
+fn replay_next(comptime Unsigned: type) Unsigned {
+    if (replay_state.taken == replay_state.values.len) {
+        @panic("sapo.replay: the proof takes more inputs than the replay holds, so the replay does not match the proof");
+    }
+    const value = replay_state.values[replay_state.taken];
+    replay_state.taken += 1;
+    return std.math.cast(Unsigned, value) orelse
+        @panic("sapo.replay: an input does not fit the type that the proof takes, so the replay does not match the proof");
+}
+
+/// Runs `proof` with `values`: the inputs of a failure, in the order the proof took them. The
+/// report of a failed proof prints a test that calls it, so that `zig test` runs the failure
+/// again with Zig's own checks, where a debugger can stop at it. The run must fail: a proof
+/// that ends is a panic too, since the replay did not give the failure (decision 14).
+pub fn replay(comptime proof: fn () void, values: []const u64) void {
+    const taken = replay_taken(proof, values);
+    std.debug.panic("sapo.replay: the proof took {d} of {d} inputs and ended with no failure", .{ taken, values.len });
+}
+
+/// Runs `proof` with `values`, and returns how many values it took.
+fn replay_taken(comptime proof: fn () void, values: []const u64) usize {
+    if (proof_build) @compileError("sapo.replay: a proof build cannot replay; call it from a test");
+    replay_state = .{ .values = values };
+    defer replay_state = .{};
+    proof();
+    return replay_state.taken;
 }
 
 inline fn any_enum(comptime T: type) T {
@@ -359,4 +427,35 @@ test "manifest lists each proof with its options" {
         "proof_a unwind=9 should_fail=false solver=null\nproof_b unwind=null should_fail=true solver=cadical\n",
         comptime manifest(Proofs),
     );
+}
+
+test "replay gives any its values in the order the proof takes them" {
+    const Proof = struct {
+        var seen: [4]u64 = undefined;
+        fn run() void {
+            seen[0] = any(u8);
+            seen[1] = @intFromBool(any(bool));
+            seen[2] = any(u32);
+            seen[3] = @truncate(any(u128) >> 64);
+        }
+    };
+    try std.testing.expectEqual(5, replay_taken(Proof.run, &.{ 7, 1, 70000, 9, 3 }));
+    try std.testing.expectEqual([4]u64{ 7, 1, 70000, 9 }, Proof.seen);
+}
+
+test "replay gives a slice its elements, then its length" {
+    const Proof = struct {
+        var total: u32 = 0;
+        var len: usize = 0;
+        fn run() void {
+            var storage: [3]u8 = undefined;
+            const values = any_slice(u8, &storage);
+            len = values.len;
+            total = 0;
+            for (values) |value| total += value;
+        }
+    };
+    try std.testing.expectEqual(4, replay_taken(Proof.run, &.{ 5, 6, 7, 2 }));
+    try std.testing.expectEqual(2, Proof.len);
+    try std.testing.expectEqual(11, Proof.total);
 }
