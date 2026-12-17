@@ -30,6 +30,8 @@ pub const ProofOptions = struct {
     cbmc: []const u8 = "cbmc",
     /// The bits of a pointer that CBMC gives to the object number; null keeps the driver's, 16.
     object_bits: ?u32 = null,
+    /// The seconds CBMC may run on one proof, 0 for no limit; null keeps the driver's, 600.
+    timeout_seconds: ?u32 = null,
 };
 
 /// The parts of sapo that `add_proofs` uses: from sapo's own build, or from a dependency on it.
@@ -84,6 +86,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     for (options.proofs) |name| run.addArg(b.fmt("--proof={s}", .{name}));
     run.addArg(b.fmt("--cbmc={s}", .{options.cbmc}));
     if (options.object_bits) |bits| run.addArg(b.fmt("--object-bits={d}", .{bits}));
+    if (options.timeout_seconds) |seconds| run.addArg(b.fmt("--timeout={d}", .{seconds}));
     _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo");
     return run;
 }

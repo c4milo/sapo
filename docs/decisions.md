@@ -96,13 +96,15 @@ CBMC numbers each object in a pointer's high bits, 8 of them by default, so a pr
 objects. A proof over a slice of 31 bytes ran out. Kani passes 16, and so does sapo; `--object-bits`
 sets another number.
 
-## 11. No default bound on loops (2026-12-17)
+## 11. No default bound on loops, and a time limit on each proof (2026-12-17)
 
 A proof with no `.unwind` lets CBMC unroll each loop until its condition is false, as Kani does.
+The driver stops CBMC after `--timeout` seconds on one proof, 600 by default, and the verdict is
+NOT DECIDED, with a hint to give the loop a bound. The owner ruled the time limit on 2026-12-17.
 
 - A default bound fails each proof with a longer loop, as a sort of 16 values, until the proof
   states a larger bound.
-- With no bound, a loop whose count depends on an input never ends, and sapo prints nothing.
-  The proof of `encode` in stdx hung until it stated `.unwind`.
-
-**owner**: a time limit on each proof would turn that wait into a verdict NOT DECIDED.
+- With no bound and no limit, a loop whose count depends on an input never ends, and sapo prints
+  nothing. Two proofs of stdx hung so until they stated `.unwind`.
+- The limit is a deadline for the whole run of CBMC, not for each read of its output: CBMC writes
+  progress messages, so a limit on each read could never expire.

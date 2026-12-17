@@ -33,6 +33,7 @@ const usage =
     \\  --cbmc=<program>    the CBMC program (default: cbmc)
     \\  --work=<dir>        where the rewritten C goes (default: beside the C)
     \\  --object-bits=<n>   the bits of a pointer that CBMC gives to the object number (16)
+    \\  --timeout=<s>       stop CBMC after this many seconds on one proof; 0 for no limit (600)
     \\
     \\exit status: 0 when each proof gives the result it expects, 1 when one does not, 2 when
     \\the driver cannot run.
@@ -47,6 +48,7 @@ pub const Arguments = struct {
     cbmc_program: []const u8 = "cbmc",
     work: ?[]const u8 = null,
     object_bits: u32 = cbmc.object_bits_default,
+    timeout_seconds: u32 = cbmc.timeout_seconds_default,
 };
 
 pub const Context = struct {
@@ -80,7 +82,7 @@ pub fn run(context: *const Context, given: []const []const u8) !u8 {
             error.UnknownArgument => "an argument is not an option sapo knows",
             error.MissingC => "--c=<file.c> is missing",
             error.MissingZigLib => "--zig-lib=<dir> is missing",
-            error.InvalidNumber => "--object-bits takes a number",
+            error.InvalidNumber => "--object-bits and --timeout take a number",
         };
         try context.errors.print("sapo: {s}\n\n{s}", .{ reason, usage });
         return exit_unusable;
@@ -110,6 +112,8 @@ pub fn parse_arguments(arena: Allocator, given: []const []const u8) ArgumentErro
             arguments.work = value;
         } else if (value_of(argument, "--object-bits=")) |value| {
             arguments.object_bits = std.fmt.parseInt(u32, value, 10) catch return error.InvalidNumber;
+        } else if (value_of(argument, "--timeout=")) |value| {
+            arguments.timeout_seconds = std.fmt.parseInt(u32, value, 10) catch return error.InvalidNumber;
         } else return error.UnknownArgument;
     }
     if (arguments.c_path.len == 0) return error.MissingC;
@@ -171,6 +175,7 @@ fn verify(context: *const Context, arguments: Arguments) !u8 {
             .entry = try std.mem.concat(arena, u8, &.{ "sapo_", proof.name }),
             .unwind = proof.unwind,
             .object_bits = arguments.object_bits,
+            .timeout_seconds = arguments.timeout_seconds,
         }) catch |failure| {
             try context.errors.print("sapo: cannot run {s}: {s}\n", .{ arguments.cbmc_program, @errorName(failure) });
             return exit_unusable;

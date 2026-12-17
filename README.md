@@ -72,8 +72,9 @@ pub fn build(b: *std.Build) void {
 }
 ```
 
-`add_proofs` also takes `.proofs`, to prove some proofs alone, `.cbmc`, the CBMC program, and
-`.object_bits`. A module in `.imports` must take its target from the module that imports it.
+`add_proofs` also takes `.proofs`, to prove some proofs alone, `.cbmc`, the CBMC program,
+`.object_bits` and `.timeout_seconds`. A module in `.imports` must take its target from the
+module that imports it.
 
 `zig build verify` needs CBMC on PATH. sapo was written against CBMC 6.11.0.
 
@@ -81,7 +82,8 @@ pub fn build(b: *std.Build) void {
 
 - A loop runs at most `.unwind` passes, and a proof with a longer loop fails at that loop. With no
   `.unwind`, CBMC unrolls each loop until it ends, and a loop whose count depends on an input does
-  not end.
+  not end. sapo stops CBMC after 600 s on one proof and reports NOT DECIDED; `.timeout_seconds`
+  of `add_proofs` sets another limit.
 - The solver's time grows fast with the bytes a proof leaves free. A proof that holds stdx's UTF-8
   check to a simpler one took 3 s at 8 bytes, 42 s at 16 and 351 s at 24. Fix a length where
   you can: a length the proof leaves free makes each index a choice among all the bytes.

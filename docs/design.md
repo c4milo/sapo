@@ -109,7 +109,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - A proof with `.unwind = n` adds `--unwind n --unwinding-assertions`. An unwinding assertion that
   fails reports `[unwind]` at the loop's line.
 - A proof with no `.unwind` lets CBMC unroll each loop until its condition is false. A loop whose
-  bound depends on an input then never ends (decision 11).
+  bound depends on an input then never ends. The driver stops CBMC after `--timeout` seconds,
+  600 by default, and the verdict is NOT DECIDED (decision 11).
 - `--drop-unused-functions` removes the functions that the proof cannot call, so their properties
   are not in the report.
 - The driver reads each property's status and its trace. The inputs are the return values of the

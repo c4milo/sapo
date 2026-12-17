@@ -23,11 +23,20 @@ pub const Options = struct {
     unwind: ?u32 = null,
     /// The bits of a pointer that CBMC gives to the object number.
     object_bits: u32 = object_bits_default,
+    /// The seconds CBMC may run on the proof before the driver stops it; 0 for no limit.
+    timeout_seconds: u32 = timeout_seconds_default,
 };
 
 /// The default of `--object-bits`: 16, as Kani's. CBMC's own, 8, allows 256 objects, and a proof
 /// over a slice of 31 bytes already needs more.
 pub const object_bits_default = 16;
+
+/// The default of `--timeout`: 600 s. A loop whose count depends on an input, in a proof with no
+/// `.unwind`, keeps CBMC running with no end (decision 11).
+pub const timeout_seconds_default = 600;
+
+/// The error of a proof that CBMC did not decide in its time.
+pub const timeout_message = "no result before the time limit: give .unwind to each loop whose count depends on an input, or pass a larger --timeout";
 
 /// The command that runs CBMC on one proof.
 pub fn argv(arena: Allocator, options: Options) ![]const []const u8 {
@@ -91,11 +100,18 @@ pub const Outcome = struct {
 
 /// Runs CBMC and reads its report.
 pub fn run(arena: Allocator, io: Io, options: Options) !Outcome {
-    const result = try std.process.run(arena, io, .{
+    const timeout: Io.Timeout = if (options.timeout_seconds == 0) .none else .{
+        .deadline = .fromNow(io, .{ .raw = .fromSeconds(options.timeout_seconds), .clock = .awake }),
+    };
+    const result = std.process.run(arena, io, .{
         .argv = try argv(arena, options),
         .stdout_limit = .limited(output_len_max),
         .stderr_limit = .limited(output_len_max),
-    });
+        .timeout = timeout,
+    }) catch |failure| switch (failure) {
+        error.Timeout => return .{ .properties = &.{}, .errors = &.{timeout_message}, .complete = false },
+        else => return failure,
+    };
     var outcome = parse(arena, result.stdout) catch |failure| switch (failure) {
         error.OutOfMemory => return failure,
         else => Outcome{ .properties = &.{}, .errors = &.{}, .complete = false },
@@ -277,4 +293,28 @@ test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {
 test "class_of reads the class of a property id" {
     try testing.expectEqualStrings("pointer_dereference", class_of("zig_addo_u32.pointer_dereference.2"));
     try testing.expectEqualStrings("unwind", class_of("sapo_proof_a.unwind.0"));
+}
+
+test "run stops a program that runs past its time, and names the time limit" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // /bin/sh runs the file in place of the C as a script, which waits far past the limit.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "hang.sh", .data = "exec sleep 30\n" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const started = Io.Timestamp.now(testing.io, .awake);
+    const outcome = try run(arena, testing.io, .{
+        .program = "/bin/sh",
+        .c_path = try std.fs.path.join(arena, &.{ root, "hang.sh" }),
+        .zig_lib = root,
+        .entry = "sapo_proof_a",
+        .timeout_seconds = 1,
+    });
+    const elapsed = started.durationTo(Io.Timestamp.now(testing.io, .awake));
+    try testing.expect(!outcome.complete);
+    try testing.expectEqual(1, outcome.errors.len);
+    try testing.expectEqualStrings(timeout_message, outcome.errors[0]);
+    try testing.expect(elapsed.nanoseconds < 10 * std.time.ns_per_s);
 }
