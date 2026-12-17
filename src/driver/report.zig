@@ -76,35 +76,56 @@ pub fn write_proof(
     const verdict = verdict_of(proof, outcome);
     try write_header(out, proof.name, verdict, seconds, zig_checks(outcome));
     for (outcome.errors) |text| try out.print("sapo: cbmc: {s}\n", .{std.mem.trimEnd(u8, text, "\n")});
-    const level = if (proof.should_fail) "note" else "error";
     // One replay for the proof: a native run stops at its first failure. A test cannot apply the
     // stubs of a proof, so a proof with stubs gets none (decision 15).
     var replay_written = verdict != .failed or proof.stubs > 0;
     for (outcome.properties) |property| {
         if (is_cover(property)) {
-            const found = if (property.status == .failure) "SATISFIED" else "UNSATISFIABLE";
-            try write_place(out, cwd, place_of(property));
-            try out.print(": note: [cover] {s}: {s}\n", .{ property.message, found });
+            try write_cover(out, cwd, property);
             continue;
         }
         if (property.status == .success) continue;
-        try write_place(out, cwd, place_of(property));
-        const status = if (property.status == .failure) "" else " (not decided)";
-        const message = if (std.mem.eql(u8, property.check, "unwind")) unwind_message else property.message;
-        try out.print(": {s}: [{s}] {s}{s}\n", .{ level, property.check, message, status });
-        try write_inputs(out, arena, cwd, property.trace);
-        try write_calls(out, locator, cwd, property);
-        if (!replay_written and property.status == .failure and replay.replays(property)) {
-            if (try replay.values_of(arena, property.trace)) |values| {
-                try replay.write(out, proof.name, values);
-                replay_written = true;
-            }
-        }
+        try write_failure(out, arena, locator, cwd, proof.should_fail, property);
+        if (!replay_written) replay_written = try write_replay(out, arena, proof.name, property);
     }
     if (verdict == .failed and proof.stubs > 0) {
         try out.print("    replay: none, since a test cannot apply the stubs of the proof\n", .{});
     }
     return verdict;
+}
+
+/// Writes whether some input makes a cover's condition true.
+fn write_cover(out: *Io.Writer, cwd: []const u8, property: cbmc.Property) !void {
+    const found = if (property.status == .failure) "SATISFIED" else "UNSATISFIABLE";
+    try write_place(out, cwd, place_of(property));
+    try out.print(": note: [cover] {s}: {s}\n", .{ property.message, found });
+}
+
+/// Writes a property that fails or that CBMC did not decide, its inputs and its calls. A proof
+/// that `should_fail` writes `note` in place of `error`.
+fn write_failure(
+    out: *Io.Writer,
+    arena: Allocator,
+    locator: *Locator,
+    cwd: []const u8,
+    should_fail: bool,
+    property: cbmc.Property,
+) !void {
+    const level = if (should_fail) "note" else "error";
+    const status = if (property.status == .failure) "" else " (not decided)";
+    const message = if (std.mem.eql(u8, property.check, "unwind")) unwind_message else property.message;
+    try write_place(out, cwd, place_of(property));
+    try out.print(": {s}: [{s}] {s}{s}\n", .{ level, property.check, message, status });
+    try write_inputs(out, arena, cwd, property.trace);
+    try write_calls(out, locator, cwd, property);
+}
+
+/// Writes the replay of a failed property, when it has one, and returns whether it wrote one.
+fn write_replay(out: *Io.Writer, arena: Allocator, name: []const u8, property: cbmc.Property) !bool {
+    if (property.status != .failure or !replay.replays(property)) return false;
+    const values = try replay.values_of(arena, property.trace) orelse return false;
+    try replay.write(out, name, values);
+    return true;
 }
 
 /// Where the report puts a property: a path, a line, and a column, or 0 when it has none.
@@ -232,19 +253,20 @@ fn write_run(out: *Io.Writer, cwd: []const u8, run: []const Input) !void {
     } else {
         try out.print("    input {s} ({d} values) =", .{ first.type_name, run.len });
         const bytes = std.mem.eql(u8, first.type_name, "u8");
-        for (run, 0..) |input, index| {
-            const separator = if (bytes or index == 0) " " else ", ";
-            if (bytes) {
-                if (hexadecimal(input.binary)) |value| {
-                    try out.print("{s}{x:0>2}", .{ separator, value });
-                    continue;
-                }
-            }
-            try out.print("{s}{s}", .{ separator, input.value });
-        }
+        for (run, 0..) |input, index| try write_value(out, input, bytes, index == 0);
     }
     if (first.path.len > 0) try out.print(" at {s}:{d}", .{ shortened(cwd, first.path), first.line });
     try out.writeByte('\n');
+}
+
+/// Writes one value of a run after its separator: a byte in two hexadecimal digits, and another
+/// value as CBMC wrote it.
+fn write_value(out: *Io.Writer, input: Input, bytes: bool, first: bool) !void {
+    const separator = if (bytes or first) " " else ", ";
+    if (bytes) {
+        if (hexadecimal(input.binary)) |value| return out.print("{s}{x:0>2}", .{ separator, value });
+    }
+    try out.print("{s}{s}", .{ separator, input.value });
 }
 
 /// The calls that led to the failure, the innermost first, for each function that maps to Zig.

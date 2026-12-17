@@ -113,29 +113,11 @@ pub fn parse_arguments(arena: Allocator, given: []const []const u8) ArgumentErro
     var modules: std.ArrayList([]const u8) = .empty;
     var proofs: std.ArrayList([]const u8) = .empty;
     for (given[1..]) |argument| {
-        if (value_of(argument, "--c=")) |value| {
-            arguments.c_path = value;
-        } else if (value_of(argument, "--zig-lib=")) |value| {
-            arguments.zig_lib = value;
-        } else if (value_of(argument, "--module=")) |value| {
+        if (value_of(argument, "--module=")) |value| {
             try modules.append(arena, value);
         } else if (value_of(argument, "--proof=")) |value| {
             try proofs.append(arena, value);
-        } else if (value_of(argument, "--cbmc=")) |value| {
-            arguments.cbmc_program = value;
-        } else if (value_of(argument, "--work=")) |value| {
-            arguments.work = value;
-        } else if (value_of(argument, "--object-bits=")) |value| {
-            arguments.object_bits = std.fmt.parseInt(u32, value, 10) catch return error.InvalidNumber;
-        } else if (value_of(argument, "--timeout=")) |value| {
-            arguments.timeout_seconds = std.fmt.parseInt(u32, value, 10) catch return error.InvalidNumber;
-        } else if (value_of(argument, "--solver=")) |value| {
-            arguments.solver = std.meta.stringToEnum(cbmc.Solver, value) orelse return error.UnknownSolver;
-        } else if (value_of(argument, "--jobs=")) |value| {
-            const jobs = std.fmt.parseInt(u32, value, 10) catch return error.InvalidNumber;
-            if (jobs == 0) return error.InvalidNumber;
-            arguments.jobs = jobs;
-        } else return error.UnknownArgument;
+        } else try parse_path(&arguments, argument);
     }
     if (arguments.c_path.len == 0) return error.MissingC;
     if (arguments.zig_lib.len == 0) return error.MissingZigLib;
@@ -144,51 +126,120 @@ pub fn parse_arguments(arena: Allocator, given: []const []const u8) ArgumentErro
     return arguments;
 }
 
+/// Reads an argument that names a file or a directory, or passes it to `parse_setting`.
+fn parse_path(arguments: *Arguments, argument: []const u8) ArgumentError!void {
+    if (value_of(argument, "--c=")) |value| {
+        arguments.c_path = value;
+    } else if (value_of(argument, "--zig-lib=")) |value| {
+        arguments.zig_lib = value;
+    } else if (value_of(argument, "--cbmc=")) |value| {
+        arguments.cbmc_program = value;
+    } else if (value_of(argument, "--work=")) |value| {
+        arguments.work = value;
+    } else return parse_setting(arguments, argument);
+}
+
+/// Reads an argument that sets a number or the solver.
+fn parse_setting(arguments: *Arguments, argument: []const u8) ArgumentError!void {
+    if (value_of(argument, "--object-bits=")) |value| {
+        arguments.object_bits = try parse_number(value);
+    } else if (value_of(argument, "--timeout=")) |value| {
+        arguments.timeout_seconds = try parse_number(value);
+    } else if (value_of(argument, "--solver=")) |value| {
+        arguments.solver = std.meta.stringToEnum(cbmc.Solver, value) orelse return error.UnknownSolver;
+    } else if (value_of(argument, "--jobs=")) |value| {
+        const jobs = try parse_number(value);
+        if (jobs == 0) return error.InvalidNumber;
+        arguments.jobs = jobs;
+    } else return error.UnknownArgument;
+}
+
+fn parse_number(value: []const u8) ArgumentError!u32 {
+    return std.fmt.parseInt(u32, value, 10) catch error.InvalidNumber;
+}
+
 fn value_of(argument: []const u8, prefix: []const u8) ?[]const u8 {
     if (!std.mem.startsWith(u8, argument, prefix)) return null;
     return argument[prefix.len..];
 }
 
 fn verify(context: *const Context, arguments: Arguments) !u8 {
-    const arena = context.arena;
-    const io = context.io;
-    const c_text = Io.Dir.cwd().readFileAlloc(io, arguments.c_path, arena, .limited(c_len_max)) catch |failure| {
+    const c_text = try read_c(context, arguments) orelse return exit_unusable;
+    const proofs = try read_proofs(context, arguments, c_text) orelse return exit_unusable;
+    var locator = try locator_of(context, arguments);
+    const rewritten_path = try write_rewritten(context, arguments, &locator, c_text, proofs) orelse
+        return exit_unusable;
+    return run_proofs(context, arguments, &locator, rewritten_path, proofs);
+}
+
+/// The C of the proof build, or null when the driver cannot read it.
+fn read_c(context: *const Context, arguments: Arguments) !?[]const u8 {
+    return Io.Dir.cwd().readFileAlloc(context.io, arguments.c_path, context.arena, .limited(c_len_max)) catch |failure| {
         try context.errors.print("sapo: cannot read {s}: {s}\n", .{ arguments.c_path, @errorName(failure) });
-        return exit_unusable;
+        return null;
     };
-    const proofs = manifest.parse(arena, c_text) catch |failure| {
+}
+
+/// The proofs of the manifest in `c_text`, or null when it holds none, or none that the arguments
+/// name.
+fn read_proofs(context: *const Context, arguments: Arguments, c_text: []const u8) !?[]manifest.Proof {
+    const proofs = manifest.parse(context.arena, c_text) catch |failure| {
         try context.errors.print("sapo: {s} holds no proof manifest ({s}); build it from sapo's proof root\n", .{ arguments.c_path, @errorName(failure) });
-        return exit_unusable;
+        return null;
     };
     if (proofs.len == 0) {
         try context.errors.print("sapo: the proof file declares no proof: a public fn () void whose name starts with proof_\n", .{});
-        return exit_unusable;
+        return null;
     }
     for (arguments.proofs) |wanted| {
-        if (!has_proof(proofs, wanted)) {
-            try context.errors.print("sapo: no proof is named {s}\n", .{wanted});
-            return exit_unusable;
-        }
+        if (has_proof(proofs, wanted)) continue;
+        try context.errors.print("sapo: no proof is named {s}\n", .{wanted});
+        return null;
     }
+    return proofs;
+}
 
+/// A locator over the directory of each module and over the standard library.
+fn locator_of(context: *const Context, arguments: Arguments) !Locator {
     var roots: std.ArrayList([]const u8) = .empty;
-    for (arguments.modules) |module| try roots.append(arena, std.fs.path.dirname(module) orelse ".");
-    try roots.append(arena, try std.fs.path.join(arena, &.{ arguments.zig_lib, "std" }));
-    var locator: Locator = try .init(arena, io, roots.items);
+    for (arguments.modules) |module| try roots.append(context.arena, std.fs.path.dirname(module) orelse ".");
+    try roots.append(context.arena, try std.fs.path.join(context.arena, &.{ arguments.zig_lib, "std" }));
+    return .init(context.arena, context.io, roots.items);
+}
 
+/// Writes the C that CBMC reads, and returns its path, or null when a stub is not in the C.
+fn write_rewritten(
+    context: *const Context,
+    arguments: Arguments,
+    locator: *Locator,
+    c_text: []const u8,
+    proofs: []manifest.Proof,
+) !?[]const u8 {
+    const arena = context.arena;
     const work = arguments.work orelse (std.fs.path.dirname(arguments.c_path) orelse ".");
     const rewritten_path = try std.fs.path.join(arena, &.{ work, "proofs.sapo.c" });
     const stubbed = resolve_stubs(arena, c_text, proofs) catch |failure| {
         try context.errors.print("sapo: {s} holds no pointer to a function of a stub ({s}); build it from sapo's proof root\n", .{ arguments.c_path, @errorName(failure) });
-        return exit_unusable;
+        return null;
     };
-    const output = try rewrite.rewrite(arena, &locator, c_text, rewritten_path, stubbed);
-    try Io.Dir.cwd().createDirPath(io, work);
-    try Io.Dir.cwd().writeFile(io, .{ .sub_path = rewritten_path, .data = output.text });
+    const output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, stubbed);
+    try Io.Dir.cwd().createDirPath(context.io, work);
+    try Io.Dir.cwd().writeFile(context.io, .{ .sub_path = rewritten_path, .data = output.text });
+    return rewritten_path;
+}
 
-    const cwd = try std.process.currentPathAlloc(io, arena);
+/// Runs CBMC on each selected proof, writes the report, and returns the exit status.
+fn run_proofs(
+    context: *const Context,
+    arguments: Arguments,
+    locator: *Locator,
+    rewritten_path: []const u8,
+    proofs: []const manifest.Proof,
+) !u8 {
+    const arena = context.arena;
+    const cwd = try std.process.currentPathAlloc(context.io, arena);
     const selected = try select(arena, proofs, arguments.proofs);
-    var runs: Runs = try .init(arena, io, selected.len, jobs_of(arguments));
+    var runs: Runs = try .init(arena, context.io, selected.len, jobs_of(arguments));
     var passed: usize = 0;
     for (selected, 0..) |proof, index| {
         while (runs.started < selected.len and runs.started < index + runs.jobs) {
@@ -200,7 +251,7 @@ fn verify(context: *const Context, arguments: Arguments) !u8 {
             try context.errors.print("sapo: cannot run {s}: {s}\n", .{ arguments.cbmc_program, @errorName(failure) });
             return exit_unusable;
         };
-        const verdict = try report.write_proof(context.out, arena, &locator, cwd, proof, proved.outcome, proved.seconds);
+        const verdict = try report.write_proof(context.out, arena, locator, cwd, proof, proved.outcome, proved.seconds);
         runs.release(index);
         if (verdict.passes()) passed += 1;
         try context.out.flush();

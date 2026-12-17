@@ -97,14 +97,7 @@ pub inline fn any(comptime T: type) T {
             return @bitCast(any_unsigned(Bits));
         },
         .@"enum" => return any_enum(T),
-        .@"struct" => |info| {
-            if (info.backing_integer) |Backing| return @bitCast(any(Backing));
-            var value: T = undefined;
-            inline for (info.fields) |field| {
-                if (!field.is_comptime) @field(value, field.name) = any(field.type);
-            }
-            return value;
-        },
+        .@"struct" => return any_struct(T),
         .array => |array| {
             var value: T = undefined;
             for (&value) |*element| element.* = any(array.child);
@@ -126,6 +119,18 @@ pub inline fn any(comptime T: type) T {
         else => @compileError("sapo.any: no value of type " ++ @typeName(T) ++
             "; a pointer has no storage, so take a slice from sapo.any_slice"),
     }
+}
+
+/// A struct with any value in each field that is not comptime. A packed struct is any value of
+/// its backing integer.
+inline fn any_struct(comptime T: type) T {
+    const info = @typeInfo(T).@"struct";
+    if (info.backing_integer) |Backing| return @bitCast(any(Backing));
+    var value: T = undefined;
+    inline for (info.fields) |field| {
+        if (!field.is_comptime) @field(value, field.name) = any(field.type);
+    }
+    return value;
 }
 
 /// A slice of `storage` with any length up to `storage.len`, and any value in each element.

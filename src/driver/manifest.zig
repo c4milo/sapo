@@ -88,20 +88,38 @@ fn parse_entry(entry: []const u8) Error!Proof {
     var fields = std.mem.splitScalar(u8, entry, ' ');
     const name = fields.next() orelse return error.ManifestMalformed;
     var proof: Proof = .{ .name = name, .unwind = null, .should_fail = false };
-    while (fields.next()) |field| {
-        if (std.mem.startsWith(u8, field, "unwind=")) {
-            const value = field["unwind=".len..];
-            proof.unwind = if (std.mem.eql(u8, value, "null")) null else std.fmt.parseInt(u32, value, 10) catch return error.ManifestMalformed;
-        } else if (std.mem.startsWith(u8, field, "should_fail=")) {
-            proof.should_fail = std.mem.eql(u8, field["should_fail=".len..], "true");
-        } else if (std.mem.startsWith(u8, field, "stubs=")) {
-            proof.stubs = std.fmt.parseInt(u32, field["stubs=".len..], 10) catch return error.ManifestMalformed;
-        } else if (std.mem.startsWith(u8, field, "solver=")) {
-            const value = field["solver=".len..];
-            proof.solver = if (std.mem.eql(u8, value, "null")) null else std.meta.stringToEnum(Solver, value) orelse return error.ManifestMalformed;
-        } else return error.ManifestMalformed;
-    }
+    while (fields.next()) |field| try parse_field(&proof, field);
     return proof;
+}
+
+/// Reads one `<option>=<value>` field of a manifest entry into `proof`.
+fn parse_field(proof: *Proof, field: []const u8) Error!void {
+    if (value_of(field, "unwind=")) |value| {
+        proof.unwind = if (is_null(value)) null else try parse_number(value);
+    } else if (value_of(field, "should_fail=")) |value| {
+        proof.should_fail = std.mem.eql(u8, value, "true");
+    } else if (value_of(field, "stubs=")) |value| {
+        proof.stubs = try parse_number(value);
+    } else if (value_of(field, "solver=")) |value| {
+        proof.solver = if (is_null(value)) null else try parse_solver(value);
+    } else return error.ManifestMalformed;
+}
+
+fn value_of(field: []const u8, prefix: []const u8) ?[]const u8 {
+    if (!std.mem.startsWith(u8, field, prefix)) return null;
+    return field[prefix.len..];
+}
+
+fn is_null(value: []const u8) bool {
+    return std.mem.eql(u8, value, "null");
+}
+
+fn parse_number(value: []const u8) Error!u32 {
+    return std.fmt.parseInt(u32, value, 10) catch error.ManifestMalformed;
+}
+
+fn parse_solver(value: []const u8) Error!Solver {
+    return std.meta.stringToEnum(Solver, value) orelse error.ManifestMalformed;
 }
 
 // Tests.

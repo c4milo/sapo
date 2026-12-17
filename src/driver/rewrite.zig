@@ -49,86 +49,114 @@ pub fn rewrite(
     out_path: []const u8,
     stubbed: []const []const u8,
 ) !Output {
-    var strings: checks.Strings = .empty;
-    try checks.collect_strings(arena, c_text, &strings);
-    var writer: Writer = .{ .arena = arena };
-    var output: Output = .{ .text = "", .checks_rewritten = 0, .functions_mapped = 0, .functions_unmapped = 0 };
-    var mapper: lines.Mapper = .{};
-    var in_function = false;
+    var rewriter: Rewriter = .{
+        .arena = arena,
+        .locator = locator,
+        .out_path = out_path,
+        .stubbed = stubbed,
+        .writer = .{ .arena = arena },
+    };
+    try checks.collect_strings(arena, c_text, &rewriter.strings);
     var input = std.mem.splitScalar(u8, c_text, '\n');
-    while (input.next()) |line| {
-        if (!in_function) {
-            if (function_name(line)) |name| {
-                in_function = true;
-                const function = try locator.of_c_name(name);
-                if (function == null) output.functions_unmapped += 1 else output.functions_mapped += 1;
-                mapper.begin(function);
-                try writer.mapped(mapper.position(), line);
-                if (contains(stubbed, name)) {
-                    // The `#line` of the jump gives the function's line, so a trail through
-                    // the stub names the function.
-                    try writer.print("#ifdef {s}{s}", .{ stubs.macro_prefix, name });
-                    try writer.mapped(mapper.position(), try stubs.jump(arena, line, name));
-                    try writer.line("#endif");
-                    output.stubs_jumped += 1;
-                }
-            } else {
-                try writer.line(line);
-            }
-            continue;
-        }
-        if (std.mem.eql(u8, line, "}")) {
-            try writer.line(line);
-            try writer.print("#line {d} \"{f}\"", .{ writer.line_number + 1, escaped(out_path) });
-            in_function = false;
-            continue;
-        }
-        const statement = std.mem.trimStart(u8, line, " ");
-        if (try read_marker(locator, &mapper, statement)) {
-            try writer.line(line);
-            continue;
-        }
-        const column = if (mapper.position()) |position| position.column else 0;
-        const replacement_or_null = try checks.rewrite(arena, statement, column, &strings) orelse
-            try assembly.rewrite(arena, statement, column);
-        if (replacement_or_null) |replacement| {
-            output.checks_rewritten += 1;
-            const indent = line[0 .. line.len - statement.len];
-            try writer.mapped(mapper.position(), try std.mem.concat(arena, u8, &.{ indent, replacement }));
-        } else {
-            try writer.mapped(mapper.position(), line);
-        }
-    }
-    try writer.text.appendSlice(arena, prelude);
-    output.text = writer.text.items;
-    return output;
+    while (input.next()) |line| try rewriter.rewrite_line(line);
+    try rewriter.writer.text.appendSlice(arena, prelude);
+    rewriter.output.text = rewriter.writer.text.items;
+    return rewriter.output;
 }
+
+/// The state of `rewrite` from one line of the C to the next.
+const Rewriter = struct {
+    arena: Allocator,
+    locator: *Locator,
+    out_path: []const u8,
+    stubbed: []const []const u8,
+    strings: checks.Strings = .empty,
+    writer: Writer,
+    output: Output = .{ .text = "", .checks_rewritten = 0, .functions_mapped = 0, .functions_unmapped = 0 },
+    mapper: lines.Mapper = .{},
+    in_function: bool = false,
+
+    fn rewrite_line(rewriter: *Rewriter, line: []const u8) !void {
+        if (!rewriter.in_function) {
+            if (function_name(line)) |name| return rewriter.begin_function(line, name);
+            return rewriter.writer.line(line);
+        }
+        if (std.mem.eql(u8, line, "}")) return rewriter.end_function(line);
+        const statement = std.mem.trimStart(u8, line, " ");
+        if (try read_marker(rewriter.locator, &rewriter.mapper, statement)) return rewriter.writer.line(line);
+        try rewriter.rewrite_statement(line, statement);
+    }
+
+    /// Writes the first line of a function, and the jump to its stub when `stubbed` names it.
+    fn begin_function(rewriter: *Rewriter, line: []const u8, name: []const u8) !void {
+        rewriter.in_function = true;
+        const function = try rewriter.locator.of_c_name(name);
+        if (function == null) rewriter.output.functions_unmapped += 1 else rewriter.output.functions_mapped += 1;
+        rewriter.mapper.begin(function);
+        try rewriter.writer.mapped(rewriter.mapper.position(), line);
+        if (!contains(rewriter.stubbed, name)) return;
+        // The `#line` of the jump gives the function's line, so a trail through the stub names
+        // the function.
+        try rewriter.writer.print("#ifdef {s}{s}", .{ stubs.macro_prefix, name });
+        try rewriter.writer.mapped(rewriter.mapper.position(), try stubs.jump(rewriter.arena, line, name));
+        try rewriter.writer.line("#endif");
+        rewriter.output.stubs_jumped += 1;
+    }
+
+    /// Writes the last line of a function, and a `#line` that gives the C line of the rest.
+    fn end_function(rewriter: *Rewriter, line: []const u8) !void {
+        try rewriter.writer.line(line);
+        try rewriter.writer.print("#line {d} \"{f}\"", .{ rewriter.writer.line_number + 1, escaped(rewriter.out_path) });
+        rewriter.in_function = false;
+    }
+
+    /// Writes a statement at its Zig place, as a property when it is a check.
+    fn rewrite_statement(rewriter: *Rewriter, line: []const u8, statement: []const u8) !void {
+        const position = rewriter.mapper.position();
+        const column = if (position) |known| known.column else 0;
+        const replacement = try checks.rewrite(rewriter.arena, statement, column, &rewriter.strings) orelse
+            try assembly.rewrite(rewriter.arena, statement, column) orelse
+            return rewriter.writer.mapped(position, line);
+        rewriter.output.checks_rewritten += 1;
+        const indent = line[0 .. line.len - statement.len];
+        try rewriter.writer.mapped(position, try std.mem.concat(rewriter.arena, u8, &.{ indent, replacement }));
+    }
+};
 
 /// Reads a comment or a block label that moves the mapper, and returns whether `statement` is
 /// one. A `goto` moves the mapper too, but its line is code, so it returns false.
 fn read_marker(locator: *Locator, mapper: *lines.Mapper, statement: []const u8) !bool {
     if (between(statement, "/* file:", " */")) |place| {
-        const colon = std.mem.indexOfScalar(u8, place, ':') orelse return true;
-        const line = std.fmt.parseInt(u32, place[0..colon], 10) catch return true;
-        const column = std.fmt.parseInt(u32, place[colon + 1 ..], 10) catch return true;
-        mapper.statement(line, column);
+        read_place(mapper, place);
         return true;
     }
     if (between(statement, "/* inline:", " */")) |fqn| {
-        const function = try locator.of_fqn(fqn);
-        mapper.inline_block(function, std.mem.startsWith(u8, fqn, "sapo."));
+        mapper.inline_block(try locator.of_fqn(fqn), std.mem.startsWith(u8, fqn, "sapo."));
         return true;
     }
     if (between(statement, "zig_block_", ":;")) |digits| {
         if (std.fmt.parseInt(u32, digits, 10)) |id| mapper.label(id) else |_| {}
         return true;
     }
-    if (std.mem.indexOf(u8, statement, "goto zig_block_")) |at| {
-        const rest = statement[at + "goto zig_block_".len ..];
-        const end = std.mem.indexOfScalar(u8, rest, ';') orelse rest.len;
-        if (std.fmt.parseInt(u32, rest[0..end], 10)) |id| mapper.goto_block(id) else |_| {}
-    }
+    read_goto(mapper, statement);
     return false;
+}
+
+/// Moves the mapper to the place of a `/* file:<line>:<column> */` comment. A place that is not
+/// two numbers leaves the mapper where it is.
+fn read_place(mapper: *lines.Mapper, place: []const u8) void {
+    const colon = std.mem.indexOfScalar(u8, place, ':') orelse return;
+    const line = std.fmt.parseInt(u32, place[0..colon], 10) catch return;
+    const column = std.fmt.parseInt(u32, place[colon + 1 ..], 10) catch return;
+    mapper.statement(line, column);
+}
+
+/// Moves the mapper to the block of a `goto zig_block_<id>;` in `statement`, if it holds one.
+fn read_goto(mapper: *lines.Mapper, statement: []const u8) void {
+    const at = std.mem.indexOf(u8, statement, "goto zig_block_") orelse return;
+    const rest = statement[at + "goto zig_block_".len ..];
+    const end = std.mem.indexOfScalar(u8, rest, ';') orelse rest.len;
+    if (std.fmt.parseInt(u32, rest[0..end], 10)) |id| mapper.goto_block(id) else |_| {}
 }
 
 fn contains(names: []const []const u8, name: []const u8) bool {

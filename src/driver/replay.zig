@@ -43,11 +43,22 @@ pub fn write(out: *Io.Writer, name: []const u8, values: []const u64) Io.Writer.E
     try out.print("    replay: add this test to the proof file, and run it with zig test:\n", .{});
     try out.print("test \"replay {s}\" {{\n", .{name});
     if (values.len <= values_per_line) {
-        try out.print("    sapo.replay({s}, &.{{", .{name});
-        for (values, 0..) |value, index| try out.print("{s}0x{x}", .{ if (index == 0) " " else ", ", value });
-        try out.print("{s}}});\n}}\n", .{if (values.len == 0) "" else " "});
-        return;
+        try write_one_line(out, name, values);
+    } else {
+        try write_lines(out, name, values);
     }
+    try out.writeAll("}\n");
+}
+
+/// Writes the call with each value on its line: `sapo.replay(name, &.{ 0x1, 0x2 });`.
+fn write_one_line(out: *Io.Writer, name: []const u8, values: []const u64) Io.Writer.Error!void {
+    try out.print("    sapo.replay({s}, &.{{", .{name});
+    for (values, 0..) |value, index| try out.print("{s}0x{x}", .{ if (index == 0) " " else ", ", value });
+    try out.print("{s}}});\n", .{if (values.len == 0) "" else " "});
+}
+
+/// Writes the call with `values_per_line` values on each line, each value followed by a comma.
+fn write_lines(out: *Io.Writer, name: []const u8, values: []const u64) Io.Writer.Error!void {
     try out.print("    sapo.replay({s}, &.{{\n", .{name});
     var start: usize = 0;
     while (start < values.len) : (start += values_per_line) {
@@ -56,7 +67,7 @@ pub fn write(out: *Io.Writer, name: []const u8, values: []const u64) Io.Writer.E
         for (values[start..end], 0..) |value, index| try out.print("{s}0x{x},", .{ if (index == 0) "" else " ", value });
         try out.writeByte('\n');
     }
-    try out.writeAll("    });\n}\n");
+    try out.writeAll("    });\n");
 }
 
 // Tests.

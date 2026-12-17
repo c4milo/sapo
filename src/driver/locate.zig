@@ -85,17 +85,13 @@ pub const Locator = struct {
         var indexed: usize = 0;
         while (walker.next(locator.io) catch null) |entry| {
             if (entry.basename.len == 0 or entry.basename[0] == '.') continue;
-            switch (entry.kind) {
-                .directory => if (!is_skipped_directory(entry.basename)) try walker.enter(locator.io, entry),
-                .file => {
-                    if (!std.mem.endsWith(u8, entry.basename, ".zig")) continue;
-                    if (indexed == room) return indexed;
-                    const path = try std.fs.path.join(locator.arena, &.{ root, entry.path });
-                    try locator.add_file(entry.path, path);
-                    indexed += 1;
-                },
-                else => {},
+            if (entry.kind == .directory and !is_skipped_directory(entry.basename)) {
+                try walker.enter(locator.io, entry);
             }
+            if (entry.kind != .file or !std.mem.endsWith(u8, entry.basename, ".zig")) continue;
+            if (indexed == room) return indexed;
+            try locator.add_file(entry.path, try std.fs.path.join(locator.arena, &.{ root, entry.path }));
+            indexed += 1;
         }
         return indexed;
     }

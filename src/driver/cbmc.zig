@@ -165,73 +165,115 @@ pub fn parse(arena: Allocator, text: []const u8) !Outcome {
         if (message != .object) continue;
         if (message.object.get("result")) |result| {
             complete = true;
-            if (result != .array) return error.ReportMalformed;
-            for (result.array.items) |entry| try properties.append(arena, try parse_property(arena, entry));
+            try parse_result(arena, result, &properties);
         }
-        if (string_of(message, "messageType")) |kind| {
-            if (std.mem.eql(u8, kind, "ERROR")) try errors.append(arena, string_of(message, "messageText") orelse "");
-        }
+        if (error_of(message)) |error_text| try errors.append(arena, error_text);
     }
     return .{ .properties = properties.items, .errors = errors.items, .complete = complete };
+}
+
+/// Appends each property of a `result` message to `properties`.
+fn parse_result(arena: Allocator, result: json.Value, properties: *std.ArrayList(Property)) !void {
+    if (result != .array) return error.ReportMalformed;
+    for (result.array.items) |entry| try properties.append(arena, try parse_property(arena, entry));
+}
+
+/// The text of a message whose type is ERROR, or null for another message.
+fn error_of(message: json.Value) ?[]const u8 {
+    const kind = string_of(message, "messageType") orelse return null;
+    if (!std.mem.eql(u8, kind, "ERROR")) return null;
+    return string_of(message, "messageText") orelse "";
 }
 
 fn parse_property(arena: Allocator, entry: json.Value) !Property {
     const id = string_of(entry, "property") orelse return error.ReportMalformed;
     const description = string_of(entry, "description") orelse "";
-    const location = entry.object.get("sourceLocation");
+    const place = place_of(entry);
     var property: Property = .{
         .id = id,
         .check = class_of(id),
         .column = 0,
         .message = description,
-        .path = if (location) |known| string_of(known, "file") orelse "" else "",
-        .line = if (location) |known| number_of(known, "line") else 0,
-        .function = if (location) |known| string_of(known, "function") orelse "" else "",
+        .path = place.path,
+        .line = place.line,
+        .function = place.function,
         .status = status_of(string_of(entry, "status") orelse ""),
         .trace = &.{},
     };
-    // One of sapo's checks: `<check>|<column>|<message>`.
-    if (std.mem.indexOfScalar(u8, description, '|')) |first| {
-        if (std.mem.indexOfScalarPos(u8, description, first + 1, '|')) |second| {
-            property.check = description[0..first];
-            property.column = std.fmt.parseInt(u32, description[first + 1 .. second], 10) catch 0;
-            property.message = description[second + 1 ..];
-        }
-    }
+    parse_description(&property, description);
     if (entry.object.get("trace")) |trace| property.trace = try parse_trace(arena, trace);
     return property;
+}
+
+const Place = struct {
+    path: []const u8 = "",
+    line: u32 = 0,
+    function: []const u8 = "",
+};
+
+/// The `sourceLocation` of a property or a step, or an empty place when it has none.
+fn place_of(entry: json.Value) Place {
+    const location = entry.object.get("sourceLocation") orelse return .{};
+    return .{
+        .path = string_of(location, "file") orelse "",
+        .line = number_of(location, "line"),
+        .function = string_of(location, "function") orelse "",
+    };
+}
+
+/// Reads the description of one of sapo's checks, `<check>|<column>|<message>`, into `property`.
+/// Another description stays the message.
+fn parse_description(property: *Property, description: []const u8) void {
+    const first = std.mem.indexOfScalar(u8, description, '|') orelse return;
+    const second = std.mem.indexOfScalarPos(u8, description, first + 1, '|') orelse return;
+    property.check = description[0..first];
+    property.column = std.fmt.parseInt(u32, description[first + 1 .. second], 10) catch 0;
+    property.message = description[second + 1 ..];
 }
 
 fn parse_trace(arena: Allocator, trace: json.Value) ![]const Step {
     if (trace != .array) return &.{};
     var steps: std.ArrayList(Step) = .empty;
     for (trace.array.items) |entry| {
-        if (entry != .object) continue;
-        if (bool_of(entry, "hidden")) continue;
-        const step_type = string_of(entry, "stepType") orelse continue;
-        const location = entry.object.get("sourceLocation");
-        var step: Step = .{
-            .kind = undefined,
-            .function = if (location) |known| string_of(known, "function") orelse "" else "",
-            .path = if (location) |known| string_of(known, "file") orelse "" else "",
-            .line = if (location) |known| number_of(known, "line") else 0,
-        };
-        if (std.mem.eql(u8, step_type, "function-call") or std.mem.eql(u8, step_type, "function-return")) {
-            step.kind = if (step_type[9] == 'c') .call else .@"return";
-            const function = entry.object.get("function") orelse continue;
-            step.function = string_of(function, "identifier") orelse continue;
-        } else if (std.mem.eql(u8, step_type, "assignment")) {
-            step.kind = .assignment;
-            step.lhs = string_of(entry, "lhs") orelse continue;
-            const value = entry.object.get("value") orelse continue;
-            step.value = string_of(value, "data") orelse "";
-            step.binary = string_of(value, "binary") orelse "";
-        } else if (std.mem.eql(u8, step_type, "failure")) {
-            step.kind = .failure;
-        } else continue;
-        try steps.append(arena, step);
+        if (entry != .object or bool_of(entry, "hidden")) continue;
+        if (parse_step(entry)) |step| try steps.append(arena, step);
     }
     return steps.items;
+}
+
+/// The step of a trace entry, or null for a kind of step that sapo does not read.
+fn parse_step(entry: json.Value) ?Step {
+    const step_type = string_of(entry, "stepType") orelse return null;
+    const place = place_of(entry);
+    const step: Step = .{ .kind = undefined, .function = place.function, .path = place.path, .line = place.line };
+    if (std.mem.eql(u8, step_type, "function-call")) return parse_call(entry, step, .call);
+    if (std.mem.eql(u8, step_type, "function-return")) return parse_call(entry, step, .@"return");
+    if (std.mem.eql(u8, step_type, "assignment")) return parse_assignment(entry, step);
+    if (std.mem.eql(u8, step_type, "failure")) return with_kind(step, .failure);
+    return null;
+}
+
+/// A call or a return step: its function is the function that the step enters or leaves.
+fn parse_call(entry: json.Value, step: Step, kind: Step.Kind) ?Step {
+    const function = entry.object.get("function") orelse return null;
+    var call = with_kind(step, kind);
+    call.function = string_of(function, "identifier") orelse return null;
+    return call;
+}
+
+fn parse_assignment(entry: json.Value, step: Step) ?Step {
+    var assignment = with_kind(step, .assignment);
+    assignment.lhs = string_of(entry, "lhs") orelse return null;
+    const value = entry.object.get("value") orelse return null;
+    assignment.value = string_of(value, "data") orelse "";
+    assignment.binary = string_of(value, "binary") orelse "";
+    return assignment;
+}
+
+fn with_kind(step: Step, kind: Step.Kind) Step {
+    var result = step;
+    result.kind = kind;
+    return result;
 }
 
 /// The class in a CBMC property id, `<function>.<class>.<number>`.
