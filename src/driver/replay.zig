@@ -38,28 +38,30 @@ pub fn values_of(arena: Allocator, trace: []const cbmc.Step) Allocator.Error!?[]
     return values.items;
 }
 
-/// Writes the test that replays `values` for the proof `name`.
-pub fn write(out: *Io.Writer, name: []const u8, values: []const u64) Io.Writer.Error!void {
+/// Writes the test that replays `values` for the proof `name`. A proof in the struct `namespace`
+/// of the proof file is `<namespace>.<name>` in the call (decision 18).
+pub fn write(out: *Io.Writer, name: []const u8, namespace: []const u8, values: []const u64) Io.Writer.Error!void {
     try out.print("    replay: add this test to the proof file, and run it with zig test:\n", .{});
     try out.print("test \"replay {s}\" {{\n", .{name});
+    const separator = if (namespace.len == 0) "" else ".";
+    try out.print("    sapo.replay({s}{s}{s}, &.{{", .{ namespace, separator, name });
     if (values.len <= values_per_line) {
-        try write_one_line(out, name, values);
+        try write_one_line(out, values);
     } else {
-        try write_lines(out, name, values);
+        try write_lines(out, values);
     }
     try out.writeAll("}\n");
 }
 
-/// Writes the call with each value on its line: `sapo.replay(name, &.{ 0x1, 0x2 });`.
-fn write_one_line(out: *Io.Writer, name: []const u8, values: []const u64) Io.Writer.Error!void {
-    try out.print("    sapo.replay({s}, &.{{", .{name});
+/// Writes the values of the call on its first line: ` 0x1, 0x2 });`.
+fn write_one_line(out: *Io.Writer, values: []const u64) Io.Writer.Error!void {
     for (values, 0..) |value, index| try out.print("{s}0x{x}", .{ if (index == 0) " " else ", ", value });
     try out.print("{s}}});\n", .{if (values.len == 0) "" else " "});
 }
 
-/// Writes the call with `values_per_line` values on each line, each value followed by a comma.
-fn write_lines(out: *Io.Writer, name: []const u8, values: []const u64) Io.Writer.Error!void {
-    try out.print("    sapo.replay({s}, &.{{\n", .{name});
+/// Writes the values of the call with `values_per_line` on each line, each followed by a comma.
+fn write_lines(out: *Io.Writer, values: []const u64) Io.Writer.Error!void {
+    try out.writeByte('\n');
     var start: usize = 0;
     while (start < values.len) : (start += values_per_line) {
         const end = @min(start + values_per_line, values.len);
@@ -89,7 +91,7 @@ test "values_of reads each nondet value in order, and nothing else" {
 test "write gives a short replay one line, and a long one a line for each eight values" {
     var buffer: [1024]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);
-    try write(&out, "proof_a", &.{ 0x80000000, 0x1 });
+    try write(&out, "proof_a", "", &.{ 0x80000000, 0x1 });
     try testing.expectEqualStrings(
         \\    replay: add this test to the proof file, and run it with zig test:
         \\test "replay proof_a" {
@@ -98,7 +100,7 @@ test "write gives a short replay one line, and a long one a line for each eight 
         \\
     , out.buffered());
     out = .fixed(&buffer);
-    try write(&out, "proof_b", &.{ 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+    try write(&out, "proof_b", "", &.{ 1, 2, 3, 4, 5, 6, 7, 8, 9 });
     try testing.expectEqualStrings(
         \\    replay: add this test to the proof file, and run it with zig test:
         \\test "replay proof_b" {
@@ -126,4 +128,17 @@ test "replays takes Zig's checks, asserts and ensures, and leaves out CBMC's own
     try testing.expect(!replays(property));
     property.check = "assembly";
     try testing.expect(!replays(property));
+}
+
+test "write calls a proof of the struct proofs through the struct" {
+    var buffer: [256]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try write(&out, "proof_secret", "proofs", &.{0x7});
+    try testing.expectEqualStrings(
+        \\    replay: add this test to the proof file, and run it with zig test:
+        \\test "replay proof_secret" {
+        \\    sapo.replay(proofs.proof_secret, &.{ 0x7 });
+        \\}
+        \\
+    , out.buffered());
 }

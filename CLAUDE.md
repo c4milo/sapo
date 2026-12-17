@@ -88,10 +88,10 @@ does not compile counts as neither.
   their jumps, `rewrite.zig` writes the C that CBMC reads, `cbmc.zig` runs CBMC and reads its
   JSON from the tree that `cbmc_json.zig` builds, `report.zig` writes the report, and
   `replay.zig` writes the test that replays a failure.
-- `examples/`: proofs that show each feature, and `examples/contract.zig` shows stubs and
-  contracts. `zig build examples` runs them, and each must give the result it expects. It also
-  runs each replay test of `examples/replay.zig`, which must stop with the panic that `build.zig`
-  names.
+- `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
+  contracts, and `examples/private.zig` shows proofs of private functions in `pub const proofs`.
+  `zig build examples` runs them, and each must give the result it expects. It also runs each
+  replay test that `build.zig` names, which must stop with the panic that it names.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked

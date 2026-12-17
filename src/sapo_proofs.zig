@@ -4,27 +4,36 @@
 const std = @import("std");
 const sapo = @import("sapo.zig");
 
+/// The name of the struct in a source file that holds proofs of the file's private functions
+/// (decision 18). The manifest names it, so that the replay of such a proof calls
+/// `proofs.proof_<name>`.
+pub const namespace_name = "proofs";
+
 /// The prefix of the C name of each exported pointer to a stubbed function:
 /// `sapo_stub_original_<proof>_<index>`.
 pub const stub_original_prefix = "sapo_stub_original_";
 /// The prefix of the C name of each exported pointer to a function that stands in for another.
 pub const stub_replacement_prefix = "sapo_stub_replacement_";
 
-/// The proofs of `Proofs`, one line each: the name, then `unwind=`, `should_fail=`, `solver=`
-/// and `stubs=`. The proof root exports it as `sapo_manifest`, and the driver reads it from the C.
-pub fn manifest(comptime Proofs: type) []const u8 {
+/// The proofs of `File`, one line each: the name, then `unwind=`, `should_fail=`, `solver=`,
+/// `stubs=` and `namespace=`. The proof root exports it as `sapo_manifest`, and the driver reads it
+/// from the C.
+pub fn manifest(comptime File: type) []const u8 {
     comptime {
+        const Proofs = Namespace(File);
+        const namespace = if (Proofs == File) "" else namespace_name;
         var text: []const u8 = "";
         for (proof_names(Proofs)) |name| {
             const options = proof_options(Proofs, name);
             check_stubs(Proofs, name, options.stubs);
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
-            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} solver={s} stubs={d}\n", .{
+            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} solver={s} stubs={d} namespace={s}\n", .{
                 name,
                 options.unwind,
                 options.should_fail,
                 solver,
                 options.stubs.len,
+                namespace,
             });
         }
         return text;
@@ -46,9 +55,10 @@ fn check_stubs(comptime Proofs: type, comptime name: []const u8, comptime stubs:
     }
 }
 
-/// Exports each proof of `Proofs` as a C function named `sapo_<proof>`, the entry CBMC starts at.
-pub fn export_proofs(comptime Proofs: type) void {
+/// Exports each proof of `File` as a C function named `sapo_<proof>`, the entry CBMC starts at.
+pub fn export_proofs(comptime File: type) void {
     comptime {
+        const Proofs = Namespace(File);
         for (proof_names(Proofs)) |name| {
             const Entry = struct {
                 fn run() callconv(.c) void {
@@ -76,6 +86,22 @@ fn export_stubs(comptime name: []const u8, comptime stubs: []const sapo.Stub) vo
         @export(&Pointers.original, .{ .name = stub_original_prefix ++ Pointers.export_suffix });
         @export(&Pointers.replacement, .{ .name = stub_replacement_prefix ++ Pointers.export_suffix });
     }
+}
+
+/// The container whose `proof_` functions are the proofs of `File`: its `pub const proofs` when
+/// it declares one, else the file itself. A struct in the file can call the file's private
+/// functions, and a file outside it cannot.
+pub fn Namespace(comptime File: type) type {
+    if (!@hasDecl(File, namespace_name)) return File;
+    const Proofs = @field(File, namespace_name);
+    if (@TypeOf(Proofs) != type) @compileError("sapo: pub const " ++ namespace_name ++ " of the proof file must be a struct of proofs");
+    if (@typeInfo(Proofs) != .@"struct") @compileError("sapo: pub const " ++ namespace_name ++ " of the proof file must be a struct of proofs");
+    for (@typeInfo(File).@"struct".decls) |decl| {
+        if (!std.mem.startsWith(u8, decl.name, sapo.proof_prefix)) continue;
+        @compileError("sapo: the proof file declares " ++ decl.name ++ " outside pub const " ++ namespace_name ++
+            "; keep each proof of the file in the struct");
+    }
+    return Proofs;
 }
 
 fn proof_names(comptime Proofs: type) []const []const u8 {
@@ -111,7 +137,24 @@ test "manifest lists each proof with its options" {
         pub fn helper() void {}
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=9 should_fail=false solver=null stubs=0\nproof_b unwind=null should_fail=true solver=cadical stubs=0\n",
+        "proof_a unwind=9 should_fail=false solver=null stubs=0 namespace=\nproof_b unwind=null should_fail=true solver=cadical stubs=0 namespace=\n",
         comptime manifest(Proofs),
+    );
+}
+
+test "manifest lists the proofs of the struct proofs, and names it" {
+    const File = struct {
+        fn secret() void {}
+        pub const proofs = struct {
+            pub fn proof_secret() void {
+                secret();
+            }
+            pub const proof_secret_options: sapo.Options = .{ .unwind = 2 };
+        };
+    };
+    try std.testing.expect(Namespace(File) == File.proofs);
+    try std.testing.expectEqualStrings(
+        "proof_secret unwind=2 should_fail=false solver=null stubs=0 namespace=proofs\n",
+        comptime manifest(File),
     );
 }

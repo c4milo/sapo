@@ -88,6 +88,31 @@ must take its target from the module that imports it.
 
 `zig build verify` needs CBMC on PATH. sapo was written against CBMC 6.11.0.
 
+## Proofs of private functions
+
+A proof file can call only the public functions of the files it imports. To prove a private
+function, put the proofs in the source file that declares it, in `pub const proofs`:
+
+```zig
+const sapo = @import("sapo");
+
+fn sum_narrow(a: u8, b: u8) u8 {
+    return a + b;
+}
+
+pub const proofs = struct {
+    pub fn proof_sum_narrow_overflows() void {
+        _ = sum_narrow(sapo.any(u8), sapo.any(u8));
+    }
+    pub const proof_sum_narrow_overflows_options: sapo.Options = .{ .should_fail = true };
+};
+```
+
+Then give the source file to `add_proofs` as `.root_source_file`. A normal build and `zig test`
+of the file do not need sapo: Zig does not compile `proofs` there. The file becomes the root of a
+module, so it cannot import a file above its own directory. The root file of a module can always
+hold `proofs`. `examples/private.zig` shows a whole file.
+
 ## Replay a failure
 
 A proof that fails, against `should_fail`, ends its report with a test:
@@ -99,7 +124,8 @@ test "replay proof_midpoint_naive" {
 }
 ```
 
-Add the test to the proof file. `add_replays` takes the options of `add_proofs` and runs the proof
+Add the test to the proof file. A proof in `proofs` is `proofs.proof_<name>` in the call.
+`add_replays` takes the options of `add_proofs` and runs the proof
 file's tests for the host in Debug, so the failure happens again with Zig's own panic, where a
 debugger can stop at it:
 

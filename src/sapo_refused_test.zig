@@ -27,6 +27,21 @@ const twice_contract = sapo.Contract(twice, struct {
 });
 
 const cases = struct {
+    pub const proofs_and_file = struct {
+        pub fn proof_a() void {}
+        pub const proofs = struct {
+            pub fn proof_b() void {}
+        };
+    };
+
+    pub const proofs_not_struct = struct {
+        pub const proofs: u8 = 1;
+    };
+
+    pub const proofs_not_struct_type = struct {
+        pub const proofs = u8;
+    };
+
     pub const stub_twice = struct {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{

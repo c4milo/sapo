@@ -86,7 +86,7 @@ pub fn write_proof(
         }
         if (property.status == .success) continue;
         try write_failure(out, arena, locator, cwd, proof.should_fail, property);
-        if (!replay_written) replay_written = try write_replay(out, arena, proof.name, property);
+        if (!replay_written) replay_written = try write_replay(out, arena, proof, property);
     }
     if (verdict == .failed and proof.stubs > 0) {
         try out.print("    replay: none, since a test cannot apply the stubs of the proof\n", .{});
@@ -121,10 +121,10 @@ fn write_failure(
 }
 
 /// Writes the replay of a failed property, when it has one, and returns whether it wrote one.
-fn write_replay(out: *Io.Writer, arena: Allocator, name: []const u8, property: cbmc.Property) !bool {
+fn write_replay(out: *Io.Writer, arena: Allocator, proof: manifest.Proof, property: cbmc.Property) !bool {
     if (property.status != .failure or !replay.replays(property)) return false;
     const values = try replay.values_of(arena, property.trace) orelse return false;
-    try replay.write(out, name, values);
+    try replay.write(out, proof.name, proof.namespace, values);
     return true;
 }
 
@@ -364,7 +364,7 @@ test "write_header names one check, and more as checks" {
     , out.buffered());
 }
 
-test "write_proof prints a replay for an unexpected failure alone" {
+test "write_proof prints a replay for an unexpected failure alone, through its namespace" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -399,6 +399,9 @@ test "write_proof prints a replay for an unexpected failure alone" {
     _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false, .stubs = 1 }, outcome, 0.5);
     try testing.expect(std.mem.indexOf(u8, out.buffered(), "sapo.replay(") == null);
     try testing.expectEqual(1, std.mem.count(u8, out.buffered(), "replay: none, since a test cannot apply the stubs of the proof"));
+    out = .fixed(&buffer);
+    _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false, .namespace = "proofs" }, outcome, 0.5);
+    try testing.expectEqual(1, std.mem.count(u8, out.buffered(), "sapo.replay(proofs.proof_a, &.{ 0x7 });"));
 }
 
 test "place_of puts a clause of a contract at the innermost call outside the contract code" {

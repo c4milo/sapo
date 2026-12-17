@@ -14,6 +14,9 @@ pub const Proof = struct {
     solver: ?Solver = null,
     /// The stubs of the proof (decision 15).
     stubs: u32 = 0,
+    /// The struct of the proof file that holds the proof, `proofs`, or empty when the file itself
+    /// holds it (decision 18).
+    namespace: []const u8 = "",
     /// The `-D` macros that turn on the proof's stubs. The manifest does not hold them: the
     /// driver reads them from the C after it parses the manifest.
     defines: []const []const u8 = &.{},
@@ -98,6 +101,8 @@ fn parse_field(proof: *Proof, field: []const u8) Error!void {
         proof.unwind = if (is_null(value)) null else try parse_number(value);
     } else if (value_of(field, "should_fail=")) |value| {
         proof.should_fail = std.mem.eql(u8, value, "true");
+    } else if (value_of(field, "namespace=")) |value| {
+        proof.namespace = value;
     } else if (value_of(field, "stubs=")) |value| {
         proof.stubs = try parse_number(value);
     } else if (value_of(field, "solver=")) |value| {
@@ -132,7 +137,7 @@ test "parse reads each proof and its options" {
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
         \\zig_extern struct arr_71_u8_5596 const sapo_manifest;
-        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false solver=cadical stubs=2\nproof_b unwind=null should_fail=true solver=null stubs=0\n"};
+        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false solver=cadical stubs=2 namespace=\nproof_b unwind=null should_fail=true solver=null stubs=0 namespace=proofs\n"};
     ;
     const proofs = try parse(arena_state.allocator(), c_text);
     try testing.expectEqual(2, proofs.len);
@@ -145,6 +150,8 @@ test "parse reads each proof and its options" {
     try testing.expectEqual(null, proofs[1].solver);
     try testing.expectEqual(2, proofs[0].stubs);
     try testing.expectEqual(0, proofs[1].stubs);
+    try testing.expectEqualStrings("", proofs[0].namespace);
+    try testing.expectEqualStrings("proofs", proofs[1].namespace);
 }
 
 test "parse reports a C file with no manifest" {

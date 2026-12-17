@@ -19,11 +19,13 @@
 
 - A proof is a public function `proof_<name>` of the proof file, of type `fn () void`. A public
   constant `proof_<name>_options` of type `sapo.Options` beside it sets its options (decision 2).
+- When the proof file declares `pub const proofs`, a struct, the proofs are its functions in
+  place of the file's. They can call the file's private functions (decision 18).
 - `src/root.zig` sets `sapo.panic` as the panic handler of the build. Each safety check then calls
   one function of that handler, which the driver finds by name.
 - `src/root.zig` exports a manifest, `sapo_manifest`: one line for each proof, as `<name>
-  unwind=<n|null> should_fail=<true|false> solver=<name|null> stubs=<n>`. `sapo.manifest` writes
-  it at compile time.
+  unwind=<n|null> should_fail=<true|false> solver=<name|null> stubs=<n> namespace=<proofs|>`.
+  `sapo.manifest` writes it at compile time. `namespace` is empty for a proof of the file itself.
 - `src/root.zig` exports each proof as a C function `sapo_<name>`, so the C keeps it and CBMC can
   start there.
 - `sapo.any(T)` calls the externs `sapo_nondet_<type>`. The driver adds a body for each to the C:

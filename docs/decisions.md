@@ -215,3 +215,27 @@ from the decoder's tokens, and `cbmc.zig` reads the properties and the trace fro
 - `main` reads the CPU features once when the driver starts, as stdx asks of each program, and
   passes them to the decoder.
 
+## 18. A source file holds proofs of its private functions in `proofs` (2026-12-17)
+
+When the proof file declares `pub const proofs = struct { ... }`, its proofs are the `proof_`
+functions of that struct. A struct in a file can call the file's private functions. So a source
+file can hold proofs of its own private functions, as a `#[cfg(kani)] mod` does in Rust. The
+owner chose this over two alternatives.
+
+- `test` blocks, which the driver finds in the C through `builtin.test_functions`. Each proof
+  needs a call that skips it in a native `zig test`, and the driver needs a second path. The
+  replay of such a proof had no design.
+- Public functions only. A private function then needs `pub`, or a proof through a public caller.
+
+The facts it rests on:
+
+- Zig 0.16 analyzes a declaration only when code refers to it. A normal build and `zig test` of
+  the file then need no sapo module, although the file imports sapo. A test that refers to each
+  declaration, such as `std.testing.refAllDeclsRecursive`, needs one.
+- The file is the root of a module in the proof build. Zig refuses an import of a file outside the
+  directory of a module's root, so a file that imports `../` cannot hold the struct. The root file
+  of a module can.
+- A file with proofs both in the struct and outside it is a compile error, and so is a `proofs`
+  that is not a struct. The place of the proofs is then never in doubt.
+- The manifest names the struct, `namespace=proofs`, and the replay calls `proofs.proof_<name>`.
+

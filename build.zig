@@ -19,7 +19,9 @@ const std = @import("std");
 
 /// What `add_proofs` proves, and how.
 pub const ProofOptions = struct {
-    /// The proof file: each public `fn () void` whose name starts with `proof_` is a proof.
+    /// The proof file: each public `fn () void` whose name starts with `proof_` is a proof. When
+    /// the file declares `pub const proofs`, a struct, its functions are the proofs in place of
+    /// the file's, and they can call the file's private functions (decision 18).
     root_source_file: std.Build.LazyPath,
     /// The modules the proof file imports. Each must take its target from the module that
     /// imports it, so the build compiles it to C with the proofs (decision 7).
@@ -133,6 +135,9 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
 
 /// The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one.
 const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
+    .{ .name = "proofs_and_file", .error_text = "sapo: the proof file declares proof_a outside pub const proofs; keep each proof of the file in the struct" },
+    .{ .name = "proofs_not_struct", .error_text = "sapo: pub const proofs of the proof file must be a struct of proofs" },
+    .{ .name = "proofs_not_struct_type", .error_text = "sapo: pub const proofs of the proof file must be a struct of proofs" },
     .{ .name = "stub_twice", .error_text = "sapo: proof proof_a stubs one function twice" },
     .{ .name = "contract_unchecked", .error_text = "sapo: proof proof_a stubs a contract that no proof of the file checks; give the proof that calls its check the option .contract" },
     .{ .name = "spec_empty", .error_text = "sapo.Contract: the spec declares no pub fn requires or pub fn ensures" },
@@ -212,15 +217,22 @@ pub fn build(b: *std.Build) void {
     contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:111: note: [ensures] the result meets the ensures of the contract\n" });
     contract.addCheck(.{ .expect_stdout_match = "sapo: 10 of 10 proofs gave the result they expect\n" });
     examples_step.dependOn(&contract.step);
+    // A proof in the struct `proofs` reaches a private function, and the report names its line.
+    const private = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/private.zig") });
+    private.addCheck(.{ .expect_stdout_match = "examples/private.zig:17:14: note: [integer_overflow] integer overflow\n" });
+    private.addCheck(.{ .expect_stdout_match = "    in sum_narrow at examples/private.zig:17\n" });
+    private.addCheck(.{ .expect_stdout_match = "sapo: 2 of 2 proofs gave the result they expect\n" });
+    examples_step.dependOn(&private.step);
     // Each replay must stop at the failure that its proof found. A test runs with no build
     // protocol, so its panic reaches stderr.
-    const replays = [_]struct { test_name: []const u8, panic: []const u8 }{
-        .{ .test_name = "replay proof_midpoint_naive_overflows", .panic = "panic: integer overflow" },
-        .{ .test_name = "replay proof_value_is_not_seven", .panic = "panic: sapo.assert: the value is not 7" },
-        .{ .test_name = "replay proof_midpoint_below_high_fails", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
+    const replays = [_]struct { file: []const u8, test_name: []const u8, panic: []const u8 }{
+        .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_naive_overflows", .panic = "panic: integer overflow" },
+        .{ .file = "examples/replay.zig", .test_name = "replay proof_value_is_not_seven", .panic = "panic: sapo.assert: the value is not 7" },
+        .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_below_high_fails", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
+        .{ .file = "examples/private.zig", .test_name = "replay proof_sum_narrow_overflows", .panic = "panic: integer overflow" },
     };
     for (replays) |replay| {
-        const tests = replay_tests(b, module, .{ .root_source_file = b.path("examples/replay.zig") }, &.{replay.test_name});
+        const tests = replay_tests(b, module, .{ .root_source_file = b.path(replay.file) }, &.{replay.test_name});
         const run = std.Build.Step.Run.create(b, b.fmt("sapo {s}", .{replay.test_name}));
         run.addArtifactArg(tests);
         run.addCheck(.{ .expect_stderr_match = replay.panic });
