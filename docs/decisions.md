@@ -10,8 +10,15 @@ over the other front ends.
 
 - A patched Zig that writes CBMC's goto programs, as Kani's patched rustc does. It reads Zig's
   types exactly, but it ties sapo to one fork of the compiler.
-- LLVM IR to SeaHorn or SMACK. They read the optimized IR, where a safety check is a branch to a
-  trap and no longer a call that names the check.
+- LLVM IR to a checker that reads it, such as SeaHorn or KLEE. Zig's Debug IR keeps a named call
+  for each safety check, and its debug metadata gives the exact line and column of each one. That
+  would replace the line map of design §4. But Zig 0.16 writes LLVM 21 IR, with opaque pointers,
+  and no checker that sapo tried reads it.
+  - On 2026-12-17, KLEE 3.1 could not parse it: its LLVM 13 has no opaque pointers.
+  - SeaHorn on LLVM 14 parsed it only after a rewrite of the LLVM 16 attributes, and then its own
+    pass that lowers global initializers crashed.
+  - A translator from LLVM IR to CBMC's goto programs would be a project the size of Kani.
+  - Look again when a checker reads LLVM 17 IR or later. crux-llvm was not tried.
 - ESBMC in place of CBMC. CBMC has Kani's years of use on code of this kind, and its JSON trace.
 
 The C backend is a stable text that any Zig 0.16 install writes. Its costs are design §3: the
