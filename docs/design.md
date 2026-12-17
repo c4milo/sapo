@@ -126,6 +126,12 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - A proof with no `.unwind` lets CBMC unroll each loop until its condition is false. A loop whose
   bound depends on an input then never ends. The driver stops CBMC after `--timeout` seconds,
   600 by default, and the verdict is NOT DECIDED (decision 11).
+- Each run of CBMC may hold the proof's `.memory_mib`, else `--memory`, else 4096 MiB. The runs
+  that go on hold at most `--memory-total` at once, half of the machine's memory by default
+  (decision 19).
+- `cbmc_process.zig` waits for CBMC's output in slices of 100 ms. After each slice, `memory.zig`
+  reads the run's memory, and the driver adds the output it holds from the run. A run past its
+  limit stops, and the verdict is NOT DECIDED. Each result line gives the run's peak in MiB.
 - `--drop-unused-functions` removes the functions that the proof cannot call, so their properties
   are not in the report.
 - The driver reads CBMC's JSON with stdx's json decoder, into a tree of values with no recursion

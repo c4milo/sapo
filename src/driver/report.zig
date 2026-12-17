@@ -8,6 +8,7 @@ const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const manifest = @import("manifest.zig");
 const checks = @import("checks.zig");
+const memory = @import("memory.zig");
 const replay = @import("replay.zig");
 const Locator = @import("locate.zig").Locator;
 
@@ -74,7 +75,7 @@ pub fn write_proof(
     seconds: f64,
 ) !Verdict {
     const verdict = verdict_of(proof, outcome);
-    try write_header(out, proof.name, verdict, seconds, zig_checks(outcome));
+    try write_header(out, proof.name, verdict, seconds, zig_checks(outcome), outcome.peak_bytes);
     for (outcome.errors) |text| try out.print("sapo: cbmc: {s}\n", .{std.mem.trimEnd(u8, text, "\n")});
     // One replay for the proof: a native run stops at its first failure. A test cannot apply the
     // stubs of a proof, so a proof with stubs gets none (decision 15).
@@ -189,13 +190,15 @@ fn write_place(out: *Io.Writer, cwd: []const u8, place: Place) !void {
     if (place.column != 0) try out.print(":{d}", .{place.column});
 }
 
-/// Each value that `any` gave on the way to the failure, in order, where the proof asked for it.
-/// CBMC writes the value inside the prelude's `sapo_nondet_` function, so the place is the call's.
-/// Writes the line of a proof's verdict, its time and the count of its checks.
-fn write_header(out: *Io.Writer, name: []const u8, verdict: Verdict, seconds: f64, count: usize) !void {
-    try out.print("sapo: {s}: {s} in {d:.2} s, {d} {s}\n", .{ name, verdict.text(), seconds, count, if (count == 1) "check" else "checks" });
+/// Writes the line of a proof's verdict, its time, the count of its checks and the peak memory of
+/// its run of CBMC, in MiB rounded up (decision 19).
+fn write_header(out: *Io.Writer, name: []const u8, verdict: Verdict, seconds: f64, count: usize, peak_bytes: u64) !void {
+    const peak_mib = std.math.divCeil(u64, peak_bytes, memory.mib_bytes) catch unreachable;
+    try out.print("sapo: {s}: {s} in {d:.2} s, {d} {s}, {d} MiB\n", .{ name, verdict.text(), seconds, count, if (count == 1) "check" else "checks", peak_mib });
 }
 
+/// Each value that `any` gave on the way to the failure, in order, where the proof asked for it.
+/// CBMC writes the value inside the prelude's `sapo_nondet_` function, so the place is the call's.
 fn write_inputs(out: *Io.Writer, arena: Allocator, cwd: []const u8, trace: []const cbmc.Step) !void {
     const inputs = try inputs_of(arena, trace);
     var start: usize = 0;
@@ -352,14 +355,14 @@ test "write_inputs joins the inputs of one call, and writes bytes in hexadecimal
     , out.buffered());
 }
 
-test "write_header names one check, and more as checks" {
+test "write_header names one check and more as checks, and gives the peak in MiB rounded up" {
     var buffer: [128]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);
-    try write_header(&out, "proof_a", .proved, 0.5, 1);
-    try write_header(&out, "proof_b", .failed, 2, 3);
+    try write_header(&out, "proof_a", .proved, 0.5, 1, 412 * memory.mib_bytes);
+    try write_header(&out, "proof_b", .failed, 2, 3, 412 * memory.mib_bytes + 1);
     try testing.expectEqualStrings(
-        \\sapo: proof_a: PROVED in 0.50 s, 1 check
-        \\sapo: proof_b: FAILED in 2.00 s, 3 checks
+        \\sapo: proof_a: PROVED in 0.50 s, 1 check, 412 MiB
+        \\sapo: proof_b: FAILED in 2.00 s, 3 checks, 413 MiB
         \\
     , out.buffered());
 }

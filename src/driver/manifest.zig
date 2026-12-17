@@ -12,6 +12,8 @@ pub const Proof = struct {
     should_fail: bool,
     /// The solver the proof chose, or null for the driver's.
     solver: ?Solver = null,
+    /// The MiB of memory the proof's run of CBMC may hold, or null for the driver's `--memory`.
+    memory_mib: ?u32 = null,
     /// The stubs of the proof (decision 15).
     stubs: u32 = 0,
     /// The struct of the proof file that holds the proof, `proofs`, or empty when the file itself
@@ -98,16 +100,24 @@ fn parse_entry(entry: []const u8) Error!Proof {
 /// Reads one `<option>=<value>` field of a manifest entry into `proof`.
 fn parse_field(proof: *Proof, field: []const u8) Error!void {
     if (value_of(field, "unwind=")) |value| {
-        proof.unwind = if (is_null(value)) null else try parse_number(value);
+        proof.unwind = try parse_optional_number(value);
     } else if (value_of(field, "should_fail=")) |value| {
         proof.should_fail = std.mem.eql(u8, value, "true");
     } else if (value_of(field, "namespace=")) |value| {
         proof.namespace = value;
     } else if (value_of(field, "stubs=")) |value| {
         proof.stubs = try parse_number(value);
+    } else if (value_of(field, "memory_mib=")) |value| {
+        proof.memory_mib = try parse_optional_number(value);
     } else if (value_of(field, "solver=")) |value| {
         proof.solver = if (is_null(value)) null else try parse_solver(value);
     } else return error.ManifestMalformed;
+}
+
+/// A number, or `null`.
+fn parse_optional_number(value: []const u8) Error!?u32 {
+    if (is_null(value)) return null;
+    return try parse_number(value);
 }
 
 fn value_of(field: []const u8, prefix: []const u8) ?[]const u8 {
@@ -137,7 +147,7 @@ test "parse reads each proof and its options" {
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
         \\zig_extern struct arr_71_u8_5596 const sapo_manifest;
-        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false solver=cadical stubs=2 namespace=\nproof_b unwind=null should_fail=true solver=null stubs=0 namespace=proofs\n"};
+        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false solver=cadical memory_mib=512 stubs=2 namespace=\nproof_b unwind=null should_fail=true solver=null memory_mib=null stubs=0 namespace=proofs\n"};
     ;
     const proofs = try parse(arena_state.allocator(), c_text);
     try testing.expectEqual(2, proofs.len);
@@ -148,6 +158,8 @@ test "parse reads each proof and its options" {
     try testing.expect(proofs[1].should_fail);
     try testing.expectEqual(.cadical, proofs[0].solver.?);
     try testing.expectEqual(null, proofs[1].solver);
+    try testing.expectEqual(512, proofs[0].memory_mib.?);
+    try testing.expectEqual(null, proofs[1].memory_mib);
     try testing.expectEqual(2, proofs[0].stubs);
     try testing.expectEqual(0, proofs[1].stubs);
     try testing.expectEqualStrings("", proofs[0].namespace);

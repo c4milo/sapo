@@ -10,7 +10,8 @@ const report = @import("report.zig");
 const rewrite = @import("rewrite.zig");
 const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
-const Runs = @import("main_runs.zig").Runs;
+const main_runs = @import("main_runs.zig");
+const Runs = main_runs.Runs;
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
 /// The longest C file the driver reads.
@@ -37,6 +38,11 @@ const usage =
     \\  --work=<dir>        where the rewritten C goes (default: beside the C)
     \\  --object-bits=<n>   the bits of a pointer that CBMC gives to the object number (16)
     \\  --timeout=<s>       stop CBMC after this many seconds on one proof; 0 for no limit (600)
+    \\  --memory=<MiB>      stop CBMC when it holds more memory than this on one proof, for each
+    \\                      proof whose options set no .memory_mib (4096)
+    \\  --memory-total=<MiB>
+    \\                      the memory that the runs of CBMC may hold at once (half of the
+    \\                      machine's memory)
     \\  --solver=<name>     the SAT solver of a proof that chooses none: minisat, cadical or
     \\                      kissat (minisat)
     \\  --jobs=<n>          the proofs CBMC proves at once (the number of CPUs)
@@ -58,6 +64,12 @@ pub const Arguments = struct {
     solver: cbmc.Solver = cbmc.solver_default,
     /// Null runs as many CBMC processes at once as the host has CPUs.
     jobs: ?u32 = null,
+    /// The MiB of memory one run of CBMC may hold, for a proof whose options set none. Null takes
+    /// `cbmc.memory_mib_default`, or the memory total where the total is smaller.
+    memory_mib: ?u32 = null,
+    /// The MiB of memory that the runs of CBMC may hold at once. Null takes half of the machine's
+    /// memory (decision 19).
+    memory_total_mib: ?u32 = null,
 };
 
 pub const Context = struct {
@@ -158,14 +170,24 @@ fn parse_setting(arguments: *Arguments, argument: []const u8) ArgumentError!void
     } else if (value_of(argument, "--solver=")) |value| {
         arguments.solver = std.meta.stringToEnum(cbmc.Solver, value) orelse return error.UnknownSolver;
     } else if (value_of(argument, "--jobs=")) |value| {
-        const jobs = try parse_number(value);
-        if (jobs == 0) return error.InvalidNumber;
-        arguments.jobs = jobs;
+        arguments.jobs = try parse_positive(value);
+    } else if (value_of(argument, "--memory=")) |value| {
+        arguments.memory_mib = try parse_positive(value);
+    } else if (value_of(argument, "--memory-total=")) |value| {
+        arguments.memory_total_mib = try parse_positive(value);
     } else return error.UnknownArgument;
 }
 
 fn parse_number(value: []const u8) ArgumentError!u32 {
     return std.fmt.parseInt(u32, value, 10) catch error.InvalidNumber;
+}
+
+/// A number that must be more than 0: a count of jobs, or a limit of memory, which has no "no
+/// limit".
+fn parse_positive(value: []const u8) ArgumentError!u32 {
+    const number = try parse_number(value);
+    if (number == 0) return error.InvalidNumber;
+    return number;
 }
 
 fn value_of(argument: []const u8, prefix: []const u8) ?[]const u8 {
@@ -249,13 +271,11 @@ fn run_proofs(
     const arena = context.arena;
     const cwd = try std.process.currentPathAlloc(context.io, arena);
     const selected = try select(arena, proofs, arguments.proofs);
-    var runs: Runs = try .init(arena, context.io, selected.len, jobs_of(arguments));
+    const limits = try main_runs.memory_limits(context, arguments, selected) orelse return exit_unusable;
+    var runs: Runs = try .init(arena, context.io, selected.len, jobs_of(arguments), limits.total_mib);
     var passed: usize = 0;
     for (selected, 0..) |proof, index| {
-        while (runs.started < selected.len and runs.started < index + runs.jobs) {
-            const next = selected[runs.started];
-            runs.start(try cbmc_options(arena, arguments, context.features, rewritten_path, next));
-        }
+        try start_runs(context, &runs, limits.arguments, rewritten_path, selected, index);
         const proved = runs.finish(index) catch |failure| {
             runs.cancel(index + 1);
             try context.errors.print("sapo: cannot run {s}: {s}\n", .{ arguments.cbmc_program, @errorName(failure) });
@@ -296,6 +316,24 @@ fn select(arena: Allocator, proofs: []const manifest.Proof, wanted: []const []co
     return selected.items;
 }
 
+/// Starts the runs that may go on beside run `index`: at most `jobs` from `index` on, while their
+/// memory limits fit in the total. Each run before `index` was released, so run `index` fits.
+fn start_runs(
+    context: *const Context,
+    runs: *Runs,
+    arguments: Arguments,
+    rewritten_path: []const u8,
+    selected: []const manifest.Proof,
+    index: usize,
+) Allocator.Error!void {
+    while (runs.started < selected.len and runs.started < index + runs.jobs) {
+        const options = try cbmc_options(context.arena, arguments, context.features, rewritten_path, selected[runs.started]);
+        if (!runs.has_memory_for(options.memory_mib)) break;
+        runs.start(options);
+    }
+    std.debug.assert(runs.started > index);
+}
+
 fn jobs_of(arguments: Arguments) u32 {
     if (arguments.jobs) |jobs| return jobs;
     const count = std.Thread.getCpuCount() catch 1;
@@ -317,6 +355,7 @@ fn cbmc_options(
         .unwind = proof.unwind,
         .object_bits = arguments.object_bits,
         .timeout_seconds = arguments.timeout_seconds,
+        .memory_mib = proof.memory_mib orelse arguments.memory_mib orelse cbmc.memory_mib_default,
         .solver = proof.solver orelse arguments.solver,
         .defines = proof.defines,
         .features = features,
@@ -349,19 +388,25 @@ test {
     _ = @import("lines.zig");
     _ = @import("locate.zig");
     _ = @import("main_runs.zig");
+    _ = @import("memory.zig");
+    _ = @import("cbmc_process.zig");
     _ = @import("replay.zig");
 }
 
 const testing = std.testing;
 
-test "parse_arguments reads the solver and the jobs, and refuses jobs of 0" {
+test "parse_arguments reads the solver, the jobs and the memory, and refuses 0 for each count" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const arguments = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--solver=cadical", "--jobs=3" });
+    const arguments = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--solver=cadical", "--jobs=3", "--memory=512", "--memory-total=2048" });
     try testing.expectEqual(.cadical, arguments.solver);
     try testing.expectEqual(3, arguments.jobs.?);
-    try testing.expectError(error.InvalidNumber, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--jobs=0" }));
+    try testing.expectEqual(512, arguments.memory_mib.?);
+    try testing.expectEqual(2048, arguments.memory_total_mib.?);
+    for ([_][]const u8{ "--jobs=0", "--memory=0", "--memory-total=0" }) |zero| {
+        try testing.expectError(error.InvalidNumber, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", zero }));
+    }
     try testing.expectError(error.UnknownSolver, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--solver=z3" }));
 }
 
@@ -376,6 +421,19 @@ test "cbmc_options takes the solver of the proof first, then the solver of the a
     try testing.expectEqual(4, chosen.unwind.?);
     const left = try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false });
     try testing.expectEqual(.kissat, left.solver);
+}
+
+test "cbmc_options takes the memory limit of the proof first, then of the arguments, then the default" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const proof: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false, .memory_mib = 300 };
+    const given: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib", .memory_mib = 700 };
+    try testing.expectEqual(300, (try cbmc_options(arena, given, .{}, "p.sapo.c", proof)).memory_mib);
+    const own_none: manifest.Proof = .{ .name = "proof_b", .unwind = null, .should_fail = false };
+    try testing.expectEqual(700, (try cbmc_options(arena, given, .{}, "p.sapo.c", own_none)).memory_mib);
+    const no_flag: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib" };
+    try testing.expectEqual(cbmc.memory_mib_default, (try cbmc_options(arena, no_flag, .{}, "p.sapo.c", own_none)).memory_mib);
 }
 
 test "resolve_stubs gives each proof the macros of its stubs, and lists each original once" {

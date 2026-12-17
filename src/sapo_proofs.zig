@@ -16,7 +16,7 @@ pub const stub_original_prefix = "sapo_stub_original_";
 pub const stub_replacement_prefix = "sapo_stub_replacement_";
 
 /// The proofs of `File`, one line each: the name, then `unwind=`, `should_fail=`, `solver=`,
-/// `stubs=` and `namespace=`. The proof root exports it as `sapo_manifest`, and the driver reads it
+/// `memory_mib=`, `stubs=` and `namespace=`. The proof root exports it as `sapo_manifest`, and the driver reads it
 /// from the C.
 pub fn manifest(comptime File: type) []const u8 {
     comptime {
@@ -26,12 +26,14 @@ pub fn manifest(comptime File: type) []const u8 {
         for (proof_names(Proofs)) |name| {
             const options = proof_options(Proofs, name);
             check_stubs(Proofs, name, options.stubs);
+            if (options.memory_mib == 0) @compileError("sapo: proof " ++ name ++ " sets .memory_mib to 0; give it the MiB that CBMC may hold, or null");
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
-            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} solver={s} stubs={d} namespace={s}\n", .{
+            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} solver={s} memory_mib={?d} stubs={d} namespace={s}\n", .{
                 name,
                 options.unwind,
                 options.should_fail,
                 solver,
+                options.memory_mib,
                 options.stubs.len,
                 namespace,
             });
@@ -133,11 +135,11 @@ test "manifest lists each proof with its options" {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .unwind = 9 };
         pub fn proof_b() void {}
-        pub const proof_b_options: sapo.Options = .{ .should_fail = true, .solver = .cadical };
+        pub const proof_b_options: sapo.Options = .{ .should_fail = true, .solver = .cadical, .memory_mib = 512 };
         pub fn helper() void {}
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=9 should_fail=false solver=null stubs=0 namespace=\nproof_b unwind=null should_fail=true solver=cadical stubs=0 namespace=\n",
+        "proof_a unwind=9 should_fail=false solver=null memory_mib=null stubs=0 namespace=\nproof_b unwind=null should_fail=true solver=cadical memory_mib=512 stubs=0 namespace=\n",
         comptime manifest(Proofs),
     );
 }
@@ -154,7 +156,7 @@ test "manifest lists the proofs of the struct proofs, and names it" {
     };
     try std.testing.expect(Namespace(File) == File.proofs);
     try std.testing.expectEqualStrings(
-        "proof_secret unwind=2 should_fail=false solver=null stubs=0 namespace=proofs\n",
+        "proof_secret unwind=2 should_fail=false solver=null memory_mib=null stubs=0 namespace=proofs\n",
         comptime manifest(File),
     );
 }

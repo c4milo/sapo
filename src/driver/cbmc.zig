@@ -4,6 +4,8 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const json = @import("cbmc_json.zig");
+const cbmc_process = @import("cbmc_process.zig");
+const memory = @import("memory.zig");
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
 /// The most bytes of CBMC's output the driver reads. A trace of a large proof is long.
@@ -26,6 +28,8 @@ pub const Options = struct {
     object_bits: u32 = object_bits_default,
     /// The seconds CBMC may run on the proof before the driver stops it; 0 for no limit.
     timeout_seconds: u32 = timeout_seconds_default,
+    /// The MiB of memory CBMC may hold on the proof before the driver stops it (decision 19).
+    memory_mib: u32 = memory_mib_default,
     /// The SAT solver CBMC runs.
     solver: Solver = solver_default,
     /// The macros CBMC defines before it reads the C, as `-D` takes them: one for each stub.
@@ -55,7 +59,7 @@ pub const Solver = enum {
 /// `utf8` module it ran faster than CaDiCaL (decision 13).
 pub const solver_default: Solver = .minisat;
 
-pub const RunError = std.process.RunError || Allocator.Error;
+pub const RunError = cbmc_process.Error;
 
 /// The default of `--object-bits`: 16, as Kani's. CBMC's own, 8, allows 256 objects, and a proof
 /// over a slice of 31 bytes already needs more.
@@ -67,6 +71,13 @@ pub const timeout_seconds_default = 600;
 
 /// The error of a proof that CBMC did not decide in its time.
 pub const timeout_message = "no result before the time limit: give .unwind to each loop whose count depends on an input, or pass a larger --timeout";
+
+/// The default of `--memory`: 4096 MiB for each run of CBMC (decision 19).
+pub const memory_mib_default = 4096;
+
+/// The error of a proof whose run of CBMC passed its memory limit. Its argument is the limit in
+/// MiB.
+pub const memory_message = "stopped at the memory limit of {d} MiB: give each loop a smaller .unwind, or set a larger .memory_mib or --memory";
 
 /// The command that runs CBMC on one proof.
 pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const u8 {
@@ -128,22 +139,25 @@ pub const Outcome = struct {
     errors: []const []const u8,
     /// Whether CBMC wrote a result at all.
     complete: bool,
+    /// The largest memory that the system gave for the run of CBMC, in bytes (decision 19).
+    peak_bytes: u64 = 0,
 };
 
 /// Runs CBMC and reads its report.
 pub fn run(arena: Allocator, io: Io, options: Options) RunError!Outcome {
-    const timeout: Io.Timeout = if (options.timeout_seconds == 0) .none else .{
-        .deadline = .fromNow(io, .{ .raw = .fromSeconds(options.timeout_seconds), .clock = .awake }),
+    const result = try cbmc_process.run(arena, io, try argv(arena, options), .{
+        .timeout_seconds = options.timeout_seconds,
+        .memory_bytes = @as(u64, options.memory_mib) * memory.mib_bytes,
+        .output_len_max = output_len_max,
+    });
+    const stopped: []const u8 = switch (result.ending) {
+        .exited => "",
+        .timed_out => timeout_message,
+        .memory_passed => try std.fmt.allocPrint(arena, memory_message, .{options.memory_mib}),
     };
-    const result = std.process.run(arena, io, .{
-        .argv = try argv(arena, options),
-        .stdout_limit = .limited(output_len_max),
-        .stderr_limit = .limited(output_len_max),
-        .timeout = timeout,
-    }) catch |failure| switch (failure) {
-        error.Timeout => return .{ .properties = &.{}, .errors = &.{timeout_message}, .complete = false },
-        else => return failure,
-    };
+    if (stopped.len > 0) {
+        return .{ .properties = &.{}, .errors = try arena.dupe([]const u8, &.{stopped}), .complete = false, .peak_bytes = result.peak_bytes };
+    }
     var outcome = parse(arena, result.stdout, options.features) catch |failure| switch (failure) {
         error.OutOfMemory => return error.OutOfMemory,
         else => Outcome{ .properties = &.{}, .errors = &.{}, .complete = false },
@@ -154,6 +168,7 @@ pub fn run(arena: Allocator, io: Io, options: Options) RunError!Outcome {
         try errors.append(arena, result.stderr);
         outcome.errors = errors.items;
     }
+    outcome.peak_bytes = result.peak_bytes;
     return outcome;
 }
 

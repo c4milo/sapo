@@ -28,6 +28,8 @@ that fail it. Home: github.com/c4milo/sapo.
 - The report format is part of the interface. A failed property prints the way the Zig compiler
   prints an error, `path:line:column: error: [check] message`, and leaves out the column when it
   has none. A proof that `should_fail` prints `note` in place of `error`.
+- Each run of CBMC has a memory limit, and the runs share a total (decision 19). A new way to
+  run a program keeps both bounds.
 - The exit status is part of the interface: 0 when each proof gives the result it expects, 1 when
   one does not, and 2 when sapo cannot run.
 - A change that alters a verdict, a check name or the report is a breaking change. Mark the commit
@@ -83,11 +85,12 @@ does not compile counts as neither.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
   proofs, and exports each proof as `sapo_<name>`.
 - `src/driver/`: the driver. `main.zig` reads the arguments, `main_runs.zig` keeps up to
-  `--jobs` runs of CBMC going at once, `manifest.zig` reads the proofs from
+  `--jobs` runs of CBMC going at once within `--memory-total`, `manifest.zig` reads the proofs from
   the C, `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig
   line, `checks.zig` and `assembly.zig` rewrite statements, `stubs.zig` reads the stubs and writes
   their jumps, `rewrite.zig` writes the C that CBMC reads, `cbmc.zig` runs CBMC and reads its
-  JSON from the tree that `cbmc_json.zig` builds, `report.zig` writes the report, and
+  JSON from the tree that `cbmc_json.zig` builds, `cbmc_process.zig` stops a run at its time and
+  memory limits, `memory.zig` reads the memory of a run, `report.zig` writes the report, and
   `replay.zig` writes the test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
   contracts, and `examples/private.zig` shows proofs of private functions in `pub const proofs`.

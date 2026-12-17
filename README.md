@@ -29,7 +29,7 @@ pub const proof_midpoint_naive_overflows_options: sapo.Options = .{ .should_fail
 sapo prints:
 
 ```text
-sapo: proof_midpoint_naive_overflows: FAILED, as should_fail expects in 0.27 s, 1 check
+sapo: proof_midpoint_naive_overflows: FAILED, as should_fail expects in 0.27 s, 1 check, 28 MiB
 examples/basic.zig:8:17: note: [integer_overflow] integer overflow
     input u32 (2 values) = 2147483648, 2147483649 at examples/basic.zig:36
     in midpoint_naive at examples/basic.zig:8
@@ -58,6 +58,7 @@ Without `should_fail`, the same failure prints `error` and the run exits 1.
   - `.unwind`, the most passes of any loop.
   - `.should_fail`, for a proof that must fail.
   - `.solver`, the SAT solver: `.minisat`, `.cadical` or `.kissat`.
+  - `.memory_mib`, the MiB of memory CBMC may hold on the proof. The default is 4096.
   - `.stubs`, the functions that the proof replaces.
   - `.contract`, the contract that the proof checks.
 
@@ -83,8 +84,10 @@ pub fn build(b: *std.Build) void {
 
 `add_proofs` also takes `.proofs`, to prove some proofs alone, `.cbmc`, the CBMC program,
 `.object_bits`, `.timeout_seconds`, `.solver`, the solver of each proof that chooses none, and
-`.jobs`, the proofs CBMC proves at once, the number of CPUs by default. A module in `.imports`
-must take its target from the module that imports it.
+`.jobs`, the proofs CBMC proves at once, the number of CPUs by default. `.memory_mib` sets the
+memory limit of each proof that sets none, and `.memory_total_mib` the memory that the runs of
+CBMC may hold at once, half of the machine's by default. A module in `.imports` must take its
+target from the module that imports it.
 
 `zig build verify` needs CBMC on PATH. sapo was written against CBMC 6.11.0.
 
@@ -194,6 +197,9 @@ value behind a pointer inside an argument. Kani's `modifies` and `old` have no e
   `.unwind`, CBMC unrolls each loop until it ends, and a loop whose count depends on an input does
   not end. sapo stops CBMC after 600 s on one proof and reports NOT DECIDED; `.timeout_seconds`
   of `add_proofs` sets another limit.
+- A run of CBMC holds at most 4096 MiB, and the runs at once hold at most half of the machine's
+  memory. sapo stops a run past its limit and reports NOT DECIDED. Each result line ends with the
+  proof's peak, so set `.memory_mib` from it.
 - The solver's time grows fast with the bytes a proof leaves free. A proof that holds stdx's UTF-8
   check to a simpler one took 3 s at 8 bytes, 42 s at 16 and 351 s at 24. Fix a length where
   you can: a length the proof leaves free makes each index a choice among all the bytes.

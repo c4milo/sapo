@@ -246,3 +246,42 @@ The facts it rests on:
   that is not a struct. The place of the proofs is then never in doubt.
 - The manifest names the struct, `namespace=proofs`, and the replay calls `proofs.proof_<name>`.
 
+## 19. Each run of CBMC has a memory limit, and the runs share a total (2026-12-17)
+
+The driver stops a run of CBMC when its memory passes the run's limit. It starts a run only while
+the limits of the runs that go on fit in a total. The owner chose this through the question
+prompt, after the runs of stdx's proofs left the Mac short of memory.
+
+- A run may hold 4096 MiB, unless its proof sets `.memory_mib` or the driver gets `--memory`. The
+  driver lowers the default to the total where the total is smaller, and refuses a limit that the
+  user gave over the total.
+- The runs hold at most `--memory-total` at once: half of the machine's memory by default. At
+  4096 MiB a run, a machine of 32 GiB runs 4 proofs at once.
+- Every 100 ms, the driver reads the memory of each run: the physical footprint from
+  `proc_pid_rusage` on macOS, and `VmRSS` from `/proc/<pid>/status` on Linux. It adds the output
+  that it holds from the run. A run past its limit stops, and its proof is NOT DECIDED.
+- Each result line of the report ends with the proof's peak in MiB. It is the largest of the
+  system's peak, `ri_lifetime_max_phys_footprint` on macOS and `VmHWM` on Linux, and of each read.
+  So the user can set `.memory_mib` from it.
+
+The facts it rests on:
+
+- On 2026-12-17, stdx's proof of `valid_by` at 32 lanes and 35 bytes grew past 2.8 GB with no
+  result in 18 minutes. sapo started one run for each CPU, with no bound on their memory.
+- macOS ignores RLIMIT_AS and RLIMIT_DATA. Under a limit of 200 MB of each, a process took
+  600 MB.
+
+The alternatives refused:
+
+- `setrlimit(RLIMIT_AS)` on Linux alone. macOS then has no bound, and CBMC's virtual memory can
+  pass the limit long before its resident memory does.
+- Fewer runs at once, and no stop. One large proof can still fill the machine.
+- Half of the machine's memory divided by the runs at once: 1.6 GiB for each run on a Mac of
+  32 GiB and 10 CPUs.
+- A limit for each run and no total. Ten runs could hold 40 GiB.
+
+What it leaves out:
+
+- A run can pass its limit by what CBMC allocates in 100 ms.
+- The memory of the driver itself, and of the Zig build that writes the C.
+

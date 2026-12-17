@@ -38,6 +38,12 @@ pub const ProofOptions = struct {
     solver: ?Solver = null,
     /// The proofs CBMC proves at once; null keeps the driver's, the number of CPUs.
     jobs: ?u32 = null,
+    /// The MiB of memory one run of CBMC may hold, for each proof whose options set no
+    /// `.memory_mib`; null keeps the driver's, 4096 (decision 19).
+    memory_mib: ?u32 = null,
+    /// The MiB of memory that the runs of CBMC may hold at once; null keeps the driver's, half of
+    /// the machine's memory.
+    memory_total_mib: ?u32 = null,
 };
 
 /// The SAT solvers of `--solver`, as `sapo.Solver` names them.
@@ -129,12 +135,15 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     if (options.timeout_seconds) |seconds| run.addArg(b.fmt("--timeout={d}", .{seconds}));
     if (options.solver) |solver| run.addArg(b.fmt("--solver={s}", .{@tagName(solver)}));
     if (options.jobs) |jobs| run.addArg(b.fmt("--jobs={d}", .{jobs}));
+    if (options.memory_mib) |mib| run.addArg(b.fmt("--memory={d}", .{mib}));
+    if (options.memory_total_mib) |mib| run.addArg(b.fmt("--memory-total={d}", .{mib}));
     _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo");
     return run;
 }
 
 /// The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one.
 const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
+    .{ .name = "memory_zero", .error_text = "sapo: proof proof_a sets .memory_mib to 0; give it the MiB that CBMC may hold, or null" },
     .{ .name = "proofs_and_file", .error_text = "sapo: the proof file declares proof_a outside pub const proofs; keep each proof of the file in the struct" },
     .{ .name = "proofs_not_struct", .error_text = "sapo: pub const proofs of the proof file must be a struct of proofs" },
     .{ .name = "proofs_not_struct_type", .error_text = "sapo: pub const proofs of the proof file must be a struct of proofs" },

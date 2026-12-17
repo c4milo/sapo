@@ -27,6 +27,11 @@ const twice_contract = sapo.Contract(twice, struct {
 });
 
 const cases = struct {
+    pub const memory_zero = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .memory_mib = 0 };
+    };
+
     pub const proofs_and_file = struct {
         pub fn proof_a() void {}
         pub const proofs = struct {

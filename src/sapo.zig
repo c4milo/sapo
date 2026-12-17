@@ -36,6 +36,10 @@ pub const Options = struct {
     /// default. One solver can be much faster than another on one proof, so try each on a slow
     /// proof.
     solver: ?Solver = null,
+    /// The MiB of memory CBMC may hold on the proof before the driver stops it. Null takes the
+    /// driver's `--memory`, 4096 MiB by default. The report gives each proof's peak, so set it
+    /// from that number (decision 19).
+    memory_mib: ?u32 = null,
     /// The functions that the proof replaces: `sapo.stub(original, replacement)`, or the `stub` of
     /// a contract (decision 15).
     stubs: []const Stub = &.{},
