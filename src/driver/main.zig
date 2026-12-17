@@ -5,10 +5,12 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
+const cbmc_contracts = @import("cbmc_contracts.zig");
 const manifest = @import("manifest.zig");
 const report = @import("report.zig");
 const rewrite = @import("rewrite.zig");
 const stubs = @import("stubs.zig");
+const invariants = @import("invariants.zig");
 const Locator = @import("locate.zig").Locator;
 const main_runs = @import("main_runs.zig");
 const memory_slots = @import("memory_slots.zig");
@@ -40,7 +42,8 @@ const usage =
     \\  --proof=<name>      prove only this proof; give it again for each other proof
     \\  --cbmc=<program>    the CBMC program (default: cbmc)
     \\  --work=<dir>        where the rewritten C goes (default: beside the C)
-    \\  --object-bits=<n>   the bits of a pointer that CBMC gives to the object number (16)
+    \\  --object-bits=<n>   the bits of a pointer that CBMC gives to the object number, for each
+    \\                      proof that sets none (16, or 12 for a proof with loop invariants)
     \\  --timeout=<s>       stop CBMC after this many seconds on one proof; 0 for no limit (600)
     \\  --memory=<MiB>      stop CBMC when it holds more memory than this on one proof, for each
     \\                      proof whose options set no .memory_mib (4096)
@@ -65,7 +68,8 @@ pub const Arguments = struct {
     proofs: []const []const u8 = &.{},
     cbmc_program: []const u8 = "cbmc",
     work: ?[]const u8 = null,
-    object_bits: u32 = cbmc.object_bits_default,
+    /// Null when the arguments give none: each proof then takes the default of its kind.
+    object_bits: ?u32 = null,
     timeout_seconds: u32 = cbmc.timeout_seconds_default,
     solver: cbmc.Solver = cbmc.solver_default,
     /// Null runs as many CBMC processes at once as the host has CPUs.
@@ -250,7 +254,8 @@ fn locator_of(context: *const Context, arguments: Arguments) !Locator {
     return .init(context.arena, context.io, roots.items);
 }
 
-/// Writes the C that CBMC reads, and returns its path, or null when a stub is not in the C.
+/// Writes the C that CBMC reads, and returns its path, or null when a stub is not in the C or a
+/// loop invariant cannot be made into a contract.
 fn write_rewritten(
     context: *const Context,
     arguments: Arguments,
@@ -261,11 +266,19 @@ fn write_rewritten(
     const arena = context.arena;
     const work = arguments.work orelse (std.fs.path.dirname(arguments.c_path) orelse ".");
     const rewritten_path = try std.fs.path.join(arena, &.{ work, "proofs.sapo.c" });
-    const stubbed = resolve_stubs(arena, c_text, proofs) catch |failure| {
+    const stubbed = stubs.resolve(arena, c_text, proofs) catch |failure| {
         try context.errors.print("sapo: {s} holds no pointer to a function of a stub ({s}); build it from sapo's proof root\n", .{ arguments.c_path, @errorName(failure) });
         return null;
     };
     const output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, stubbed);
+    var refusal: []const u8 = "";
+    invariants.resolve(arena, output.text, locator, proofs, &refusal) catch |failure| switch (failure) {
+        error.InvariantRefused => {
+            try context.errors.print("sapo: {s}\n", .{refusal});
+            return null;
+        },
+        error.OutOfMemory => return error.OutOfMemory,
+    };
     try Io.Dir.cwd().createDirPath(context.io, work);
     try Io.Dir.cwd().writeFile(context.io, .{ .sub_path = rewritten_path, .data = output.text });
     return rewritten_path;
@@ -310,22 +323,6 @@ fn run_proofs(
     return if (passed == selected.len) exit_success else exit_failed;
 }
 
-/// Reads the stubs of each proof from the C, gives each proof the `-D` macros of its stubs, and
-/// returns the C name of each function that a proof stubs (decision 15).
-fn resolve_stubs(arena: Allocator, c_text: []const u8, proofs: []manifest.Proof) stubs.Error![]const []const u8 {
-    var originals: std.ArrayList([]const u8) = .empty;
-    for (proofs) |*proof| {
-        const proof_stubs = try stubs.of_proof(arena, c_text, proof.name, proof.stubs);
-        const defines = try arena.alloc([]const u8, proof_stubs.len);
-        for (proof_stubs, defines) |stub, *define| {
-            define.* = try stubs.define(arena, stub);
-            if (!contains(originals.items, stub.original)) try originals.append(arena, stub.original);
-        }
-        proof.defines = defines;
-    }
-    return originals.items;
-}
-
 /// The proofs to run: those that `wanted` names, or each one when it names none.
 fn select(arena: Allocator, proofs: []const manifest.Proof, wanted: []const []const u8) Allocator.Error![]const manifest.Proof {
     if (wanted.len == 0) return proofs;
@@ -355,12 +352,15 @@ pub fn cbmc_options(
         .zig_lib = arguments.zig_lib,
         .entry = try std.mem.concat(arena, u8, &.{ "sapo_", proof.name }),
         .unwind = proof.unwind,
-        .object_bits = arguments.object_bits,
+        .object_bits = cbmc.object_bits_of(proof.object_bits, arguments.object_bits, proof.contracts.len > 0),
         .timeout_seconds = arguments.timeout_seconds,
         .memory_mib = proof.memory_mib orelse arguments.memory_mib orelse cbmc.memory_mib_default,
         .solver = proof.solver orelse arguments.solver,
         .defines = proof.defines,
         .features = features,
+        .contracts = proof.contracts,
+        .goto_cc = try cbmc_contracts.suite_program(arena, arguments.cbmc_program, "goto-cc"),
+        .goto_instrument = try cbmc_contracts.suite_program(arena, arguments.cbmc_program, "goto-instrument"),
     };
 }
 
@@ -385,11 +385,17 @@ test {
     _ = rewrite;
     _ = stubs;
     _ = @import("assembly.zig");
+    _ = @import("c_text.zig");
     _ = @import("cbmc_json.zig");
+    _ = @import("cbmc_contracts.zig");
     _ = @import("checks.zig");
+    _ = @import("invariants.zig");
+    _ = @import("invariants_json.zig");
     _ = @import("lines.zig");
     _ = @import("locate.zig");
+    _ = @import("loops.zig");
     _ = @import("main_runs.zig");
+    _ = @import("purity.zig");
     _ = @import("memory.zig");
     _ = @import("memory_slots.zig");
     _ = @import("cbmc_process.zig");
@@ -448,34 +454,6 @@ test "cbmc_options takes the memory limit of the proof first, then of the argume
     try testing.expectEqual(700, (try cbmc_options(arena, given, .{}, "p.sapo.c", own_none)).memory_mib);
     const no_flag: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib" };
     try testing.expectEqual(cbmc.memory_mib_default, (try cbmc_options(arena, no_flag, .{}, "p.sapo.c", own_none)).memory_mib);
-}
-
-test "resolve_stubs gives each proof the macros of its stubs, and lists each original once" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const c_text =
-        \\#define p_Pointers_original__1 sapo_stub_original_proof_a_0
-        \\#define p_Pointers_replacement__2 sapo_stub_replacement_proof_a_0
-        \\#define p_Pointers_original__3 sapo_stub_original_proof_b_0
-        \\#define p_Pointers_replacement__4 sapo_stub_replacement_proof_b_0
-        \\void const *const p_Pointers_original__1 = ((void const *)&f_twice__10);
-        \\void const *const p_Pointers_replacement__2 = ((void const *)&f_fake__11);
-        \\void const *const p_Pointers_original__3 = ((void const *)&f_twice__10);
-        \\void const *const p_Pointers_replacement__4 = ((void const *)&f_other__12);
-    ;
-    var proofs = [_]manifest.Proof{
-        .{ .name = "proof_a", .unwind = null, .should_fail = false, .stubs = 1 },
-        .{ .name = "proof_b", .unwind = null, .should_fail = false, .stubs = 1 },
-        .{ .name = "proof_c", .unwind = null, .should_fail = false },
-    };
-    const originals = try resolve_stubs(arena_state.allocator(), c_text, &proofs);
-    try testing.expectEqual(1, originals.len);
-    try testing.expectEqualStrings("f_twice__10", originals[0]);
-    try testing.expectEqualStrings("SAPO_STUB_f_twice__10=f_fake__11", proofs[0].defines[0]);
-    try testing.expectEqualStrings("SAPO_STUB_f_twice__10=f_other__12", proofs[1].defines[0]);
-    try testing.expectEqual(0, proofs[2].defines.len);
-    proofs[2].stubs = 1;
-    try testing.expectError(error.StubMissing, resolve_stubs(arena_state.allocator(), c_text, &proofs));
 }
 
 test "select keeps the proofs that the arguments name, in the order of the manifest" {

@@ -5,6 +5,8 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const json = @import("cbmc_json.zig");
 const cbmc_process = @import("cbmc_process.zig");
+const cbmc_contracts = @import("cbmc_contracts.zig");
+const invariants = @import("invariants.zig");
 const memory = @import("memory.zig");
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
@@ -36,6 +38,14 @@ pub const Options = struct {
     defines: []const []const u8 = &.{},
     /// The CPU features that the driver read when it started, for stdx's json decoder.
     features: CpuFeatures,
+    /// The loop contracts of the proof's invariants (decision 21). A proof with one runs the
+    /// steps of `cbmc_contracts`.
+    contracts: []const invariants.Contract = &.{},
+    /// The programs of CBMC's suite that a proof with loop contracts runs.
+    goto_cc: []const u8 = "goto-cc",
+    goto_instrument: []const u8 = "goto-instrument",
+    /// The goto program that CBMC reads in place of the C. `cbmc_contracts` sets it.
+    goto_path: ?[]const u8 = null,
 };
 
 /// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC knows Kissat
@@ -59,11 +69,21 @@ pub const Solver = enum {
 /// `utf8` module it ran faster than CaDiCaL (decision 13).
 pub const solver_default: Solver = .minisat;
 
-pub const RunError = cbmc_process.Error;
+pub const RunError = cbmc_process.Error || Io.Dir.WriteFileError;
 
-/// The default of `--object-bits`: 16, as Kani's. CBMC's own, 8, allows 256 objects, and a proof
-/// over a slice of 31 bytes already needs more.
+/// The object bits of a proof that sets none, when the driver has no `--object-bits`: 16, as
+/// Kani's. CBMC's own, 8, allows 256 objects, and a proof over a slice of 31 bytes already needs
+/// more (decision 10).
 pub const object_bits_default = 16;
+/// The object bits of a proof with loop invariants that sets none, when the driver has no
+/// `--object-bits`. DFCC's write sets hold arrays of 2^object_bits elements, so 16 bits cost
+/// ten times the time and memory of 12 (decision 10).
+pub const object_bits_invariants_default = 12;
+
+/// The object bits of a proof's run: its own, else the driver's, else the default for its kind.
+pub fn object_bits_of(own: ?u32, given: ?u32, has_invariants: bool) u32 {
+    return own orelse given orelse if (has_invariants) object_bits_invariants_default else object_bits_default;
+}
 
 /// The default of `--timeout`: 600 s. A loop whose count depends on an input, in a proof with no
 /// `.unwind`, keeps CBMC running with no end (decision 11).
@@ -79,24 +99,31 @@ pub const memory_mib_default = 4096;
 /// MiB.
 pub const memory_message = "stopped at the memory limit of {d} MiB: give each loop a smaller .unwind, or set a larger .memory_mib or --memory";
 
-/// The command that runs CBMC on one proof.
+/// The command that runs CBMC on one proof: on its C, or on the goto program of `goto_path`.
 pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const u8 {
     var arguments: std.ArrayList([]const u8) = .empty;
+    if (options.goto_path) |goto_path| {
+        try arguments.appendSlice(arena, &.{ options.program, goto_path });
+    } else {
+        try arguments.appendSlice(arena, &.{ options.program, options.c_path, "-I", options.zig_lib, "--function", options.entry });
+    }
     try arguments.appendSlice(arena, &.{
-        options.program,           options.c_path,
-        "-I",                      options.zig_lib,
-        "--function",              options.entry,
-        "--arch",                  architecture,
-        "--os",                    operating_system,
-        "--json-ui",               "--trace",
-        "--drop-unused-functions",
+        "--arch",  architecture,              "--os", operating_system, "--json-ui",
+        "--trace", "--drop-unused-functions",
     });
     if (options.unwind) |unwind| {
-        try arguments.appendSlice(arena, &.{ "--unwind", try std.fmt.allocPrint(arena, "{d}", .{unwind}), "--unwinding-assertions" });
+        try arguments.appendSlice(arena, &.{ "--unwind", try std.fmt.allocPrint(arena, "{d}", .{unwind}) });
     }
+    if (options.goto_path != null) {
+        try arguments.appendSlice(arena, &.{ "--unwindset", try std.fmt.allocPrint(arena, "{s}:{d}", .{ cbmc_contracts.write_set_loop, cbmc_contracts.targets_max(options.contracts) + 1 }) });
+    }
+    if (options.unwind != null or options.goto_path != null) try arguments.append(arena, "--unwinding-assertions");
     try arguments.appendSlice(arena, &.{ "--object-bits", try std.fmt.allocPrint(arena, "{d}", .{options.object_bits}) });
     try arguments.appendSlice(arena, &.{ "--sat-solver", options.solver.cbmc_name() });
-    for (options.defines) |define| try arguments.appendSlice(arena, &.{ "-D", define });
+    // The step that preprocesses the C of a goto program already applied the macros.
+    if (options.goto_path == null) {
+        for (options.defines) |define| try arguments.appendSlice(arena, &.{ "-D", define });
+    }
     return arguments.items;
 }
 
@@ -143,13 +170,20 @@ pub const Outcome = struct {
     peak_bytes: u64 = 0,
 };
 
-/// Runs CBMC and reads its report.
+/// Runs CBMC and reads its report. A proof with loop contracts runs the steps of
+/// `cbmc_contracts`.
 pub fn run(arena: Allocator, io: Io, options: Options) RunError!Outcome {
+    if (options.contracts.len > 0) return cbmc_contracts.run(arena, io, options);
     const result = try cbmc_process.run(arena, io, try argv(arena, options), .{
         .timeout_seconds = options.timeout_seconds,
         .memory_bytes = @as(u64, options.memory_mib) * memory.mib_bytes,
         .output_len_max = output_len_max,
     });
+    return outcome_of(arena, result, options);
+}
+
+/// The outcome of a run of CBMC: its report, or why it gave none.
+pub fn outcome_of(arena: Allocator, result: cbmc_process.Result, options: Options) Allocator.Error!Outcome {
     const stopped: []const u8 = switch (result.ending) {
         .exited => "",
         .timed_out => timeout_message,
@@ -219,6 +253,7 @@ fn parse_property(arena: Allocator, entry: json.Value) !Property {
         .trace = &.{},
     };
     parse_description(&property, description);
+    cbmc_contracts.rename(&property);
     if (entry.get("trace")) |trace| property.trace = try parse_trace(arena, trace);
     return property;
 }
@@ -335,6 +370,27 @@ test "argv passes the unwind bound and the unwinding assertions together" {
     try testing.expectEqualStrings("cbmc p.c -I /lib --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --unwind 7 --unwinding-assertions --object-bits 16 --sat-solver minisat2", joined);
 }
 
+test "argv on a goto program bounds the loop of CBMC's write set, and leaves out the macros" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const contract: invariants.Contract = .{ .function = "f", .holds = "h", .goto_id = 0, .invariant = "", .assigns = "", .symbol_map = "", .targets = 4 };
+    var wider = contract;
+    wider.targets = 6;
+    const arguments = try argv(arena_state.allocator(), .{
+        .c_path = "p.c",
+        .zig_lib = "/lib",
+        .entry = "sapo_proof_a",
+        .defines = &.{"SAPO_STUB_a=b"},
+        .contracts = &.{ contract, wider },
+        .goto_path = "p.goto",
+        .features = .{},
+    });
+    const joined = try std.mem.join(arena_state.allocator(), " ", arguments);
+    try testing.expectEqualStrings("cbmc p.goto --arch x86_64 --os linux --json-ui --trace --drop-unused-functions " ++
+        "--unwindset __CPROVER_contracts_write_set_check_assigns_clause_inclusion.0:7 --unwinding-assertions " ++
+        "--object-bits 16 --sat-solver minisat2", joined);
+}
+
 test "argv names the solver as CBMC's --sat-solver takes it" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -391,6 +447,13 @@ test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {
     const dereference = outcome.properties[1];
     try testing.expectEqualStrings("pointer_dereference", dereference.check);
     try testing.expectEqualStrings("dereference failure: pointer NULL in *res", dereference.message);
+}
+
+test "object_bits_of takes the proof's bits, then the driver's, then the default of its kind" {
+    try testing.expectEqual(10, object_bits_of(10, 14, true));
+    try testing.expectEqual(14, object_bits_of(null, 14, true));
+    try testing.expectEqual(object_bits_invariants_default, object_bits_of(null, null, true));
+    try testing.expectEqual(object_bits_default, object_bits_of(null, null, false));
 }
 
 test "class_of reads the class of a property id" {

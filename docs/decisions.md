@@ -74,7 +74,7 @@ The build compiles for `x86_64-freestanding-none`, and CBMC runs with `--arch x8
 
 - The sizes of the types must match between the two: a `usize` of 64 bits in both.
 - `freestanding` needs no libc headers, and CBMC models no system call the proof could reach.
-- A module's code for another architecture is not checked (design §10).
+- A module's code for another architecture is not checked (design §11).
 
 ## 8. A message in the name of a symbol (2026-12-16)
 
@@ -102,6 +102,25 @@ proof reaches it (design §6).
 CBMC numbers each object in a pointer's high bits, 8 of them by default, so a proof may hold 256
 objects. A proof over a slice of 31 bytes ran out. Kani passes 16, and so does sapo; `--object-bits`
 sets another number.
+
+Amended 2026-12-17 by the owner, for loop invariants (decision 21). CBMC's checks of a loop
+contract hold arrays of 2^object_bits elements. Three proofs with loop invariants took these times
+and peaks:
+
+| proof | 8 bits | 12 bits | 16 bits |
+|---|---|---|---|
+| a count | 1.3 s, 34 MiB | 2 s, 113 MiB | 27 s, 1156 MiB |
+| a fill of a slice | 1.4 s, 34 MiB | 1 s, 83 MiB | 17 s, 855 MiB |
+| two nested loops with a multiply | 20 s, 128 MiB | 25 s, 300 MiB | over 1536 MiB at 35 s |
+
+- A proof with loop invariants takes 12 bits by default, 4096 objects. Other proofs keep 16.
+- `.object_bits` of `sapo.Options` sets one proof's bits. `--object-bits` sets the bits of each
+  proof without `.object_bits`, and only when the arguments give it.
+- Too few bits are not silent: CBMC stops with "too many addressed objects", and the verdict is
+  NOT DECIDED.
+
+The owner chose 12 over 8, CBMC's own default, which is faster but holds 256 objects. A default of
+16 with a note in the README was refused: the smallest loop proof took 1 GiB.
 
 ## 11. No default bound on loops, and a time limit on each proof (2026-12-17)
 
@@ -174,7 +193,7 @@ A proof can replace a function with another in `.stubs`, as `#[kani::stub]` does
   gives any value to each value that a mutable pointer or slice argument reaches, and assumes
   `ensures`. Kani does the same with the places that `modifies` names.
 - sapo has no `modifies`. The stub cannot know what else the function writes, so a function that
-  writes a global, or through a pointer that an argument holds, is not sound to stub (design §10).
+  writes a global, or through a pointer that an argument holds, is not sound to stub (design §11).
   It has no `old` either: `ensures` sees the arguments after the call.
 - Options and stubs name a contract by the address of its `check`, not by its type. A field of
   type `type` made the C backend write a struct whose size did not match its static assertion.
@@ -319,3 +338,40 @@ What it leaves out:
 - Two users, or two global caches of Zig, share no slots.
 - CBMC that outlives a driver that died holds memory that no slot counts.
 
+## 21. Loop invariants (2026-12-17)
+
+A loop invariant lets CBMC prove a loop for every count of passes, as Kani's
+`#[kani::loop_invariant]` does. The owner chose this gap among four, and made three rulings:
+
+- The invariant is in the proof's options: `.loop_invariants = &.{sapo.loop_invariant(function,
+  holds, .{ .loop, .values, .modifies })}`. The code under proof does not import sapo, so a
+  library such as stdx keeps its proofs out of its own code (stdx INV-14).
+- The invariant is a Zig function `holds` that gives a `bool`, and the driver checks that it is
+  pure. CBMC's own check refuses each call in an invariant, so the driver passes
+  `--disable-loop-contracts-side-effect-check`. Then the driver's check is the one that holds:
+  CBMC did not catch a write to a global from `holds`.
+- The memory that the loop writes through a slice or a pointer is in `.modifies`. The driver
+  finds the locals that the loop writes from the C.
+
+The driver makes a contract for CBMC's DFCC from each invariant, and runs the steps of design §10.
+On 2026-12-17, a count of every `u32` proved in 2 s and 113 MiB, with no `.unwind`. A wrong base,
+a broken step and a missing `.modifies` each failed at their Zig line.
+
+The alternatives refused:
+
+- A call in the loop, as `sapo.invariant(...)`. The code under proof would import sapo.
+- The invariant as C text in the options. Zig would not check its types, and it would name C
+  locals.
+- `.modifies` that DFCC infers. Its write set missed the writes through zig.h's helpers, such as
+  `zig_addo_u64(&t6.f0, ...)`, and the writes to the elements of a slice.
+- A rewrite of the C by sapo that gives the loop's locals any value. It cannot check that the loop
+  writes only its own memory.
+
+What it leaves out:
+
+- A loop inside a loop with an invariant needs an invariant of its own.
+- `holds` cannot call through a pointer or use an atomic, and a recursive call in it can get a
+  nondeterministic write set (design §11).
+- A multiply in an invariant can make the SAT solver slow: a multiply of two 64-bit values did not
+  end.
+- Kani's `old` and loop `decreases` clauses have no equivalent.

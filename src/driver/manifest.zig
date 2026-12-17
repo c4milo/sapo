@@ -14,15 +14,35 @@ pub const Proof = struct {
     solver: ?Solver = null,
     /// The MiB of memory the proof's run of CBMC may hold, or null for the driver's `--memory`.
     memory_mib: ?u32 = null,
+    /// The object bits of the proof's run of CBMC, or null for the driver's choice.
+    object_bits: ?u32 = null,
     /// The stubs of the proof (decision 15).
     stubs: u32 = 0,
     /// The struct of the proof file that holds the proof, `proofs`, or empty when the file itself
     /// holds it (decision 18).
     namespace: []const u8 = "",
+    /// The loop invariants of the proof, as the manifest lists them (decision 21).
+    loop_invariants: []const LoopInvariant = &.{},
+    /// The loop contracts of the invariants. The driver makes them from the C after it rewrites it.
+    contracts: []const @import("invariants.zig").Contract = &.{},
     /// The `-D` macros that turn on the proof's stubs. The manifest does not hold them: the
     /// driver reads them from the C after it parses the manifest.
     defines: []const []const u8 = &.{},
 };
+
+/// One loop invariant of a proof, as the manifest lists it: `<loop>/<values>/<modifies>`, each list
+/// joined by commas. The driver reads the C names of its function and its `holds` from the C.
+pub const LoopInvariant = struct {
+    loop: u32,
+    values: []const []const u8,
+    modifies: []const []const u8,
+};
+
+/// The most loop invariants of one proof: the library's `sapo.loop_invariants_max`.
+pub const loop_invariants_max = 16;
+/// The most names in the values, or in the `.modifies`, of one invariant: the library's
+/// `values_max`.
+pub const names_max = 16;
 
 pub const Error = error{ ManifestMissing, ManifestMalformed } || Allocator.Error;
 
@@ -34,7 +54,7 @@ pub fn parse(arena: Allocator, c_text: []const u8) Error![]Proof {
     var entries = std.mem.splitScalar(u8, text, '\n');
     while (entries.next()) |entry| {
         if (entry.len == 0) continue;
-        try proofs.append(arena, try parse_entry(entry));
+        try proofs.append(arena, try parse_entry(arena, entry));
     }
     return proofs.items;
 }
@@ -89,16 +109,16 @@ fn unescape(arena: Allocator, literal: []const u8) Error![]const u8 {
     return out.items;
 }
 
-fn parse_entry(entry: []const u8) Error!Proof {
+fn parse_entry(arena: Allocator, entry: []const u8) Error!Proof {
     var fields = std.mem.splitScalar(u8, entry, ' ');
     const name = fields.next() orelse return error.ManifestMalformed;
     var proof: Proof = .{ .name = name, .unwind = null, .should_fail = false };
-    while (fields.next()) |field| try parse_field(&proof, field);
+    while (fields.next()) |field| try parse_field(arena, &proof, field);
     return proof;
 }
 
 /// Reads one `<option>=<value>` field of a manifest entry into `proof`.
-fn parse_field(proof: *Proof, field: []const u8) Error!void {
+fn parse_field(arena: Allocator, proof: *Proof, field: []const u8) Error!void {
     if (value_of(field, "unwind=")) |value| {
         proof.unwind = try parse_optional_number(value);
     } else if (value_of(field, "should_fail=")) |value| {
@@ -109,9 +129,46 @@ fn parse_field(proof: *Proof, field: []const u8) Error!void {
         proof.stubs = try parse_number(value);
     } else if (value_of(field, "memory_mib=")) |value| {
         proof.memory_mib = try parse_optional_number(value);
+    } else if (value_of(field, "object_bits=")) |value| {
+        proof.object_bits = try parse_optional_number(value);
     } else if (value_of(field, "solver=")) |value| {
         proof.solver = if (is_null(value)) null else try parse_solver(value);
+    } else if (value_of(field, "invariants=")) |value| {
+        proof.loop_invariants = try parse_invariants(arena, value);
     } else return error.ManifestMalformed;
+}
+
+/// The loop invariants of `value`, joined by `;`, or none when it is empty.
+fn parse_invariants(arena: Allocator, value: []const u8) Error![]const LoopInvariant {
+    if (value.len == 0) return &.{};
+    var invariants: std.ArrayList(LoopInvariant) = .empty;
+    var entries = std.mem.splitScalar(u8, value, ';');
+    while (entries.next()) |entry| {
+        if (invariants.items.len == loop_invariants_max) return error.ManifestMalformed;
+        var parts = std.mem.splitScalar(u8, entry, '/');
+        const loop = parts.next() orelse return error.ManifestMalformed;
+        const values = parts.next() orelse return error.ManifestMalformed;
+        const modifies = parts.next() orelse return error.ManifestMalformed;
+        if (parts.next() != null) return error.ManifestMalformed;
+        try invariants.append(arena, .{
+            .loop = try parse_number(loop),
+            .values = try parse_names(arena, values),
+            .modifies = try parse_names(arena, modifies),
+        });
+    }
+    return invariants.items;
+}
+
+/// The names of `value`, joined by commas, or none when it is empty.
+fn parse_names(arena: Allocator, value: []const u8) Error![]const []const u8 {
+    if (value.len == 0) return &.{};
+    var names: std.ArrayList([]const u8) = .empty;
+    var parts = std.mem.splitScalar(u8, value, ',');
+    while (parts.next()) |name| {
+        if (names.items.len == names_max) return error.ManifestMalformed;
+        try names.append(arena, name);
+    }
+    return names.items;
 }
 
 /// A number, or `null`.
@@ -147,7 +204,7 @@ test "parse reads each proof and its options" {
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
         \\zig_extern struct arr_71_u8_5596 const sapo_manifest;
-        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false solver=cadical memory_mib=512 stubs=2 namespace=\nproof_b unwind=null should_fail=true solver=null memory_mib=null stubs=0 namespace=proofs\n"};
+        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false solver=cadical memory_mib=512 object_bits=10 stubs=2 namespace=\nproof_b unwind=null should_fail=true solver=null memory_mib=null stubs=0 namespace=proofs\n"};
     ;
     const proofs = try parse(arena_state.allocator(), c_text);
     try testing.expectEqual(2, proofs.len);
@@ -160,10 +217,54 @@ test "parse reads each proof and its options" {
     try testing.expectEqual(null, proofs[1].solver);
     try testing.expectEqual(512, proofs[0].memory_mib.?);
     try testing.expectEqual(null, proofs[1].memory_mib);
+    try testing.expectEqual(10, proofs[0].object_bits.?);
+    try testing.expectEqual(null, proofs[1].object_bits);
     try testing.expectEqual(2, proofs[0].stubs);
     try testing.expectEqual(0, proofs[1].stubs);
     try testing.expectEqualStrings("", proofs[0].namespace);
     try testing.expectEqualStrings("proofs", proofs[1].namespace);
+}
+
+test "parse reads the loop invariants of a proof" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const c_text =
+        \\#define root_sapo_manifest__215 sapo_manifest
+        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants=0/index,n,total/;2/a/out,rest namespace=\nproof_b unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants= namespace=\n"};
+    ;
+    const proofs = try parse(arena_state.allocator(), c_text);
+    const invariants = proofs[0].loop_invariants;
+    try testing.expectEqual(2, invariants.len);
+    try testing.expectEqual(0, invariants[0].loop);
+    try testing.expectEqual(3, invariants[0].values.len);
+    try testing.expectEqualStrings("total", invariants[0].values[2]);
+    try testing.expectEqual(0, invariants[0].modifies.len);
+    try testing.expectEqual(2, invariants[1].loop);
+    try testing.expectEqualStrings("a", invariants[1].values[0]);
+    try testing.expectEqualStrings("rest", invariants[1].modifies[1]);
+    try testing.expectEqual(0, proofs[1].loop_invariants.len);
+}
+
+test "parse refuses a loop invariant without its three parts" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const c_text =
+        \\#define root_sapo_manifest__215 sapo_manifest
+        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a invariants=0/index\n"};
+    ;
+    try testing.expectError(error.ManifestMalformed, parse(arena_state.allocator(), c_text));
+}
+
+test "parse refuses more loop invariants, or more names, than a proof may have" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const at_limit = ("0/a/;" ** (loop_invariants_max - 1)) ++ "0/a/";
+    try testing.expectEqual(loop_invariants_max, (try parse_invariants(arena, at_limit)).len);
+    try testing.expectError(error.ManifestMalformed, parse_invariants(arena, at_limit ++ ";0/a/"));
+    const names = ("a," ** (names_max - 1)) ++ "a";
+    try testing.expectEqual(names_max, (try parse_names(arena, names)).len);
+    try testing.expectError(error.ManifestMalformed, parse_names(arena, names ++ ",a"));
 }
 
 test "parse reports a C file with no manifest" {

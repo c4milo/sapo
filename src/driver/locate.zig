@@ -29,10 +29,31 @@ pub const Function = struct {
     /// The line of the declaration's last token.
     last_line: u32,
     source: *const Source,
+    /// The function's declaration in the tree of `source`.
+    node: Ast.Node.Index,
 
     /// The line of a statement that the C backend marks `/* file:<relative_line>:<column> */`.
     pub fn absolute_line(function: Function, relative_line: u32) u32 {
         return function.decl_line + relative_line -| 1;
+    }
+
+    /// The names of the parameters that the C keeps, in order: each one but a `comptime` one. The
+    /// C backend names them `a0`, `a1` and on. It also drops a parameter of a type with no bits,
+    /// so the driver maps a name to a C parameter only when the two counts agree.
+    pub fn parameter_names(function: Function, arena: Allocator) Allocator.Error![]const []const u8 {
+        const tree = &function.source.tree;
+        var buffer: [1]Ast.Node.Index = undefined;
+        const proto = tree.fullFnProto(&buffer, function.node) orelse return &.{};
+        var names: std.ArrayList([]const u8) = .empty;
+        var parameters = proto.iterate(tree);
+        while (parameters.next()) |parameter| {
+            if (parameter.comptime_noalias) |token| {
+                if (tree.tokenTag(token) == .keyword_comptime) continue;
+            }
+            const token = parameter.name_token orelse continue;
+            try names.append(arena, tree.tokenSlice(token));
+        }
+        return names.items;
     }
 
     /// Whether a statement at `line` and `column` can belong to this function: the line is inside
@@ -109,11 +130,13 @@ pub const Locator = struct {
     }
 
     /// The function a C function name names, such as `unicode_utf8_encoding_decode__1234`.
+    /// The Zig function of the C function `c_name`. The locator keeps a copy of `c_name`, since
+    /// the report reads names from the arena of a run, which the driver frees after the proof.
     pub fn of_c_name(locator: *Locator, c_name: []const u8) !?Function {
         if (locator.functions.get(c_name)) |known| return known;
         const name = strip_generic(strip_index(c_name));
         const function = try locator.resolve(name);
-        try locator.functions.put(locator.arena, c_name, function);
+        try locator.functions.put(locator.arena, try locator.arena.dupe(u8, c_name), function);
         return function;
     }
 
@@ -244,6 +267,7 @@ fn function_of(source: *const Source, node: Ast.Node.Index, name: []const u8) ?F
         .decl_line = @intCast(tree.tokenLocation(0, tree.firstToken(node)).line + 1),
         .last_line = @intCast(tree.tokenLocation(0, tree.lastToken(node)).line + 1),
         .source = source,
+        .node = node,
     };
 }
 
@@ -380,6 +404,10 @@ test "the locator finds a function, a method and a generic type's method, with t
         \\    }
         \\};
         \\
+        \\fn scale(comptime factor: u8, value: u32, noalias out: *u32) void {
+        \\    out.* = value * factor;
+        \\}
+        \\
         \\pub fn Queue(comptime T: type) type {
         \\    return struct {
         \\        items: []T,
@@ -404,7 +432,24 @@ test "the locator finds a function, a method and a generic type's method, with t
     try testing.expectEqual(12, accept.decl_line);
 
     const push_back = (try locator.of_c_name("unicode_codec_Queue_28u8_29_push_back__77")).?;
-    try testing.expectEqual(21, push_back.decl_line);
+    try testing.expectEqual(25, push_back.decl_line);
+
+    // The locator keeps its own copy of a name: the report reads names from a run's arena, which
+    // the driver frees after each proof.
+    var name_buffer = "unicode_codec_decode__813".*;
+    _ = try locator.of_c_name(&name_buffer);
+    const count = locator.functions.count();
+    @memcpy(&name_buffer, "unicode_codec_decode__999");
+    _ = try locator.of_c_name("unicode_codec_decode__813");
+    try testing.expectEqual(count, locator.functions.count());
+
+    const decode_names = try decode.parameter_names(arena);
+    try testing.expectEqual(1, decode_names.len);
+    try testing.expectEqualStrings("octets", decode_names[0]);
+    const scale_names = try (try locator.of_c_name("unicode_codec_scale__90")).?.parameter_names(arena);
+    try testing.expectEqual(2, scale_names.len);
+    try testing.expectEqualStrings("value", scale_names[0]);
+    try testing.expectEqualStrings("out", scale_names[1]);
 
     try testing.expectEqual(null, try locator.of_c_name("unicode_codec_missing__3"));
     try testing.expectEqual(null, try locator.of_c_name("zig_addo_u32"));

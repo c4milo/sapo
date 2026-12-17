@@ -79,24 +79,29 @@ does not compile counts as neither.
 
 - `src/sapo.zig`: the library a proof imports. `sapo_replay.zig` replays a failure natively,
   `sapo_proofs.zig` writes the manifest and exports the proofs, `sapo_contract.zig` holds stubs and
-  contracts, and `sapo_check.zig` names the C symbol of a check.
+  contracts, `sapo_invariant.zig` holds loop invariants, and `sapo_check.zig` names the C symbol
+  of a check.
 - `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
   compiles each one and expects the error that `build.zig` names.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
   proofs, and exports each proof as `sapo_<name>`.
-- `src/driver/`: the driver. `main.zig` reads the arguments, `main_runs.zig` keeps up to
-  `--jobs` runs of CBMC going at once within `--memory-total`, `manifest.zig` reads the proofs from
-  the C, `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig
-  line, `checks.zig` and `assembly.zig` rewrite statements, `stubs.zig` reads the stubs and writes
-  their jumps, `rewrite.zig` writes the C that CBMC reads, `cbmc.zig` runs CBMC and reads its
-  JSON from the tree that `cbmc_json.zig` builds, `cbmc_process.zig` stops a run at its time and
-  memory limits, `memory.zig` reads the memory of a run, `memory_slots.zig` locks the slots of
-  memory that every driver shares, `report.zig` writes the report, and `replay.zig` writes the
-  test that replays a failure.
+- `src/driver/`: the driver. `main.zig` reads the arguments, `main_runs.zig` keeps up to `--jobs`
+  runs of CBMC going at once within `--memory-total`, `manifest.zig` reads the proofs from the C,
+  `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
+  `checks.zig` and `assembly.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
+  jumps, `rewrite.zig` writes the C that CBMC reads, `c_text.zig` reads functions and statements
+  from the C, `loops.zig` finds a function's loops and the locals they write, `purity.zig` checks
+  that `holds` writes only its own locals, `invariants.zig` makes the loop contracts and
+  `invariants_json.zig` writes them, `cbmc.zig` runs CBMC and reads its JSON from the tree that
+  `cbmc_json.zig` builds, `cbmc_contracts.zig` runs the steps of a proof with loop contracts,
+  `cbmc_process.zig` stops a run at its time and memory limits, `memory.zig` reads the memory of a
+  run, `memory_slots.zig` locks the slots of memory that every driver shares, `report.zig` writes
+  the report, and `replay.zig` writes the test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
-  contracts, and `examples/private.zig` shows proofs of private functions in `pub const proofs`.
-  `zig build examples` runs them, and each must give the result it expects. It also runs each
-  replay test that `build.zig` names, which must stop with the panic that it names.
+  contracts, `examples/loop_invariant.zig` shows loop invariants, and `examples/private.zig` shows
+  proofs of private functions in `pub const proofs`. `zig build examples` runs them, and each
+  must give the result it expects. It also runs each replay test that `build.zig` names, which
+  must stop with the panic that it names.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.

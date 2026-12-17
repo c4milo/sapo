@@ -14,10 +14,15 @@ pub const namespace_name = "proofs";
 pub const stub_original_prefix = "sapo_stub_original_";
 /// The prefix of the C name of each exported pointer to a function that stands in for another.
 pub const stub_replacement_prefix = "sapo_stub_replacement_";
+/// The prefix of the C name of each exported pointer to a function that holds a loop with an
+/// invariant: `sapo_invariant_function_<proof>_<index>` (decision 21).
+pub const invariant_function_prefix = "sapo_invariant_function_";
+/// The prefix of the C name of each exported pointer to the `holds` of a loop invariant.
+pub const invariant_holds_prefix = "sapo_invariant_holds_";
 
 /// The proofs of `File`, one line each: the name, then `unwind=`, `should_fail=`, `solver=`,
-/// `memory_mib=`, `stubs=` and `namespace=`. The proof root exports it as `sapo_manifest`, and the driver reads it
-/// from the C.
+/// `memory_mib=`, `object_bits=`, `stubs=`, `invariants=` and `namespace=`. The proof root exports it as
+/// `sapo_manifest`, and the driver reads it from the C.
 pub fn manifest(comptime File: type) []const u8 {
     comptime {
         const Proofs = Namespace(File);
@@ -26,20 +31,52 @@ pub fn manifest(comptime File: type) []const u8 {
         for (proof_names(Proofs)) |name| {
             const options = proof_options(Proofs, name);
             check_stubs(Proofs, name, options.stubs);
-            if (options.memory_mib == 0) @compileError("sapo: proof " ++ name ++ " sets .memory_mib to 0; give it the MiB that CBMC may hold, or null");
+            check_limits(name, options);
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
-            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} solver={s} memory_mib={?d} stubs={d} namespace={s}\n", .{
+            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} solver={s} memory_mib={?d} object_bits={?d} stubs={d} invariants={s} namespace={s}\n", .{
                 name,
                 options.unwind,
                 options.should_fail,
                 solver,
                 options.memory_mib,
+                options.object_bits,
                 options.stubs.len,
+                invariants_text(options.loop_invariants),
                 namespace,
             });
         }
         return text;
     }
+}
+
+/// Refuses a limit of a proof's options that CBMC or the driver cannot take.
+fn check_limits(comptime name: []const u8, comptime options: sapo.Options) void {
+    if (options.memory_mib == 0) @compileError("sapo: proof " ++ name ++ " sets .memory_mib to 0; give it the MiB that CBMC may hold, or null");
+    if (options.object_bits) |bits| {
+        if (bits == 0 or bits > sapo.object_bits_max) {
+            @compileError(std.fmt.comptimePrint("sapo: proof {s} sets .object_bits to {d}; CBMC takes 1 to {d}", .{ name, bits, sapo.object_bits_max }));
+        }
+    }
+    if (options.loop_invariants.len > sapo.loop_invariants_max) {
+        @compileError(std.fmt.comptimePrint("sapo: proof {s} has more than {d} loop invariants", .{ name, sapo.loop_invariants_max }));
+    }
+}
+
+/// The loop invariants of a proof as the manifest writes them: for each one, its loop, its values
+/// and the memory it modifies, joined by `/`, and the invariants joined by `;`.
+fn invariants_text(comptime invariants: []const sapo.LoopInvariant) []const u8 {
+    var text: []const u8 = "";
+    for (invariants, 0..) |invariant, index| {
+        const separator = if (index == 0) "" else ";";
+        text = text ++ std.fmt.comptimePrint("{s}{d}/{s}/{s}", .{ separator, invariant.loop, joined(invariant.values), joined(invariant.modifies) });
+    }
+    return text;
+}
+
+fn joined(comptime names: []const []const u8) []const u8 {
+    var text: []const u8 = "";
+    for (names, 0..) |name, index| text = text ++ (if (index == 0) "" else ",") ++ name;
+    return text;
 }
 
 /// Refuses two stubs of one function in one proof, and the stub of a contract that no proof of
@@ -69,6 +106,7 @@ pub fn export_proofs(comptime File: type) void {
             };
             @export(&Entry.run, .{ .name = sapo.export_prefix ++ name });
             export_stubs(name, proof_options(Proofs, name).stubs);
+            export_invariants(name, proof_options(Proofs, name).loop_invariants);
         }
     }
 }
@@ -87,6 +125,22 @@ fn export_stubs(comptime name: []const u8, comptime stubs: []const sapo.Stub) vo
         };
         @export(&Pointers.original, .{ .name = stub_original_prefix ++ Pointers.export_suffix });
         @export(&Pointers.replacement, .{ .name = stub_replacement_prefix ++ Pointers.export_suffix });
+    }
+}
+
+/// Exports a pointer to the function and to the `holds` of each loop invariant, so that the driver
+/// finds their C names.
+fn export_invariants(comptime name: []const u8, comptime invariants: []const sapo.LoopInvariant) void {
+    for (invariants, 0..) |invariant, index| {
+        const suffix = std.fmt.comptimePrint("{s}_{d}", .{ name, index });
+        // A struct of its own for each invariant, as `export_stubs` makes for each stub.
+        const Pointers = struct {
+            const export_suffix = suffix;
+            const function: *const anyopaque = invariant.function;
+            const holds: *const anyopaque = invariant.holds;
+        };
+        @export(&Pointers.function, .{ .name = invariant_function_prefix ++ Pointers.export_suffix });
+        @export(&Pointers.holds, .{ .name = invariant_holds_prefix ++ Pointers.export_suffix });
     }
 }
 
@@ -135,11 +189,36 @@ test "manifest lists each proof with its options" {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .unwind = 9 };
         pub fn proof_b() void {}
-        pub const proof_b_options: sapo.Options = .{ .should_fail = true, .solver = .cadical, .memory_mib = 512 };
+        pub const proof_b_options: sapo.Options = .{ .should_fail = true, .solver = .cadical, .memory_mib = 512, .object_bits = 10 };
         pub fn helper() void {}
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=9 should_fail=false solver=null memory_mib=null stubs=0 namespace=\nproof_b unwind=null should_fail=true solver=cadical memory_mib=512 stubs=0 namespace=\n",
+        "proof_a unwind=9 should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= namespace=\nproof_b unwind=null should_fail=true solver=cadical memory_mib=512 object_bits=10 stubs=0 invariants= namespace=\n",
+        comptime manifest(Proofs),
+    );
+}
+
+fn count(n: u32) u32 {
+    var total: u32 = 0;
+    var index: u32 = 0;
+    while (index < n) : (index += 1) total += 1;
+    return total;
+}
+
+fn count_holds(index: u32, n: u32, total: u32) bool {
+    return index <= n and total == index;
+}
+
+test "manifest writes the loop, the values and the memory of each loop invariant" {
+    const Proofs = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, count_holds, .{ .values = &.{ "index", "n", "total" } }),
+            sapo.loop_invariant(count, count_holds, .{ .loop = 2, .values = &.{ "a", "b", "c" }, .modifies = &.{ "out", "rest" } }),
+        } };
+    };
+    try std.testing.expectEqualStrings(
+        "proof_a unwind=null should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants=0/index,n,total/;2/a,b,c/out,rest namespace=\n",
         comptime manifest(Proofs),
     );
 }
@@ -156,7 +235,7 @@ test "manifest lists the proofs of the struct proofs, and names it" {
     };
     try std.testing.expect(Namespace(File) == File.proofs);
     try std.testing.expectEqualStrings(
-        "proof_secret unwind=2 should_fail=false solver=null memory_mib=null stubs=0 namespace=proofs\n",
+        "proof_secret unwind=2 should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= namespace=proofs\n",
         comptime manifest(File),
     );
 }

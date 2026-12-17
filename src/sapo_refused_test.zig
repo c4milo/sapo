@@ -26,6 +26,26 @@ const twice_contract = sapo.Contract(twice, struct {
     }
 });
 
+fn count(limit: u8) u8 {
+    var index: u8 = 0;
+    while (index < limit) : (index += 1) {}
+    return index;
+}
+
+fn below(index: u8, limit: u8) bool {
+    return index <= limit;
+}
+
+fn small(index: u8) bool {
+    return index < 100;
+}
+
+fn index_of(index: u8) u8 {
+    return index;
+}
+
+const count_invariant = sapo.loop_invariant(count, small, .{ .values = &.{"index"} });
+
 const cases = struct {
     pub const memory_zero = struct {
         pub fn proof_a() void {}
@@ -77,5 +97,50 @@ const cases = struct {
     pub const stub_inline = struct {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.stub(twice_inline, twice_inline)} };
+    };
+
+    pub const object_bits_zero = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .object_bits = 0 };
+    };
+
+    pub const invariants_many = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &(.{count_invariant} ** (sapo.loop_invariants_max + 1)) };
+    };
+
+    pub const invariant_values = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, below, .{ .values = &.{ "index", "limit", "extra" } }),
+        } };
+    };
+
+    pub const invariant_not_bool = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, index_of, .{ .values = &.{"index"} }),
+        } };
+    };
+
+    pub const invariant_name = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, small, .{ .values = &.{"the index"} }),
+        } };
+    };
+
+    pub const invariant_name_twice = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, below, .{ .values = &.{ "index", "index" } }),
+        } };
+    };
+
+    pub const invariant_modifies_many = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .modifies = &.{ "m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12", "m13", "m14", "m15", "m16" } }),
+        } };
     };
 };

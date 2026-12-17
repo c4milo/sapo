@@ -155,6 +155,13 @@ const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
     .{ .name = "spec_empty", .error_text = "sapo.Contract: the spec declares no pub fn requires or pub fn ensures" },
     .{ .name = "spec_other", .error_text = "sapo.Contract: the spec declares require; a spec declares only requires and ensures" },
     .{ .name = "stub_inline", .error_text = "sapo: a stub replaces a function with Zig's calling convention" },
+    .{ .name = "object_bits_zero", .error_text = "sapo: proof proof_a sets .object_bits to 0; CBMC takes 1 to 63" },
+    .{ .name = "invariants_many", .error_text = "sapo: proof proof_a has more than 16 loop invariants" },
+    .{ .name = "invariant_values", .error_text = "sapo: the holds of a loop invariant takes 2 values, and .values names 3" },
+    .{ .name = "invariant_not_bool", .error_text = "sapo: the holds of a loop invariant gives a bool" },
+    .{ .name = "invariant_name", .error_text = "sapo: .values of a loop invariant names 'the index', which is not a Zig identifier" },
+    .{ .name = "invariant_name_twice", .error_text = "sapo: .values of a loop invariant names index twice" },
+    .{ .name = "invariant_modifies_many", .error_text = "sapo: .modifies of a loop invariant names more than 16 values" },
 };
 
 /// CLAUDE.md, Conventions: the cognitive-complexity threshold. Never raised: a function over it is
@@ -230,6 +237,13 @@ pub fn build(b: *std.Build) void {
     contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:111: note: [ensures] the result meets the ensures of the contract\n" });
     contract.addCheck(.{ .expect_stdout_match = "sapo: 10 of 10 proofs gave the result they expect\n" });
     examples_step.dependOn(&contract.step);
+    // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
+    const loop_invariant = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/loop_invariant.zig") });
+    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n" });
+    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:14: note: [invariant] a pass of the loop breaks the loop invariant\n" });
+    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:69: note: [modifies] the loop writes memory that .modifies does not name\n" });
+    loop_invariant.addCheck(.{ .expect_stdout_match = "sapo: 6 of 6 proofs gave the result they expect\n" });
+    examples_step.dependOn(&loop_invariant.step);
     // A proof in the struct `proofs` reaches a private function, and the report names its line.
     const private = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/private.zig") });
     private.addCheck(.{ .expect_stdout_match = "examples/private.zig:17:14: note: [integer_overflow] integer overflow\n" });

@@ -1,0 +1,132 @@
+//! Loop invariants (decision 21). A loop invariant lets CBMC prove a loop for every count of
+//! passes, with no `.unwind`. CBMC checks that the invariant holds when the loop starts, and that
+//! one pass keeps it. Then it goes on after the loop with only the invariant and the exit
+//! condition. A function `holds` gives the invariant, from the values of the loop that
+//! `.values` names. The loop may write only its own locals and the memory that `.modifies`
+//! names.
+
+const sapo = @import("sapo");
+
+/// The count of the numbers below `limit`, one at a time.
+fn count_below(limit: u32) u64 {
+    var total: u64 = 0;
+    var index: u32 = 0;
+    while (index < limit) : (index += 1) {
+        total += 1;
+    }
+    return total;
+}
+
+fn count_below_holds(index: u32, limit: u32, total: u64) bool {
+    return index <= limit and total == index;
+}
+
+/// Without the invariant, CBMC must unwind the loop up to 2^32 times.
+pub fn proof_count_below_is_limit() void {
+    const limit = sapo.any(u32);
+    sapo.assert(count_below(limit) == limit, "the count is the limit");
+}
+
+pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants = &.{
+    sapo.loop_invariant(count_below, count_below_holds, .{ .values = &.{ "index", "limit", "total" } }),
+} };
+
+/// An invariant that says too little: it does not tie `total` to `index`. After the loop, CBMC
+/// knows nothing of `total`, so `total += 1` can overflow and the count can differ from the
+/// limit.
+fn count_below_weak_holds(index: u32, limit: u32) bool {
+    return index <= limit;
+}
+
+pub fn proof_count_below_weak_invariant() void {
+    const limit = sapo.any(u32);
+    sapo.assert(count_below(limit) == limit, "the count is the limit");
+}
+
+pub const proof_count_below_weak_invariant_options: sapo.Options = .{ .should_fail = true, .loop_invariants = &.{
+    sapo.loop_invariant(count_below, count_below_weak_holds, .{ .values = &.{ "index", "limit" } }),
+} };
+
+/// An invariant that is off by one: when the last pass ends, `index` is equal to `limit`. So the
+/// last pass of the loop breaks the invariant.
+fn count_below_off_by_one_holds(index: u32, limit: u32, total: u64) bool {
+    return index < limit and total == index;
+}
+
+pub fn proof_count_below_off_by_one() void {
+    const limit = sapo.any(u32);
+    sapo.assert(count_below(limit) == limit, "the count is the limit");
+}
+
+pub const proof_count_below_off_by_one_options: sapo.Options = .{ .should_fail = true, .loop_invariants = &.{
+    sapo.loop_invariant(count_below, count_below_off_by_one_holds, .{ .values = &.{ "index", "limit", "total" } }),
+} };
+
+/// Writes `value` to each byte of `bytes`.
+fn fill(bytes: []u8, value: u8) void {
+    var index: usize = 0;
+    while (index < bytes.len) : (index += 1) {
+        bytes[index] = value;
+    }
+}
+
+fn fill_holds(index: usize, bytes: []u8) bool {
+    return index <= bytes.len;
+}
+
+/// The loop writes the memory of `bytes`, so `.modifies` names it.
+pub fn proof_fill_stays_in_bounds() void {
+    var buffer: [64]u8 = undefined;
+    const len = sapo.any(usize);
+    sapo.assume(len <= buffer.len);
+    fill(buffer[0..len], 7);
+}
+
+pub const proof_fill_stays_in_bounds_options: sapo.Options = .{ .loop_invariants = &.{
+    sapo.loop_invariant(fill, fill_holds, .{ .values = &.{ "index", "bytes" }, .modifies = &.{"bytes"} }),
+} };
+
+/// The same loop, with no `.modifies`: CBMC refuses each write to `bytes`.
+pub fn proof_fill_without_modifies() void {
+    var buffer: [64]u8 = undefined;
+    const len = sapo.any(usize);
+    sapo.assume(len <= buffer.len);
+    fill(buffer[0..len], 7);
+}
+
+pub const proof_fill_without_modifies_options: sapo.Options = .{ .should_fail = true, .loop_invariants = &.{
+    sapo.loop_invariant(fill, fill_holds, .{ .values = &.{ "index", "bytes" } }),
+} };
+
+/// Four cells in each row. CBMC cannot unwind a loop inside a loop with an invariant, so the
+/// inner loop has an invariant too. `.loop` counts the loops of the function in the order of the
+/// source: the outer loop is 0, and the inner loop is 1.
+fn count_cells(rows: u32) u64 {
+    var total: u64 = 0;
+    var row: u32 = 0;
+    while (row < rows) : (row += 1) {
+        var cell: u32 = 0;
+        while (cell < 4) : (cell += 1) {
+            total += 1;
+        }
+    }
+    return total;
+}
+
+fn rows_holds(row: u32, rows: u32, total: u64) bool {
+    return row <= rows and total == @as(u64, row) * 4;
+}
+
+fn cells_holds(cell: u32, row: u32, rows: u32, total: u64) bool {
+    return cell <= 4 and row < rows and total == @as(u64, row) * 4 + cell;
+}
+
+pub fn proof_count_cells() void {
+    const rows = sapo.any(u32);
+    sapo.assert(count_cells(rows) == @as(u64, rows) * 4, "each row has four cells");
+}
+
+pub const proof_count_cells_options: sapo.Options = .{ .loop_invariants = &.{
+    sapo.loop_invariant(count_cells, rows_holds, .{ .loop = 0, .values = &.{ "row", "rows", "total" } }),
+    sapo.loop_invariant(count_cells, cells_holds, .{ .loop = 1, .values = &.{ "cell", "row", "rows", "total" } }),
+} };

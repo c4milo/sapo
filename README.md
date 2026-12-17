@@ -54,6 +54,8 @@ Without `should_fail`, the same failure prints `error` and the run exits 1.
 - `sapo.stub(original, replacement)` makes a proof call `replacement` in place of `original`.
 - `sapo.Contract(function, Spec)` states what `function` needs and gives. A proof checks it, and
   other proofs use its stub in place of the function.
+- `sapo.loop_invariant(function, holds, options)` gives the invariant of one loop of `function`,
+  so CBMC proves the loop for every count of passes.
 - `sapo.Options` holds:
   - `.unwind`, the most passes of any loop.
   - `.should_fail`, for a proof that must fail.
@@ -61,6 +63,9 @@ Without `should_fail`, the same failure prints `error` and the run exits 1.
   - `.memory_mib`, the MiB of memory CBMC may hold on the proof. The default is 4096.
   - `.stubs`, the functions that the proof replaces.
   - `.contract`, the contract that the proof checks.
+  - `.loop_invariants`, the invariants of the loops that the proof reaches.
+  - `.object_bits`, the bits of a pointer that CBMC gives to the object number. A proof may hold
+    2^object_bits objects. The default is 16, or 12 for a proof with loop invariants.
 
 ## A proof file in a build
 
@@ -83,7 +88,7 @@ pub fn build(b: *std.Build) void {
 ```
 
 `add_proofs` also takes `.proofs`, to prove some proofs alone, `.cbmc`, the CBMC program,
-`.object_bits`, `.timeout_seconds`, `.solver`, the solver of each proof that chooses none, and
+`.object_bits` and `.solver`, for each proof that chooses none, `.timeout_seconds`, and
 `.jobs`, the proofs CBMC proves at once, the number of CPUs by default. `.memory_mib` sets the
 memory limit of each proof that sets none, and `.memory_total_mib` the memory that the runs of
 CBMC may hold at once, half of the machine's by default. A module in `.imports` must take its
@@ -191,12 +196,54 @@ the call to `check`. A proof with stubs prints no replay: a native test cannot r
 A stub cannot know what else a function writes. Do not stub a function that writes a global, or a
 value behind a pointer inside an argument. Kani's `modifies` and `old` have no equivalent yet.
 
+## Loop invariants
+
+A loop invariant lets CBMC prove a loop for every count of passes, with no `.unwind`. CBMC checks
+that the invariant holds before the first pass, and that each pass keeps it. After the loop, CBMC
+knows only the invariant, and that the loop condition is false.
+
+A function `holds` gives the invariant. It takes the values that `.values` names, in that order,
+and gives a `bool`:
+
+```zig
+fn count_below(limit: u32) u64 {
+    var total: u64 = 0;
+    var index: u32 = 0;
+    while (index < limit) : (index += 1) {
+        total += 1;
+    }
+    return total;
+}
+
+fn count_below_holds(index: u32, limit: u32, total: u64) bool {
+    return index <= limit and total == index;
+}
+
+pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants = &.{
+    sapo.loop_invariant(count_below, count_below_holds, .{ .values = &.{ "index", "limit", "total" } }),
+} };
+```
+
+- `.loop` names the loop: 0 for the first loop of the function in the source, 1 for the next.
+- `.values` names parameters of the function, and each `var` and `const` that it declares before
+  the loop.
+- `.modifies` names each slice or pointer whose memory the loop writes. The loop may write only
+  its own locals and that memory. Each other write fails as `[modifies]`.
+- `holds` may write only its own locals. sapo checks its C, and stops with exit status 2 when it
+  writes other memory.
+- A loop inside a loop with an invariant needs an invariant of its own.
+
+A failed invariant prints `[invariant]` at the line of the loop. A proof with loop invariants takes
+12 object bits by default, because CBMC's checks of `.modifies` cost about twice as much with each
+bit. Set `.object_bits` when a proof needs more than 4096 objects. `examples/loop_invariant.zig`
+shows each case.
+
 ## Limits
 
 - A loop runs at most `.unwind` passes, and a proof with a longer loop fails at that loop. With no
   `.unwind`, CBMC unrolls each loop until it ends, and a loop whose count depends on an input does
   not end. sapo stops CBMC after 600 s on one proof and reports NOT DECIDED; `.timeout_seconds`
-  of `add_proofs` sets another limit.
+  of `add_proofs` sets another limit. A loop invariant removes the bound of its loop.
 - A run of CBMC holds at most 4096 MiB. The runs of all the user's builds at once hold at most
   half of the machine's memory, in slots of 1 GiB that they share. sapo stops a run past its
   limit and reports NOT DECIDED. Each result line ends with the proof's peak, so set

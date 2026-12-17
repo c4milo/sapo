@@ -12,7 +12,8 @@
    and a `#line` before each line of a function it found (§4). It writes the result to
    `proofs.sapo.c`.
 5. For each proof, the driver runs CBMC on that file from the proof's entry point, `sapo_<name>`,
-   and reads CBMC's JSON (§7).
+   and reads CBMC's JSON (§7). A proof with loop invariants first goes through CBMC's
+   `goto-cc` and `goto-instrument` (§10).
 6. The driver writes one verdict for each proof, and the failed properties at their Zig lines.
 
 ## 2. The proof build
@@ -24,7 +25,8 @@
 - `src/root.zig` sets `sapo.panic` as the panic handler of the build. Each safety check then calls
   one function of that handler, which the driver finds by name.
 - `src/root.zig` exports a manifest, `sapo_manifest`: one line for each proof, as `<name>
-  unwind=<n|null> should_fail=<true|false> solver=<name|null> stubs=<n> namespace=<proofs|>`.
+  unwind=<n|null> should_fail=<true|false> solver=<name|null> memory_mib=<n|null>
+  object_bits=<n|null> stubs=<n> invariants=<loop>/<values>/<modifies>;... namespace=<proofs|>`.
   `sapo.manifest` writes it at compile time. `namespace` is empty for a proof of the file itself.
 - `src/root.zig` exports each proof as a C function `sapo_<name>`, so the C keeps it and CBMC can
   start there.
@@ -70,6 +72,20 @@ each one. A Zig update must check each fact again.
 - An `asm` is one line: `__asm`, ` volatile` when it is volatile, then `(<template>: <outputs>:
   <inputs>: <clobbers>);`, where the statement can end after any section.
 - An integer type whose width is not a power of two, such as `u7`, cannot cross an extern call.
+- A loop's body starts with a label `zig_loop_<n>:`, and the labels of a function come in the order
+  of its loops in the source. Each loop has exactly one `goto zig_loop_<n>;`, at the end of its
+  body, also when the loop has a `continue`.
+- The C declares each local of a function, `t<n>`, at the top of the body. CBMC names it
+  `<function>::1::t<n>`.
+- The C names the parameters `a0`, `a1` and on, in order. It drops each `comptime` parameter, and
+  each parameter of a type with no bits.
+- A `var` is a local. The statement that gives it its first value comes before a comment
+  `/* dbg_var_ptr:<name> */`.
+- A `const` keeps its value in a local `t<v>`. The statement `t<p> = (<type>)&t<v>;` comes before
+  a comment `/* dbg_var_val:<name> */`. The C can use `t<v>` for another value after the last read
+  of the `const`.
+- A call through a pointer has a local or a parameter as its callee: `t17(a0)`. A cast also
+  writes `)(`, so the driver reads the name before the `(`.
 
 ## 4. From a C line to a Zig line
 
@@ -117,8 +133,10 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 ## 7. CBMC
 
 - The driver runs `cbmc <file> -I <zig lib> --function sapo_<name> --arch x86_64 --os linux
-  --json-ui --trace --drop-unused-functions --object-bits 16 --sat-solver <solver>`. The solver
-  is the proof's `.solver`, else `--solver`, else MiniSat (decision 13).
+  --json-ui --trace --drop-unused-functions --object-bits <bits> --sat-solver <solver>`. The
+  solver is the proof's `.solver`, else `--solver`, else MiniSat (decision 13). The bits are the
+  proof's `.object_bits`, else `--object-bits`, else 16, or 12 for a proof with loop invariants
+  (decision 10). A proof with loop invariants runs the steps of §10.
 - The driver runs up to `--jobs` CBMC processes at once, the number of CPUs by default, and
   writes the report in the order of the proof file (decision 12).
 - A proof with `.unwind = n` adds `--unwind n --unwinding-assertions`. An unwinding assertion that
@@ -190,7 +208,48 @@ that a proof has checked (decision 15).
   stub of a contract that no proof of the file checks, and a function that is generic, inline or
   has more than 8 parameters.
 
-## 10. What sapo does not check
+## 10. Loop invariants
+
+A loop invariant lets CBMC prove a loop for every count of passes (decision 21).
+
+- `sapo.loop_invariant(function, holds, .{ .loop, .values, .modifies })` gives a
+  `sapo.LoopInvariant`, and a proof lists them in `.loop_invariants`. The proof root exports two
+  pointers for each one, `sapo_invariant_function_<proof>_<i>` and
+  `sapo_invariant_holds_<proof>_<i>`, and the manifest gives its loop, values and `.modifies`.
+- The driver reads the C names of the two functions from the pointers. `.loop` k names the label
+  `zig_loop_<n>` that comes k-th in the function. CBMC numbers the loops of a function in the order
+  of their gotos back, so an inner loop comes before the loop that holds it.
+- A value is a parameter, by its position among the parameters that the C keeps, or a `var` or a
+  `const` that the function declares before the loop (§3). The driver refuses a `const` whose local
+  the loop writes. The C type of each value must be the C type of the parameter of `holds`.
+- The driver reads the C of `holds`, and of each function that it calls. Each one may write only
+  its own locals, and may not call through a pointer or use an atomic. Otherwise the run stops
+  with exit status 2.
+- The contract's `assigns` holds each local that the loop writes, and
+  `__CPROVER_object_whole(<value>.ptr)` for each slice of `.modifies`, or
+  `__CPROVER_object_whole(<value>)` for each pointer. Its invariant is `<holds>(<values>) != 0`.
+- The driver refuses a loop with an invariant that holds a loop with none: CBMC cannot unwind a
+  loop inside a loop contract.
+
+A proof with loop invariants runs five steps, under the proof's memory limit and its time limit:
+
+1. `cbmc --preprocess` writes the C after the preprocessor, for `--arch x86_64 --os linux`.
+2. `goto-cc -m64 --function sapo_<proof>` compiles it to a goto program.
+3. `goto-instrument --function-inline <holds>` inlines each call that `holds` makes, once for each
+   function `holds`. CBMC's DFCC gives each function that the proof calls a parameter for its write
+   set. The call of `holds` in a contract cannot pass one, so a call from `holds` to such a
+   function got a nondeterministic write set. In one proof, CBMC then held 7 GiB in 2 minutes.
+4. `goto-instrument --dfcc sapo_<proof> --apply-loop-contracts --loop-contracts-file <json>` puts
+   the contracts on their loops. `--disable-loop-contracts-side-effect-check` lets the invariant
+   call `holds`, because the driver checked that `holds` writes only its own locals.
+5. CBMC proves the goto program. `--unwindset` bounds the loop of CBMC's library that walks a write
+   set, at the most places of one contract and one more, with an unwinding assertion.
+
+The report gives DFCC's checks sapo's names: `[invariant]` for the checks before the first pass
+and after a pass, and `[modifies]` for a write outside the contract's places. A failure of these
+checks prints no replay.
+
+## 11. What sapo does not check
 
 - Code under `@setRuntimeSafety(false)`: Zig writes no check there, so there is no property.
 - The paths that a module takes on a target other than x86-64.
@@ -202,3 +261,5 @@ that a proof has checked (decision 15).
   so a contract stub of a function that writes there is not sound (§9).
 - A recursive function under a contract: its check runs the function's own recursive calls, which
   need a bound for each loop and each recursion.
+- A recursive call in `holds` to a function that the proof also calls. The inline step stops at
+  the recursion, so that call gets a nondeterministic write set (§10).

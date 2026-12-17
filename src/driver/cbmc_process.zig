@@ -44,6 +44,9 @@ pub const Result = struct {
     /// The largest memory of the run, with its output, at a read, in bytes. On macOS and Linux the
     /// system's own peak of the run counts too.
     peak_bytes: u64,
+    /// Whether the program exited with status 0. CBMC exits with 10 when a property fails, so the
+    /// driver reads CBMC's report, not this. The steps before CBMC must succeed.
+    succeeded: bool = false,
 };
 
 pub const Error = error{StreamTooLong} || std.process.SpawnError ||
@@ -74,12 +77,13 @@ pub fn run(arena: Allocator, io: Io, argv: []const []const u8, limits: Limits) E
         if (past_time_limit(io, started, limits.timeout_seconds)) return .{ .ending = .timed_out, .peak_bytes = peak_bytes };
     }
     try reader.checkAnyError();
-    _ = try child.wait(io);
+    const term = try child.wait(io);
     return .{
         .ending = .exited,
         .stdout = try reader.toOwnedSlice(0),
         .stderr = try reader.toOwnedSlice(1),
         .peak_bytes = peak_bytes,
+        .succeeded = term == .exited and term.exited == 0,
     };
 }
 
@@ -131,6 +135,19 @@ test "run collects the output of a run that writes after a few slices" {
     try testing.expectEqualStrings("first\nsecond\n", result.stdout);
     try testing.expectEqualStrings("error\n", result.stderr);
     try testing.expect(result.peak_bytes > 0);
+    try testing.expect(result.succeeded);
+}
+
+test "run tells a run that exits with a status other than 0" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const result = try run_script(arena_state.allocator(), "exit 10", .{
+        .timeout_seconds = 10,
+        .memory_bytes = roomy_bytes,
+        .output_len_max = 1024,
+    });
+    try testing.expectEqual(Ending.exited, result.ending);
+    try testing.expect(!result.succeeded);
 }
 
 test "run stops a run at the time limit" {

@@ -47,7 +47,17 @@ pub const Options = struct {
     /// `check`, as Kani's `#[kani::proof_for_contract]` marks a proof. A proof may use a
     /// contract's stub only when a proof of the same file checks the contract.
     contract: ?*const anyopaque = null,
+    /// The loop invariants of the proof: `sapo.loop_invariant(function, holds, options)` for each
+    /// loop that CBMC proves for every count of passes, with no unwind bound (decision 21).
+    loop_invariants: []const LoopInvariant = &.{},
+    /// The bits of a pointer that CBMC gives to the object number: a proof may hold 2^object_bits
+    /// objects. Null takes the driver's `--object-bits`, or else 16, or 12 for a proof with loop
+    /// invariants (decision 10). Too few bits stop CBMC with "too many addressed objects".
+    object_bits: ?u32 = null,
 };
+
+/// The most object bits that CBMC takes on a 64-bit pointer.
+pub const object_bits_max = 63;
 
 /// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC knows Kissat
 /// only when its build includes Kissat.
@@ -67,6 +77,7 @@ const sapo_replay = @import("sapo_replay.zig");
 const sapo_proofs = @import("sapo_proofs.zig");
 const sapo_contract = @import("sapo_contract.zig");
 const sapo_check = @import("sapo_check.zig");
+const sapo_invariant = @import("sapo_invariant.zig");
 const proof_build = sapo_replay.proof_build;
 const replay_next = sapo_replay.replay_next;
 
@@ -74,6 +85,11 @@ pub const replay = sapo_replay.replay;
 pub const Stub = sapo_contract.Stub;
 pub const stub = sapo_contract.stub;
 pub const Contract = sapo_contract.Contract;
+pub const LoopInvariant = sapo_invariant.LoopInvariant;
+pub const LoopInvariantOptions = sapo_invariant.LoopInvariantOptions;
+pub const loop_invariant = sapo_invariant.loop_invariant;
+/// The most loop invariants of one proof.
+pub const loop_invariants_max = sapo_invariant.loop_invariants_max;
 pub const manifest = sapo_proofs.manifest;
 pub const export_proofs = sapo_proofs.export_proofs;
 
@@ -338,4 +354,5 @@ test {
     _ = sapo_proofs;
     _ = sapo_contract;
     _ = sapo_check;
+    _ = sapo_invariant;
 }

@@ -14,6 +14,7 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+const manifest = @import("manifest.zig");
 
 pub const original_prefix = "sapo_stub_original_";
 pub const replacement_prefix = "sapo_stub_replacement_";
@@ -74,6 +75,29 @@ pub fn pointee(c_text: []const u8, export_name: []const u8) ?[]const u8 {
         return function[0..end];
     }
     return null;
+}
+
+/// Reads the stubs of each proof from the C, gives each proof the `-D` macros of its stubs, and
+/// returns the C name of each function that a proof stubs (decision 15).
+pub fn resolve(arena: Allocator, c_text: []const u8, proofs: []manifest.Proof) Error![]const []const u8 {
+    var originals: std.ArrayList([]const u8) = .empty;
+    for (proofs) |*proof| {
+        const proof_stubs = try of_proof(arena, c_text, proof.name, proof.stubs);
+        const defines = try arena.alloc([]const u8, proof_stubs.len);
+        for (proof_stubs, defines) |stub, *macro| {
+            macro.* = try define(arena, stub);
+            if (!contains(originals.items, stub.original)) try originals.append(arena, stub.original);
+        }
+        proof.defines = defines;
+    }
+    return originals.items;
+}
+
+fn contains(names: []const []const u8, name: []const u8) bool {
+    for (names) |candidate| {
+        if (std.mem.eql(u8, candidate, name)) return true;
+    }
+    return false;
 }
 
 /// The macro of `original`'s jump, with the replacement as its value: `-D` takes it.
@@ -173,4 +197,32 @@ test "define names the macro of the original, with the replacement as its value"
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     try testing.expectEqualStrings("SAPO_STUB_lib_twice__346=root_fake__212", try define(arena_state.allocator(), .{ .original = "lib_twice__346", .replacement = "root_fake__212" }));
+}
+
+test "resolve gives each proof the macros of its stubs, and lists each original once" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const c_text =
+        \\#define p_Pointers_original__1 sapo_stub_original_proof_a_0
+        \\#define p_Pointers_replacement__2 sapo_stub_replacement_proof_a_0
+        \\#define p_Pointers_original__3 sapo_stub_original_proof_b_0
+        \\#define p_Pointers_replacement__4 sapo_stub_replacement_proof_b_0
+        \\void const *const p_Pointers_original__1 = ((void const *)&f_twice__10);
+        \\void const *const p_Pointers_replacement__2 = ((void const *)&f_fake__11);
+        \\void const *const p_Pointers_original__3 = ((void const *)&f_twice__10);
+        \\void const *const p_Pointers_replacement__4 = ((void const *)&f_other__12);
+    ;
+    var proofs = [_]manifest.Proof{
+        .{ .name = "proof_a", .unwind = null, .should_fail = false, .stubs = 1 },
+        .{ .name = "proof_b", .unwind = null, .should_fail = false, .stubs = 1 },
+        .{ .name = "proof_c", .unwind = null, .should_fail = false },
+    };
+    const originals = try resolve(arena_state.allocator(), c_text, &proofs);
+    try testing.expectEqual(1, originals.len);
+    try testing.expectEqualStrings("f_twice__10", originals[0]);
+    try testing.expectEqualStrings("SAPO_STUB_f_twice__10=f_fake__11", proofs[0].defines[0]);
+    try testing.expectEqualStrings("SAPO_STUB_f_twice__10=f_other__12", proofs[1].defines[0]);
+    try testing.expectEqual(0, proofs[2].defines.len);
+    proofs[2].stubs = 1;
+    try testing.expectError(error.StubMissing, resolve(arena_state.allocator(), c_text, &proofs));
 }
