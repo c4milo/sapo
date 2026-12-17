@@ -1,0 +1,280 @@
+//! Runs CBMC on one proof and reads its JSON report (decision 6).
+
+const std = @import("std");
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const json = std.json;
+
+/// The most bytes of CBMC's output the driver reads. A trace of a large proof is long.
+pub const output_len_max = 1024 * 1024 * 1024;
+/// The architecture CBMC models, which the proof build targets too (decision 7).
+pub const architecture = "x86_64";
+/// The operating system CBMC models.
+pub const operating_system = "linux";
+
+pub const Options = struct {
+    /// The CBMC program, a name on PATH or a path.
+    program: []const u8 = "cbmc",
+    c_path: []const u8,
+    /// The directory that holds `zig.h`, which the C includes.
+    zig_lib: []const u8,
+    /// The C function CBMC starts at: `sapo_<proof>`.
+    entry: []const u8,
+    unwind: ?u32 = null,
+    /// The bits of a pointer that CBMC gives to the object number.
+    object_bits: u32 = object_bits_default,
+};
+
+/// The default of `--object-bits`: 16, as Kani's. CBMC's own, 8, allows 256 objects, and a proof
+/// over a slice of 31 bytes already needs more.
+pub const object_bits_default = 16;
+
+/// The command that runs CBMC on one proof.
+pub fn argv(arena: Allocator, options: Options) ![]const []const u8 {
+    var arguments: std.ArrayList([]const u8) = .empty;
+    try arguments.appendSlice(arena, &.{
+        options.program,           options.c_path,
+        "-I",                      options.zig_lib,
+        "--function",              options.entry,
+        "--arch",                  architecture,
+        "--os",                    operating_system,
+        "--json-ui",               "--trace",
+        "--drop-unused-functions",
+    });
+    if (options.unwind) |unwind| {
+        try arguments.appendSlice(arena, &.{ "--unwind", try std.fmt.allocPrint(arena, "{d}", .{unwind}), "--unwinding-assertions" });
+    }
+    try arguments.appendSlice(arena, &.{ "--object-bits", try std.fmt.allocPrint(arena, "{d}", .{options.object_bits}) });
+    return arguments.items;
+}
+
+pub const Status = enum { success, failure, unknown, other };
+
+/// One step of a trace: a call, a return, a value a variable takes, or the failure.
+pub const Step = struct {
+    kind: Kind,
+    /// The function a call enters, a return leaves, or that holds an assignment.
+    function: []const u8,
+    path: []const u8,
+    line: u32,
+    /// The variable an assignment writes, and the value, as CBMC writes it.
+    lhs: []const u8 = "",
+    value: []const u8 = "",
+    /// The value's bits, highest first, as CBMC writes them.
+    binary: []const u8 = "",
+
+    pub const Kind = enum { call, @"return", assignment, failure };
+};
+
+pub const Property = struct {
+    id: []const u8,
+    /// The check: one of sapo's (decision 4), or the class CBMC gives its own checks, such as
+    /// `pointer_dereference` or `unwind`.
+    check: []const u8,
+    /// The Zig column of one of sapo's checks, or 0.
+    column: u32,
+    message: []const u8,
+    path: []const u8,
+    line: u32,
+    function: []const u8,
+    status: Status,
+    trace: []const Step,
+};
+
+pub const Outcome = struct {
+    properties: []const Property,
+    /// CBMC's error messages, such as a parse error in the C.
+    errors: []const []const u8,
+    /// Whether CBMC wrote a result at all.
+    complete: bool,
+};
+
+/// Runs CBMC and reads its report.
+pub fn run(arena: Allocator, io: Io, options: Options) !Outcome {
+    const result = try std.process.run(arena, io, .{
+        .argv = try argv(arena, options),
+        .stdout_limit = .limited(output_len_max),
+        .stderr_limit = .limited(output_len_max),
+    });
+    var outcome = parse(arena, result.stdout) catch |failure| switch (failure) {
+        error.OutOfMemory => return failure,
+        else => Outcome{ .properties = &.{}, .errors = &.{}, .complete = false },
+    };
+    if (!outcome.complete and result.stderr.len > 0) {
+        var errors: std.ArrayList([]const u8) = .empty;
+        try errors.appendSlice(arena, outcome.errors);
+        try errors.append(arena, result.stderr);
+        outcome.errors = errors.items;
+    }
+    return outcome;
+}
+
+/// Reads the report that `cbmc --json-ui --trace` writes.
+pub fn parse(arena: Allocator, text: []const u8) !Outcome {
+    const root = try json.parseFromSliceLeaky(json.Value, arena, text, .{});
+    if (root != .array) return error.ReportMalformed;
+    var properties: std.ArrayList(Property) = .empty;
+    var errors: std.ArrayList([]const u8) = .empty;
+    var complete = false;
+    for (root.array.items) |message| {
+        if (message != .object) continue;
+        if (message.object.get("result")) |result| {
+            complete = true;
+            if (result != .array) return error.ReportMalformed;
+            for (result.array.items) |entry| try properties.append(arena, try parse_property(arena, entry));
+        }
+        if (string_of(message, "messageType")) |kind| {
+            if (std.mem.eql(u8, kind, "ERROR")) try errors.append(arena, string_of(message, "messageText") orelse "");
+        }
+    }
+    return .{ .properties = properties.items, .errors = errors.items, .complete = complete };
+}
+
+fn parse_property(arena: Allocator, entry: json.Value) !Property {
+    const id = string_of(entry, "property") orelse return error.ReportMalformed;
+    const description = string_of(entry, "description") orelse "";
+    const location = entry.object.get("sourceLocation");
+    var property: Property = .{
+        .id = id,
+        .check = class_of(id),
+        .column = 0,
+        .message = description,
+        .path = if (location) |known| string_of(known, "file") orelse "" else "",
+        .line = if (location) |known| number_of(known, "line") else 0,
+        .function = if (location) |known| string_of(known, "function") orelse "" else "",
+        .status = status_of(string_of(entry, "status") orelse ""),
+        .trace = &.{},
+    };
+    // One of sapo's checks: `<check>|<column>|<message>`.
+    if (std.mem.indexOfScalar(u8, description, '|')) |first| {
+        if (std.mem.indexOfScalarPos(u8, description, first + 1, '|')) |second| {
+            property.check = description[0..first];
+            property.column = std.fmt.parseInt(u32, description[first + 1 .. second], 10) catch 0;
+            property.message = description[second + 1 ..];
+        }
+    }
+    if (entry.object.get("trace")) |trace| property.trace = try parse_trace(arena, trace);
+    return property;
+}
+
+fn parse_trace(arena: Allocator, trace: json.Value) ![]const Step {
+    if (trace != .array) return &.{};
+    var steps: std.ArrayList(Step) = .empty;
+    for (trace.array.items) |entry| {
+        if (entry != .object) continue;
+        if (bool_of(entry, "hidden")) continue;
+        const step_type = string_of(entry, "stepType") orelse continue;
+        const location = entry.object.get("sourceLocation");
+        var step: Step = .{
+            .kind = undefined,
+            .function = if (location) |known| string_of(known, "function") orelse "" else "",
+            .path = if (location) |known| string_of(known, "file") orelse "" else "",
+            .line = if (location) |known| number_of(known, "line") else 0,
+        };
+        if (std.mem.eql(u8, step_type, "function-call") or std.mem.eql(u8, step_type, "function-return")) {
+            step.kind = if (step_type[9] == 'c') .call else .@"return";
+            const function = entry.object.get("function") orelse continue;
+            step.function = string_of(function, "identifier") orelse continue;
+        } else if (std.mem.eql(u8, step_type, "assignment")) {
+            step.kind = .assignment;
+            step.lhs = string_of(entry, "lhs") orelse continue;
+            const value = entry.object.get("value") orelse continue;
+            step.value = string_of(value, "data") orelse "";
+            step.binary = string_of(value, "binary") orelse "";
+        } else if (std.mem.eql(u8, step_type, "failure")) {
+            step.kind = .failure;
+        } else continue;
+        try steps.append(arena, step);
+    }
+    return steps.items;
+}
+
+/// The class in a CBMC property id, `<function>.<class>.<number>`.
+fn class_of(id: []const u8) []const u8 {
+    const last = std.mem.lastIndexOfScalar(u8, id, '.') orelse return id;
+    const before = std.mem.lastIndexOfScalar(u8, id[0..last], '.') orelse return id[0..last];
+    return id[before + 1 .. last];
+}
+
+fn status_of(text: []const u8) Status {
+    if (std.mem.eql(u8, text, "SUCCESS")) return .success;
+    if (std.mem.eql(u8, text, "FAILURE")) return .failure;
+    if (std.mem.eql(u8, text, "UNKNOWN")) return .unknown;
+    return .other;
+}
+
+fn string_of(value: json.Value, key: []const u8) ?[]const u8 {
+    if (value != .object) return null;
+    const field = value.object.get(key) orelse return null;
+    return if (field == .string) field.string else null;
+}
+
+fn number_of(value: json.Value, key: []const u8) u32 {
+    const text = string_of(value, key) orelse return 0;
+    return std.fmt.parseInt(u32, text, 10) catch 0;
+}
+
+fn bool_of(value: json.Value, key: []const u8) bool {
+    if (value != .object) return false;
+    const field = value.object.get(key) orelse return false;
+    return field == .bool and field.bool;
+}
+
+// Tests.
+
+const testing = std.testing;
+
+test "argv passes the unwind bound and the unwinding assertions together" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .unwind = 7 });
+    const joined = try std.mem.join(arena_state.allocator(), " ", arguments);
+    try testing.expectEqualStrings("cbmc p.c -I /lib --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --unwind 7 --unwinding-assertions --object-bits 16", joined);
+}
+
+test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const text =
+        \\[{"program": "CBMC 6.11.0"},
+        \\ {"messageText": "Type-checking", "messageType": "STATUS-MESSAGE"},
+        \\ {"result": [
+        \\  {"description": "integer_overflow|15|integer overflow", "property": "basic_midpoint__5.assertion.1",
+        \\   "sourceLocation": {"file": "examples/basic.zig", "function": "basic_midpoint__5", "line": "8"},
+        \\   "status": "FAILURE",
+        \\   "trace": [
+        \\    {"hidden": true, "stepType": "function-call", "function": {"identifier": "__CPROVER_initialize"}},
+        \\    {"hidden": false, "stepType": "assignment", "lhs": "return_value_sapo_nondet_u32",
+        \\     "sourceLocation": {"file": "examples/basic.zig", "function": "x", "line": "35"},
+        \\     "value": {"binary": "10000000000000000000000000000000", "data": "2147483648u"}},
+        \\    {"hidden": false, "stepType": "function-call", "function": {"identifier": "basic_midpoint__5"},
+        \\     "sourceLocation": {"file": "examples/basic.zig", "function": "x", "line": "35"}},
+        \\    {"hidden": false, "stepType": "failure", "sourceLocation": {"file": "examples/basic.zig", "line": "8"}}
+        \\   ]},
+        \\  {"description": "dereference failure: pointer NULL in *res", "property": "zig_addo_u32.pointer_dereference.2",
+        \\   "sourceLocation": {"file": "zig.h", "function": "zig_addo_u32", "line": "812"}, "status": "SUCCESS"}
+        \\ ]},
+        \\ {"cProverStatus": "failure"}]
+    ;
+    const outcome = try parse(arena_state.allocator(), text);
+    try testing.expect(outcome.complete);
+    try testing.expectEqual(2, outcome.properties.len);
+    const overflow = outcome.properties[0];
+    try testing.expectEqualStrings("integer_overflow", overflow.check);
+    try testing.expectEqual(15, overflow.column);
+    try testing.expectEqualStrings("integer overflow", overflow.message);
+    try testing.expectEqual(8, overflow.line);
+    try testing.expectEqual(Status.failure, overflow.status);
+    try testing.expectEqual(3, overflow.trace.len);
+    try testing.expectEqualStrings("2147483648u", overflow.trace[0].value);
+    try testing.expectEqual(Step.Kind.call, overflow.trace[1].kind);
+    try testing.expectEqualStrings("basic_midpoint__5", overflow.trace[1].function);
+    const dereference = outcome.properties[1];
+    try testing.expectEqualStrings("pointer_dereference", dereference.check);
+    try testing.expectEqualStrings("dereference failure: pointer NULL in *res", dereference.message);
+}
+
+test "class_of reads the class of a property id" {
+    try testing.expectEqualStrings("pointer_dereference", class_of("zig_addo_u32.pointer_dereference.2"));
+    try testing.expectEqualStrings("unwind", class_of("sapo_proof_a.unwind.0"));
+}

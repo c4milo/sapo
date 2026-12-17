@@ -1,0 +1,92 @@
+# sapo
+
+sapo is a bounded model checker for Zig 0.16, as Kani is for Rust. A proof is a Zig function that
+takes its inputs from `sapo.any`. CBMC then checks the proof for every value those inputs can
+take, up to the bounds of its loops. A failed check comes back at its Zig line, with the inputs
+that fail it.
+
+Each Zig safety check that a proof reaches is a property: an overflow, an index out of bounds, a
+null unwrap, an `unreachable`, a `std.debug.assert`, and each other check of
+`std.builtin.panic`. A proof needs no assertion to find a crash.
+
+## A proof
+
+```zig
+const std = @import("std");
+const sapo = @import("sapo");
+
+fn midpoint_naive(low: u32, high: u32) u32 {
+    return (low + high) / 2;
+}
+
+pub fn proof_midpoint_naive_overflows() void {
+    _ = midpoint_naive(sapo.any(u32), sapo.any(u32));
+}
+
+pub const proof_midpoint_naive_overflows_options: sapo.Options = .{ .should_fail = true };
+```
+
+sapo prints:
+
+```text
+sapo: proof_midpoint_naive_overflows: FAILED, as should_fail expects in 0.27 s, 1 check
+examples/basic.zig:8:17: note: [integer_overflow] integer overflow
+    input u32 (2 values) = 2147483648, 2147483649 at examples/basic.zig:36
+    in midpoint_naive at examples/basic.zig:8
+    in proof_midpoint_naive_overflows at examples/basic.zig:36
+```
+
+Without `should_fail`, the same failure prints `error` and the run exits 1.
+
+## The library
+
+- `sapo.any(T)` gives any value of `T`: an integer, a float, a `bool`, an enum (a named value), a
+  struct, an array, a vector, an optional, an error union or a tagged union. A pointer is a compile
+  error: make the storage, and fill it with `any`.
+- `sapo.any_slice(T, storage)` fills `storage` with any values and gives a slice of it, of any
+  length up to `storage.len`.
+- `sapo.assume(condition)` keeps only the inputs for which `condition` holds.
+- `sapo.assert(condition, "message")` is a property with its own message.
+- `sapo.cover(condition, "message")` asks whether `condition` can hold. The report says SATISFIED
+  or UNSATISFIABLE, and the proof's verdict does not change.
+- `sapo.Options` holds `.unwind`, the most passes of any loop, and `.should_fail`, for a proof
+  that must fail.
+
+## A proof file in a build
+
+Add sapo to `build.zig.zon`, then add a step:
+
+```zig
+const std = @import("std");
+const sapo = @import("sapo");
+
+pub fn build(b: *std.Build) void {
+    const verify = b.step("verify", "Prove the sapo proofs");
+    if (b.lazyDependency("sapo", .{})) |dependency| {
+        const run = sapo.add_proofs(b, dependency, .{
+            .root_source_file = b.path("src/codec_proofs.zig"),
+            .imports = &.{.{ .name = "codec", .module = codec_module }},
+        });
+        verify.dependOn(&run.step);
+    }
+}
+```
+
+`add_proofs` also takes `.proofs`, to prove some proofs alone, `.cbmc`, the CBMC program, and
+`.object_bits`. A module in `.imports` must take its target from the module that imports it.
+
+`zig build verify` needs CBMC on PATH. sapo was written against CBMC 6.11.0.
+
+## Limits
+
+- A loop runs at most `.unwind` passes, and a proof with a longer loop fails at that loop. With no
+  `.unwind`, CBMC unrolls each loop until it ends, and a loop whose count depends on an input does
+  not end.
+- The solver's time grows fast with the bytes a proof leaves free. A proof that holds stdx's UTF-8
+  check to a simpler one took 3 s at 8 bytes, 42 s at 16 and 351 s at 24. Fix a length where
+  you can: a length the proof leaves free makes each index a choice among all the bytes.
+- The C is built for x86-64. Code for another architecture is not checked.
+- Inline assembly other than a barrier makes a proof fail where it reaches it.
+- Code under `@setRuntimeSafety(false)` has no checks, so it has no properties.
+
+docs/design.md tells how sapo works, and docs/decisions.md why.

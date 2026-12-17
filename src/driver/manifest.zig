@@ -1,0 +1,119 @@
+//! Reads the proofs and their options from the C of a proof build. The proof root exports the
+//! manifest that `sapo.manifest` writes as `sapo_manifest`, and the C backend writes it as one
+//! string literal.
+
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+
+pub const Proof = struct {
+    name: []const u8,
+    unwind: ?u32,
+    should_fail: bool,
+};
+
+pub const Error = error{ ManifestMissing, ManifestMalformed } || Allocator.Error;
+
+/// The proofs that the manifest in `c_text` lists, in the order the proof file declares them.
+pub fn parse(arena: Allocator, c_text: []const u8) Error![]const Proof {
+    const literal = try manifest_literal(c_text);
+    const text = try unescape(arena, literal);
+    var proofs: std.ArrayList(Proof) = .empty;
+    var entries = std.mem.splitScalar(u8, text, '\n');
+    while (entries.next()) |entry| {
+        if (entry.len == 0) continue;
+        try proofs.append(arena, try parse_entry(entry));
+    }
+    return proofs.items;
+}
+
+/// The body of the string literal that the C defines `sapo_manifest` with. The C names it by its
+/// internal name, and `#define <internal> sapo_manifest` gives that name.
+fn manifest_literal(c_text: []const u8) Error![]const u8 {
+    var internal: ?[]const u8 = null;
+    var lines = std.mem.splitScalar(u8, c_text, '\n');
+    while (lines.next()) |line| {
+        if (!std.mem.startsWith(u8, line, "#define ") or !std.mem.endsWith(u8, line, " sapo_manifest")) continue;
+        internal = line["#define ".len .. line.len - " sapo_manifest".len];
+        break;
+    }
+    const name = internal orelse return error.ManifestMissing;
+    lines = std.mem.splitScalar(u8, c_text, '\n');
+    while (lines.next()) |line| {
+        const at = std.mem.indexOf(u8, line, name) orelse continue;
+        const rest = line[at + name.len ..];
+        if (std.mem.startsWith(u8, rest, " = {\"") and std.mem.endsWith(u8, rest, "\"};")) {
+            return rest[" = {\"".len .. rest.len - "\"};".len];
+        }
+        if (std.mem.startsWith(u8, rest, " = {}")) return "";
+    }
+    return error.ManifestMissing;
+}
+
+/// The bytes of a C string literal's body. The manifest holds only the escapes `\n`, `\"` and
+/// `\\`, and octal escapes.
+fn unescape(arena: Allocator, literal: []const u8) Error![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var index: usize = 0;
+    while (index < literal.len) : (index += 1) {
+        if (literal[index] != '\\') {
+            try out.append(arena, literal[index]);
+            continue;
+        }
+        index += 1;
+        if (index == literal.len) return error.ManifestMalformed;
+        switch (literal[index]) {
+            'n' => try out.append(arena, '\n'),
+            '"', '\\' => try out.append(arena, literal[index]),
+            '0'...'7' => {
+                const end = @min(index + 3, literal.len);
+                const value = std.fmt.parseInt(u8, literal[index..end], 8) catch return error.ManifestMalformed;
+                try out.append(arena, value);
+                index = end - 1;
+            },
+            else => return error.ManifestMalformed,
+        }
+    }
+    return out.items;
+}
+
+fn parse_entry(entry: []const u8) Error!Proof {
+    var fields = std.mem.splitScalar(u8, entry, ' ');
+    const name = fields.next() orelse return error.ManifestMalformed;
+    var proof: Proof = .{ .name = name, .unwind = null, .should_fail = false };
+    while (fields.next()) |field| {
+        if (std.mem.startsWith(u8, field, "unwind=")) {
+            const value = field["unwind=".len..];
+            proof.unwind = if (std.mem.eql(u8, value, "null")) null else std.fmt.parseInt(u32, value, 10) catch return error.ManifestMalformed;
+        } else if (std.mem.startsWith(u8, field, "should_fail=")) {
+            proof.should_fail = std.mem.eql(u8, field["should_fail=".len..], "true");
+        } else return error.ManifestMalformed;
+    }
+    return proof;
+}
+
+// Tests.
+
+const testing = std.testing;
+
+test "parse reads each proof and its options" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const c_text =
+        \\#define root_sapo_manifest__215 sapo_manifest
+        \\zig_extern struct arr_71_u8_5596 const sapo_manifest;
+        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false\nproof_b unwind=null should_fail=true\n"};
+    ;
+    const proofs = try parse(arena_state.allocator(), c_text);
+    try testing.expectEqual(2, proofs.len);
+    try testing.expectEqualStrings("proof_a", proofs[0].name);
+    try testing.expectEqual(9, proofs[0].unwind.?);
+    try testing.expect(!proofs[0].should_fail);
+    try testing.expectEqual(null, proofs[1].unwind);
+    try testing.expect(proofs[1].should_fail);
+}
+
+test "parse reports a C file with no manifest" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    try testing.expectError(error.ManifestMissing, parse(arena_state.allocator(), "int x;\n"));
+}

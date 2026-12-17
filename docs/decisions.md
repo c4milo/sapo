@@ -1,0 +1,108 @@
+# sapo decisions
+
+Each decision has a number, the date, what it rules, and the alternatives it beat. An entry marked
+**owner** waits on a ruling.
+
+## 1. Zig's C backend and CBMC, with no patched compiler (2026-12-16)
+
+sapo compiles a proof with `zig build-obj -ofmt=c` and runs CBMC on the C. The owner chose this
+over the other front ends.
+
+- A patched Zig that writes CBMC's goto programs, as Kani's patched rustc does. It reads Zig's
+  types exactly, but it ties sapo to one fork of the compiler.
+- LLVM IR to SeaHorn or SMACK. They read the optimized IR, where a safety check is a branch to a
+  trap and no longer a call that names the check.
+- ESBMC in place of CBMC. CBMC has Kani's years of use on code of this kind, and its JSON trace.
+
+The C backend is a stable text that any Zig 0.16 install writes. Its costs are design §3: the
+driver reads facts from that text, and a Zig update must check each one again.
+
+## 2. A proof is a public declaration of a proof file (2026-12-16)
+
+A proof is `pub fn proof_<name>() void`, and `pub const proof_<name>_options: sapo.Options` sets
+its options. The owner chose this over two alternatives.
+
+- `test` blocks with a marker. A program cannot list the test blocks of a file at compile time.
+- A registry that a proof file fills by hand. It repeats each proof's name.
+
+`@typeInfo` lists the public declarations of the file at compile time, so `src/root.zig` exports
+each proof and writes the manifest with no list to keep.
+
+## 3. The name sapo (2026-12-16)
+
+A toad eats bugs, and in Colombian Spanish a sapo tells on someone. The owner chose it.
+
+## 4. A property at each check site (2026-12-16)
+
+The driver writes a CBMC assertion in place of each call to the panic handler, to `debug_assert`,
+to `sapo.assert` and to `sapo.cover`.
+
+- A panic handler that calls `__CPROVER_assert` itself gives one property for all the checks of a
+  kind, at the handler's line. A failed overflow then names no line of the proof.
+- An inline panic handler would put the assertion at each site, but Zig 0.16 refuses an inline
+  function there: its calling convention cannot become `auto`.
+
+## 5. A line map from the C backend's comments (2026-12-16)
+
+The driver writes `#line` directives from the `/* file:L:C */` and `/* inline:<name> */` comments,
+with a frame for each inline call (design §4).
+
+- A map from the C file's own lines gives the C line, which a Zig programmer cannot use.
+- A patch to the C backend that writes `#line` itself would be exact. The C backend has a TODO for
+  it, but sapo patches no compiler (decision 1).
+
+The map can show the wrong line for a check after an inline call (design §4). It never joins two
+checks into one property.
+
+## 6. The report reads like a compiler error (2026-12-16)
+
+A failed property prints `path:line:column: error: [check] message`, then the inputs that fail it
+and the calls that reach it. Each proof prints one line with its verdict and its time, and the run
+ends with a count of the proofs that gave the result they expect. Exit 0 when each did, 1 when
+one did not, and 2 when sapo cannot run.
+
+## 7. The C is for x86-64, and CBMC models x86-64 Linux (2026-12-16)
+
+The build compiles for `x86_64-freestanding-none`, and CBMC runs with `--arch x86_64 --os linux`.
+
+- The sizes of the types must match between the two: a `usize` of 64 bits in both.
+- `freestanding` needs no libc headers, and CBMC models no system call the proof could reach.
+- A module's code for another architecture is not checked (design §8).
+
+## 8. A message in the name of a symbol (2026-12-16)
+
+`sapo.assert(c, "message")` calls an extern `sapo_assert_<message in hexadecimal>`, and the driver
+decodes the name.
+
+- CBMC needs a string literal as the description of an assertion, so a message cannot pass as an
+  argument.
+- A table of messages beside the manifest would need an index at each call, which the build
+  cannot number at compile time.
+
+## 9. Inline assembly: a copy for a barrier, a failed property for the rest (2026-12-17)
+
+CBMC gives each output of an `asm` any value and reports nothing. A proof could then fail, or
+pass, for a reason that is not in the code. The driver models the barrier, an empty template with
+each output tied to an input, as a copy. Each other `asm` becomes a property that fails when the
+proof reaches it (design §6).
+
+- To leave the `asm` to CBMC hides the problem: stdx's UTF-8 check failed its proof that way, at
+  the barrier that keeps a block in a register.
+- To refuse each `asm` would refuse that barrier too, and it changes no value.
+
+## 10. CBMC's object bits default to 16 (2026-12-17)
+
+CBMC numbers each object in a pointer's high bits, 8 of them by default, so a proof may hold 256
+objects. A proof over a slice of 31 bytes ran out. Kani passes 16, and so does sapo; `--object-bits`
+sets another number.
+
+## 11. No default bound on loops (2026-12-17)
+
+A proof with no `.unwind` lets CBMC unroll each loop until its condition is false, as Kani does.
+
+- A default bound fails each proof with a longer loop, as a sort of 16 values, until the proof
+  states a larger bound.
+- With no bound, a loop whose count depends on an input never ends, and sapo prints nothing.
+  The proof of `encode` in stdx hung until it stated `.unwind`.
+
+**owner**: a time limit on each proof would turn that wait into a verdict NOT DECIDED.

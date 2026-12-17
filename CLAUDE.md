@@ -1,0 +1,95 @@
+# sapo rules
+
+sapo is a bounded model checker for Zig 0.16, as Kani is for Rust. A proof is a Zig function that
+takes its inputs from `sapo.any`. sapo compiles it to C with Zig's own C backend, and CBMC checks
+the proof for every value of those inputs, up to the bounds of its loops. Each Zig safety check
+the proof reaches is a property: an overflow, an index out of bounds, an `unreachable`, a
+`std.debug.assert`. sapo reports a failed property at its Zig line and column, with the inputs
+that fail it. Home: github.com/c4milo/sapo.
+
+## What sapo is
+
+- **Stock Zig, stock CBMC.** sapo patches no compiler. It reads the C that `zig build-obj
+  -ofmt=c` writes, rewrites it, and runs CBMC on it (decision 1). A change that needs a patched
+  Zig is out of scope until the owner rules otherwise.
+- **Two parts.** `src/sapo.zig` is the library a proof imports: `any`, `assume`, `assert`,
+  `cover` and the panic handler. `src/driver/` is the program that rewrites the C, runs CBMC and
+  writes the report. The build in `build.zig` joins them, and `add_proofs` gives them to a
+  dependent's build.
+- **The C backend's text is an interface that sapo does not own.** Each fact the driver reads from
+  that text is in docs/design.md §3, with the Zig version it holds for. A Zig update checks each
+  fact again, and a test pins each one.
+- **No dependencies.** The Zig standard library only. CBMC is a program on PATH, never a package.
+
+## Behaviour is part of the interface
+
+- The report format is part of the interface. A failed property prints the way the Zig compiler
+  prints an error, `path:line:column: error: [check] message`, and leaves out the column when it
+  has none. A proof that `should_fail` prints `note` in place of `error`.
+- The exit status is part of the interface: 0 when each proof gives the result it expects, 1 when
+  one does not, and 2 when sapo cannot run.
+- A change that alters a verdict, a check name or the report is a breaking change. Mark the commit
+  subject with `!`.
+
+## Conventions
+
+- Zig 0.16. Functions and variables are snake_case; types, and functions that return a type, are
+  TitleCase.
+- The public API follows TigerStyle first, then the idioms of Zig's standard library, as
+  pepegrillo's `docs/api.md` sets out. A departure from both needs a numbered decision.
+- Names spell words out. One-letter names only for loop indices. `_len` counts bytes.
+- Functions stay at cognitive complexity 15 or less, `test` blocks included. Split the function;
+  never raise the threshold.
+- A hand-written file stays at or under 500 lines, its tests included. Split the file and name
+  every piece after the file it came from.
+- Every limit is a named constant with a doc comment, near the top of the file that uses it.
+- Tests live in the file they test.
+- Operational errors return error values. Assertions are for programmer error.
+- Write prose in active voice with plain words, after Google's Technical Writing One and Two:
+  short sentences with one idea each, terms defined before use, and no metaphors. Write it in
+  ASD-STE100 Simplified Technical English too: descriptive sentences of 25 words or fewer and
+  procedural ones of 20 or fewer, one topic in each sentence, simple tenses, one word for one
+  meaning, no -ing form used as a noun or a modifier, and no noun cluster of more than three words.
+- Every Markdown file is GitHub-flavored and renders on GitHub as written.
+
+## Tests are proved by mutation
+
+When you add or change a check, break it on purpose and confirm a test fails. Report each mutation
+as `CAUGHT` or `NOT CAUGHT` in the commit body. A `NOT CAUGHT` is a missing test. A mutation that
+does not compile counts as neither.
+
+## Commits
+
+- A Conventional Commit: `type(scope)!: description`. The type is one of `feat`, `fix`, `docs`,
+  `test`, `refactor`, `perf`, `build`, `ci`, `chore`. The scopes are `library`, `driver`,
+  `report`, `build` and `examples`.
+- The description is imperative, starts with a lowercase letter, has no final period, and the
+  subject line stays at or under 72 columns.
+- One blank line after the subject. A body line stays at or under 100 columns, and the body stays
+  at or under 4 paragraphs and 150 words. The body says why.
+- No `Co-Authored-By` trailer, and no line that names an AI tool.
+- Sign every commit. If the signer fails, stop and ask the owner.
+- Stage by explicit path. `zig build test` passes before every commit.
+
+## Layout
+
+- `src/sapo.zig`: the library a proof imports.
+- `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
+  proofs, and exports each proof as `sapo_<name>`.
+- `src/driver/`: the driver. `main.zig` reads the arguments, `manifest.zig` reads the proofs from
+  the C, `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig
+  line, `checks.zig` and `assembly.zig` rewrite statements, `rewrite.zig` writes the C that CBMC
+  reads, `cbmc.zig` runs CBMC and reads its JSON, and `report.zig` writes the report.
+- `examples/`: proofs that show each feature. `zig build examples` runs them, and each must give
+  the result it expects.
+- `docs/design.md`: how sapo works, and the facts of the C backend it reads.
+- `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
+  **owner** waits on a ruling.
+
+## Commands
+
+- Build: `zig build` installs the driver, `zig-out/bin/sapo`.
+- Test: `zig build test` runs the unit tests and `zig fmt --check`.
+- Examples: `zig build examples` runs the proofs of `examples/` under CBMC. It needs `cbmc` on
+  PATH; CBMC 6.11.0 is the version sapo was written against.
+- Format: `zig fmt build.zig src examples`.

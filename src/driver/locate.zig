@@ -1,0 +1,415 @@
+//! Finds the Zig function behind a name in the C that the Zig C backend writes (decision 5).
+//!
+//! The C backend names a function by its fully qualified name, with each `.` written as `_`, and
+//! appends `__<index>`. A fully qualified name starts with the path of the file inside its module,
+//! as in `unicode.utf8.encoding.decode`. An inline block's comment `/* inline:<name> */` gives the
+//! same name with its dots. The locator indexes the `.zig` files under each module root, takes the
+//! longest file path that starts the name, and walks the declarations of that file to the function.
+
+const std = @import("std");
+const Io = std.Io;
+const Ast = std.zig.Ast;
+const Allocator = std.mem.Allocator;
+
+/// The most `.zig` files the locator indexes under all module roots together.
+pub const index_files_max = 50_000;
+/// The longest source file the locator reads.
+pub const source_len_max = 16 * 1024 * 1024;
+/// The deepest chain of declarations the locator follows inside one file.
+pub const declaration_depth_max = 16;
+
+/// A Zig function: where it is, and the tokens of its file, to check a statement against it.
+pub const Function = struct {
+    /// The function's name, without its containers.
+    name: []const u8,
+    path: []const u8,
+    /// The line of the declaration's first token, counted from 1. The C backend counts the
+    /// lines of a function's statements from this line.
+    decl_line: u32,
+    /// The line of the declaration's last token.
+    last_line: u32,
+    source: *const Source,
+
+    /// The line of a statement that the C backend marks `/* file:<relative_line>:<column> */`.
+    pub fn absolute_line(function: Function, relative_line: u32) u32 {
+        return function.decl_line + relative_line -| 1;
+    }
+
+    /// Whether a statement at `line` and `column` can belong to this function: the line is inside
+    /// the declaration, and a token starts at that column.
+    pub fn fits(function: Function, line: u32, column: u32) bool {
+        if (line < function.decl_line or line > function.last_line) return false;
+        return function.source.token_starts.contains(token_key(line, column));
+    }
+};
+
+/// A parsed Zig file and the start of each of its tokens.
+pub const Source = struct {
+    path: []const u8,
+    tree: Ast,
+    token_starts: std.AutoHashMapUnmanaged(u64, void),
+};
+
+fn token_key(line: u32, column: u32) u64 {
+    return @as(u64, line) << 32 | column;
+}
+
+pub const Locator = struct {
+    arena: Allocator,
+    io: Io,
+    /// Each file's path inside its module, written as the C backend writes a name, to the paths
+    /// of the files with that key. Two modules can hold a file with the same key.
+    files: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
+    sources: std.StringHashMapUnmanaged(?*Source) = .empty,
+    functions: std.StringHashMapUnmanaged(?Function) = .empty,
+
+    /// Indexes the `.zig` files under each directory of `roots`: the directory of each module's
+    /// root file.
+    pub fn init(arena: Allocator, io: Io, roots: []const []const u8) !Locator {
+        var locator: Locator = .{ .arena = arena, .io = io };
+        var seen: std.StringHashMapUnmanaged(void) = .empty;
+        var indexed: usize = 0;
+        for (roots) |root| {
+            if (seen.contains(root)) continue;
+            try seen.put(arena, root, {});
+            indexed += try locator.index_root(root, index_files_max - indexed);
+        }
+        return locator;
+    }
+
+    fn index_root(locator: *Locator, root: []const u8, room: usize) !usize {
+        var directory = Io.Dir.cwd().openDir(locator.io, root, .{ .iterate = true }) catch return 0;
+        defer directory.close(locator.io);
+        var walker = try directory.walkSelectively(locator.arena);
+        defer walker.deinit();
+        var indexed: usize = 0;
+        while (walker.next(locator.io) catch null) |entry| {
+            if (entry.basename.len == 0 or entry.basename[0] == '.') continue;
+            switch (entry.kind) {
+                .directory => if (!is_skipped_directory(entry.basename)) try walker.enter(locator.io, entry),
+                .file => {
+                    if (!std.mem.endsWith(u8, entry.basename, ".zig")) continue;
+                    if (indexed == room) return indexed;
+                    const path = try std.fs.path.join(locator.arena, &.{ root, entry.path });
+                    try locator.add_file(entry.path, path);
+                    indexed += 1;
+                },
+                else => {},
+            }
+        }
+        return indexed;
+    }
+
+    fn add_file(locator: *Locator, relative: []const u8, path: []const u8) !void {
+        const stem = relative[0 .. relative.len - ".zig".len];
+        const dotted = try locator.arena.dupe(u8, stem);
+        for (dotted) |*byte| {
+            if (byte.* == std.fs.path.sep) byte.* = '.';
+        }
+        const key = try c_ident(locator.arena, dotted);
+        const result = try locator.files.getOrPut(locator.arena, key);
+        if (!result.found_existing) result.value_ptr.* = .empty;
+        try result.value_ptr.append(locator.arena, path);
+    }
+
+    /// The function a C function name names, such as `unicode_utf8_encoding_decode__1234`.
+    pub fn of_c_name(locator: *Locator, c_name: []const u8) !?Function {
+        if (locator.functions.get(c_name)) |known| return known;
+        const name = strip_generic(strip_index(c_name));
+        const function = try locator.resolve(name);
+        try locator.functions.put(locator.arena, c_name, function);
+        return function;
+    }
+
+    /// The function a fully qualified name names, such as `unicode.utf8.encoding.encode`.
+    pub fn of_fqn(locator: *Locator, fqn: []const u8) !?Function {
+        return locator.of_c_name(try c_ident(locator.arena, fqn));
+    }
+
+    fn resolve(locator: *Locator, name: []const u8) !?Function {
+        var end = name.len;
+        while (std.mem.lastIndexOfScalar(u8, name[0..end], '_')) |split| : (end = split) {
+            const paths = locator.files.get(name[0..split]) orelse continue;
+            for (paths.items) |path| {
+                if (try locator.resolve_in_file(path, name[split + 1 ..])) |function| return function;
+            }
+        }
+        return null;
+    }
+
+    fn resolve_in_file(locator: *Locator, path: []const u8, declarations: []const u8) !?Function {
+        const source = try locator.source_of(path) orelse return null;
+        const tree = &source.tree;
+        var containers: std.ArrayList(Ast.Node.Index) = .empty;
+        var rest = declarations;
+        var depth: usize = 0;
+        while (depth < declaration_depth_max) : (depth += 1) {
+            const member = try best_member(locator.arena, tree, if (depth == 0) null else containers.items, rest) orelse return null;
+            if (rest.len == member.ident_len) return function_of(source, member.node, member.name);
+            rest = skip_arguments(rest[member.ident_len + 1 ..]);
+            containers.clearRetainingCapacity();
+            try direct_containers(locator.arena, tree, member.node, &containers);
+        }
+        return null;
+    }
+
+    fn source_of(locator: *Locator, path: []const u8) !?*Source {
+        if (locator.sources.get(path)) |known| return known;
+        const source = try load_source(locator.arena, locator.io, path);
+        try locator.sources.put(locator.arena, path, source);
+        return source;
+    }
+};
+
+fn is_skipped_directory(basename: []const u8) bool {
+    const skipped = [_][]const u8{ "zig-cache", "zig-out", "zig-pkg", "node_modules" };
+    for (skipped) |name| {
+        if (std.mem.eql(u8, basename, name)) return true;
+    }
+    return false;
+}
+
+fn load_source(arena: Allocator, io: Io, path: []const u8) !?*Source {
+    const text = Io.Dir.cwd().readFileAllocOptions(io, path, arena, .limited(source_len_max), .of(u8), 0) catch return null;
+    const tree = try Ast.parse(arena, text, .zig);
+    const source = try arena.create(Source);
+    source.* = .{ .path = path, .tree = tree, .token_starts = .empty };
+    var line: u32 = 1;
+    var line_start: usize = 0;
+    var scanned: usize = 0;
+    for (tree.tokens.items(.start)) |start| {
+        while (scanned < start) : (scanned += 1) {
+            if (text[scanned] == '\n') {
+                line += 1;
+                line_start = scanned + 1;
+            }
+        }
+        const column: u32 = @intCast(start - line_start + 1);
+        try source.token_starts.put(arena, token_key(line, column), {});
+    }
+    return source;
+}
+
+const Member = struct { node: Ast.Node.Index, name: []const u8, ident_len: usize };
+
+/// The member of `containers`, or of the file's root when null, whose name starts `rest` and is
+/// the longest such name.
+fn best_member(arena: Allocator, tree: *const Ast, containers: ?[]const Ast.Node.Index, rest: []const u8) !?Member {
+    var best: ?Member = null;
+    if (containers) |nodes| {
+        for (nodes) |container| {
+            var buffer: [2]Ast.Node.Index = undefined;
+            const full = tree.fullContainerDecl(&buffer, container) orelse continue;
+            best = try better_member(arena, tree, full.ast.members, rest, best);
+        }
+    } else {
+        best = try better_member(arena, tree, tree.rootDecls(), rest, best);
+    }
+    return best;
+}
+
+fn better_member(arena: Allocator, tree: *const Ast, members: []const Ast.Node.Index, rest: []const u8, best: ?Member) !?Member {
+    var chosen = best;
+    for (members) |member| {
+        const name = member_name(tree, member) orelse continue;
+        const ident = try c_ident(arena, name);
+        if (!std.mem.startsWith(u8, rest, ident)) continue;
+        if (rest.len != ident.len and rest[ident.len] != '_') continue;
+        if (chosen != null and chosen.?.ident_len >= ident.len) continue;
+        chosen = .{ .node = member, .name = name, .ident_len = ident.len };
+    }
+    return chosen;
+}
+
+fn member_name(tree: *const Ast, member: Ast.Node.Index) ?[]const u8 {
+    const token = switch (tree.nodeTag(member)) {
+        .fn_decl => blk: {
+            var buffer: [1]Ast.Node.Index = undefined;
+            const proto = tree.fullFnProto(&buffer, member) orelse return null;
+            break :blk proto.name_token orelse return null;
+        },
+        .simple_var_decl, .aligned_var_decl, .global_var_decl, .local_var_decl => blk: {
+            const declaration = tree.fullVarDecl(member) orelse return null;
+            break :blk declaration.ast.mut_token + 1;
+        },
+        else => return null,
+    };
+    const name = tree.tokenSlice(token);
+    if (std.mem.startsWith(u8, name, "@\"") and name.len >= 3) return name[2 .. name.len - 1];
+    return name;
+}
+
+fn function_of(source: *const Source, node: Ast.Node.Index, name: []const u8) ?Function {
+    const tree = &source.tree;
+    if (tree.nodeTag(node) != .fn_decl) return null;
+    return .{
+        .name = name,
+        .path = source.path,
+        .decl_line = @intCast(tree.tokenLocation(0, tree.firstToken(node)).line + 1),
+        .last_line = @intCast(tree.tokenLocation(0, tree.lastToken(node)).line + 1),
+        .source = source,
+    };
+}
+
+/// The container declarations inside `node` that no other container inside `node` holds: the
+/// struct a generic function returns, or the struct a constant names.
+fn direct_containers(arena: Allocator, tree: *const Ast, node: Ast.Node.Index, found: *std.ArrayList(Ast.Node.Index)) !void {
+    const first = tree.firstToken(node);
+    const last = tree.lastToken(node);
+    var all: std.ArrayList(Ast.Node.Index) = .empty;
+    for (0..tree.nodes.len) |raw| {
+        const candidate: Ast.Node.Index = @enumFromInt(raw);
+        if (candidate == node) continue;
+        var buffer: [2]Ast.Node.Index = undefined;
+        if (tree.fullContainerDecl(&buffer, candidate) == null) continue;
+        if (tree.firstToken(candidate) < first or tree.lastToken(candidate) > last) continue;
+        try all.append(arena, candidate);
+    }
+    for (all.items) |candidate| {
+        if (!is_held_by_another(tree, candidate, all.items)) try found.append(arena, candidate);
+    }
+}
+
+fn is_held_by_another(tree: *const Ast, candidate: Ast.Node.Index, all: []const Ast.Node.Index) bool {
+    const first = tree.firstToken(candidate);
+    const last = tree.lastToken(candidate);
+    for (all) |other| {
+        if (other == candidate) continue;
+        if (tree.firstToken(other) <= first and tree.lastToken(other) >= last) return true;
+    }
+    return false;
+}
+
+/// `rest` past a generic function's argument list, `_28...29_`, that the C backend writes for
+/// `(...)` in a type's name; `rest` itself when it starts with no argument list. The caller
+/// already took the `_` before the list.
+fn skip_arguments(rest: []const u8) []const u8 {
+    if (!std.mem.startsWith(u8, rest, "28")) return rest;
+    var depth: usize = 1;
+    var index: usize = 2;
+    while (index + 3 <= rest.len) : (index += 1) {
+        if (std.mem.startsWith(u8, rest[index..], "_28")) depth += 1;
+        if (std.mem.startsWith(u8, rest[index..], "_29")) {
+            depth -= 1;
+            if (depth == 0) {
+                const after = rest[index + 3 ..];
+                return if (std.mem.startsWith(u8, after, "_")) after[1..] else after;
+            }
+        }
+    }
+    return rest;
+}
+
+/// `name` without the `__<index>` that the C backend appends.
+fn strip_index(name: []const u8) []const u8 {
+    const split = std.mem.lastIndexOf(u8, name, "__") orelse return name;
+    const digits = name[split + 2 ..];
+    if (digits.len == 0) return name;
+    for (digits) |digit| {
+        if (!std.ascii.isDigit(digit)) return name;
+    }
+    return name[0..split];
+}
+
+/// `name` without the `__anon_<index>` of a generic function's instance.
+fn strip_generic(name: []const u8) []const u8 {
+    const split = std.mem.lastIndexOf(u8, name, "__anon_") orelse return name;
+    return name[0..split];
+}
+
+/// `text` as the C backend writes a fully qualified name: letters and `_` stay, `.` and ` `
+/// become `_`, a digit stays except at the start, and each other byte becomes `_` and two
+/// hexadecimal digits.
+pub fn c_ident(arena: Allocator, text: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (text, 0..) |byte, index| {
+        switch (byte) {
+            'a'...'z', 'A'...'Z', '_' => try out.append(arena, byte),
+            '.', ' ' => try out.append(arena, '_'),
+            '0'...'9' => if (index == 0) try out.print(arena, "_{x:0>2}", .{byte}) else try out.append(arena, byte),
+            else => try out.print(arena, "_{x:0>2}", .{byte}),
+        }
+    }
+    return out.items;
+}
+
+// Tests.
+
+const testing = std.testing;
+
+test "c_ident writes a name as the C backend writes it" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try testing.expectEqualStrings("unicode_utf8_encoding_decode", try c_ident(arena, "unicode.utf8.encoding.decode"));
+    try testing.expectEqualStrings("array_list_Aligned_28u8_2cnull_29_append", try c_ident(arena, "array_list.Aligned(u8,null).append"));
+    try testing.expectEqualStrings("_37z", try c_ident(arena, "7z"));
+}
+
+test "strip_index and strip_generic take off what the C backend appends" {
+    try testing.expectEqualStrings("basic_twice", strip_index("basic_twice__932"));
+    try testing.expectEqualStrings("basic_fail__anon_1068", strip_index("basic_fail__anon_1068__964"));
+    try testing.expectEqualStrings("basic_fail", strip_generic("basic_fail__anon_1068"));
+    try testing.expectEqualStrings("basic_x__y", strip_index("basic_x__y"));
+}
+
+test "skip_arguments steps over a generic function's argument list" {
+    try testing.expectEqualStrings("append", skip_arguments("28u8_2cnull_29_append"));
+    try testing.expectEqualStrings("put", skip_arguments("28u32_2cAuto_28u32_29_29_put"));
+    try testing.expectEqualStrings("append", skip_arguments("append"));
+}
+
+test "the locator finds a function, a method and a generic type's method, with their lines" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "unicode");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "unicode/codec.zig", .data =
+        \\const std = @import("std");
+        \\
+        \\/// Doc comment.
+        \\pub fn decode(
+        \\    octets: []const u8,
+        \\) u21 {
+        \\    return octets[0];
+        \\}
+        \\
+        \\pub const Validator = struct {
+        \\    needed: u2 = 0,
+        \\    pub fn accept(self: *Validator, octet: u8) bool {
+        \\        _ = self;
+        \\        return octet < 0x80;
+        \\    }
+        \\};
+        \\
+        \\pub fn Queue(comptime T: type) type {
+        \\    return struct {
+        \\        items: []T,
+        \\        pub fn push_back(self: *@This()) void {
+        \\            _ = self;
+        \\        }
+        \\    };
+        \\}
+        \\
+    });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var locator: Locator = try .init(arena, testing.io, &.{root});
+
+    const decode = (try locator.of_c_name("unicode_codec_decode__812")).?;
+    try testing.expectEqualStrings("decode", decode.name);
+    try testing.expectEqual(4, decode.decl_line);
+    try testing.expectEqual(8, decode.last_line);
+    try testing.expect(decode.fits(decode.absolute_line(4), 5));
+    try testing.expect(!decode.fits(decode.absolute_line(4), 6));
+
+    const accept = (try locator.of_fqn("unicode.codec.Validator.accept")).?;
+    try testing.expectEqual(12, accept.decl_line);
+
+    const push_back = (try locator.of_c_name("unicode_codec_Queue_28u8_29_push_back__77")).?;
+    try testing.expectEqual(21, push_back.decl_line);
+
+    try testing.expectEqual(null, try locator.of_c_name("unicode_codec_missing__3"));
+    try testing.expectEqual(null, try locator.of_c_name("zig_addo_u32"));
+}

@@ -1,0 +1,296 @@
+//! Writes what CBMC found for each proof. A failed check prints as the Zig compiler prints an
+//! error, `path:line:column: error: [check] message`, followed by the values that `any` gave and
+//! the calls that led to the check.
+
+const std = @import("std");
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const cbmc = @import("cbmc.zig");
+const manifest = @import("manifest.zig");
+const checks = @import("checks.zig");
+const Locator = @import("locate.zig").Locator;
+
+/// What the report says for CBMC's unwinding assertion: a loop ran past the proof's bound.
+pub const unwind_message = "a loop here can run more times than the proof's .unwind allows";
+/// The deepest call chain that a failure prints.
+pub const calls_max = 32;
+
+pub const Verdict = enum {
+    /// No check fails, and the proof does not set `should_fail`.
+    proved,
+    /// A check fails, and the proof does not set `should_fail`.
+    failed,
+    /// A check fails, and the proof sets `should_fail`.
+    failed_as_expected,
+    /// No check fails, but the proof sets `should_fail`.
+    proved_unexpectedly,
+    /// CBMC gave no result, or a check it could not decide.
+    not_decided,
+
+    /// Whether the proof gave the result it expects.
+    pub fn passes(verdict: Verdict) bool {
+        return verdict == .proved or verdict == .failed_as_expected;
+    }
+
+    fn text(verdict: Verdict) []const u8 {
+        return switch (verdict) {
+            .proved => "PROVED",
+            .failed => "FAILED",
+            .failed_as_expected => "FAILED, as should_fail expects",
+            .proved_unexpectedly => "PROVED, but should_fail expects a failure",
+            .not_decided => "NOT DECIDED",
+        };
+    }
+};
+
+pub fn verdict_of(proof: manifest.Proof, outcome: cbmc.Outcome) Verdict {
+    if (!outcome.complete) return .not_decided;
+    var failed = false;
+    for (outcome.properties) |property| {
+        if (is_cover(property)) continue;
+        switch (property.status) {
+            .success => {},
+            .failure => failed = true,
+            .unknown, .other => return .not_decided,
+        }
+    }
+    if (failed) return if (proof.should_fail) .failed_as_expected else .failed;
+    return if (proof.should_fail) .proved_unexpectedly else .proved;
+}
+
+fn is_cover(property: cbmc.Property) bool {
+    return std.mem.eql(u8, property.check, checks.cover_check);
+}
+
+/// Writes the result of one proof and returns its verdict. `cwd` shortens each path in the report.
+pub fn write_proof(
+    out: *Io.Writer,
+    arena: Allocator,
+    locator: *Locator,
+    cwd: []const u8,
+    proof: manifest.Proof,
+    outcome: cbmc.Outcome,
+    seconds: f64,
+) !Verdict {
+    const verdict = verdict_of(proof, outcome);
+    try write_header(out, proof.name, verdict, seconds, zig_checks(outcome));
+    for (outcome.errors) |text| try out.print("sapo: cbmc: {s}\n", .{std.mem.trimEnd(u8, text, "\n")});
+    const level = if (proof.should_fail) "note" else "error";
+    for (outcome.properties) |property| {
+        if (is_cover(property)) {
+            const found = if (property.status == .failure) "SATISFIED" else "UNSATISFIABLE";
+            try write_place(out, cwd, property);
+            try out.print(": note: [cover] {s}: {s}\n", .{ property.message, found });
+            continue;
+        }
+        if (property.status == .success) continue;
+        try write_place(out, cwd, property);
+        const status = if (property.status == .failure) "" else " (not decided)";
+        const message = if (std.mem.eql(u8, property.check, "unwind")) unwind_message else property.message;
+        try out.print(": {s}: [{s}] {s}{s}\n", .{ level, property.check, message, status });
+        try write_inputs(out, arena, cwd, property.trace);
+        try write_calls(out, arena, locator, cwd, property);
+    }
+    return verdict;
+}
+
+/// The checks whose place is in Zig source: sapo's, and CBMC's own in code that maps to Zig.
+fn zig_checks(outcome: cbmc.Outcome) usize {
+    var count: usize = 0;
+    for (outcome.properties) |property| {
+        if (std.mem.endsWith(u8, property.path, ".zig")) count += 1;
+    }
+    return count;
+}
+
+fn write_place(out: *Io.Writer, cwd: []const u8, property: cbmc.Property) !void {
+    try out.print("{s}:{d}", .{ shortened(cwd, property.path), property.line });
+    if (property.column != 0) try out.print(":{d}", .{property.column});
+}
+
+/// Each value that `any` gave on the way to the failure, in order, where the proof asked for it.
+/// CBMC writes the value inside the prelude's `sapo_nondet_` function, so the place is the call's.
+/// Writes the line of a proof's verdict, its time and the count of its checks.
+fn write_header(out: *Io.Writer, name: []const u8, verdict: Verdict, seconds: f64, count: usize) !void {
+    try out.print("sapo: {s}: {s} in {d:.2} s, {d} {s}\n", .{ name, verdict.text(), seconds, count, if (count == 1) "check" else "checks" });
+}
+
+fn write_inputs(out: *Io.Writer, arena: Allocator, cwd: []const u8, trace: []const cbmc.Step) !void {
+    const inputs = try inputs_of(arena, trace);
+    var start: usize = 0;
+    while (start < inputs.len) {
+        var end = start + 1;
+        while (end < inputs.len and inputs[end].same_call(inputs[start])) end += 1;
+        try write_run(out, cwd, inputs[start..end]);
+        start = end;
+    }
+}
+
+/// One value that a `sapo_nondet_` function gave, and the line of its call.
+const Input = struct {
+    type_name: []const u8,
+    value: []const u8,
+    binary: []const u8,
+    path: []const u8,
+    line: u32,
+
+    /// Whether `other` came from the same line, with the same type: `sapo.any` of an array gives
+    /// one input for each element.
+    fn same_call(input: Input, other: Input) bool {
+        return input.line == other.line and std.mem.eql(u8, input.type_name, other.type_name) and
+            std.mem.eql(u8, input.path, other.path);
+    }
+};
+
+/// The inputs of a trace, in the order the proof took them.
+fn inputs_of(arena: Allocator, trace: []const cbmc.Step) ![]const Input {
+    const function_prefix = "sapo_nondet_";
+    const value_prefix = "goto_symex$$return_value$$sapo_nondet_";
+    var inputs: std.ArrayList(Input) = .empty;
+    var call: ?cbmc.Step = null;
+    for (trace) |step| {
+        if (step.kind == .call and std.mem.startsWith(u8, step.function, function_prefix)) call = step;
+        if (step.kind != .assignment or !std.mem.startsWith(u8, step.lhs, value_prefix)) continue;
+        try inputs.append(arena, .{
+            .type_name = step.lhs[value_prefix.len..],
+            .value = literal(step.value),
+            .binary = step.binary,
+            .path = if (call) |known| known.path else "",
+            .line = if (call) |known| known.line else 0,
+        });
+    }
+    return inputs.items;
+}
+
+/// Writes one input as `input u32 = 7 (0x7) at path:line`, and a run of more from one call as
+/// `input u8 (3 values) = 41 c3 a9 at path:line`: bytes in hexadecimal, other values as they are.
+fn write_run(out: *Io.Writer, cwd: []const u8, run: []const Input) !void {
+    const first = run[0];
+    if (run.len == 1) {
+        try out.print("    input {s} = {s}", .{ first.type_name, first.value });
+        if (hexadecimal(first.binary)) |value| try out.print(" (0x{x})", .{value});
+    } else {
+        try out.print("    input {s} ({d} values) =", .{ first.type_name, run.len });
+        const bytes = std.mem.eql(u8, first.type_name, "u8");
+        for (run, 0..) |input, index| {
+            const separator = if (bytes or index == 0) " " else ", ";
+            if (bytes) {
+                if (hexadecimal(input.binary)) |value| {
+                    try out.print("{s}{x:0>2}", .{ separator, value });
+                    continue;
+                }
+            }
+            try out.print("{s}{s}", .{ separator, input.value });
+        }
+    }
+    if (first.path.len > 0) try out.print(" at {s}:{d}", .{ shortened(cwd, first.path), first.line });
+    try out.writeByte('\n');
+}
+
+/// The calls that led to the failure, the innermost first, for each function that maps to Zig.
+fn write_calls(out: *Io.Writer, arena: Allocator, locator: *Locator, cwd: []const u8, property: cbmc.Property) !void {
+    const Call = struct { function: []const u8, path: []const u8, line: u32 };
+    var calls: [calls_max]Call = undefined;
+    var calls_len: usize = 0;
+    for (property.trace) |step| {
+        switch (step.kind) {
+            .call => {
+                if (calls_len < calls_max) calls[calls_len] = .{ .function = step.function, .path = step.path, .line = step.line };
+                calls_len += 1;
+            },
+            .@"return" => calls_len -|= 1,
+            .failure => break,
+            .assignment => {},
+        }
+    }
+    var path = property.path;
+    var line = property.line;
+    var index = @min(calls_len, calls_max);
+    while (index > 0) {
+        index -= 1;
+        const call = calls[index];
+        if (try locator.of_c_name(call.function)) |function| {
+            try out.print("    in {s} at {s}:{d}\n", .{ function.name, shortened(cwd, path), line });
+        }
+        path = call.path;
+        line = call.line;
+    }
+    _ = arena;
+}
+
+/// `value` without the suffix that CBMC writes after a C integer literal.
+fn literal(value: []const u8) []const u8 {
+    return std.mem.trimEnd(u8, value, "uUlL");
+}
+
+/// The value of a bit string of at most 64 bits, highest first.
+fn hexadecimal(binary: []const u8) ?u64 {
+    if (binary.len == 0 or binary.len > 64 or binary.len == 1) return null;
+    return std.fmt.parseInt(u64, binary, 2) catch null;
+}
+
+fn shortened(cwd: []const u8, path: []const u8) []const u8 {
+    if (cwd.len == 0 or !std.mem.startsWith(u8, path, cwd)) return path;
+    const rest = path[cwd.len..];
+    if (rest.len == 0 or rest[0] != std.fs.path.sep) return path;
+    return rest[1..];
+}
+
+// Tests.
+
+const testing = std.testing;
+
+test "verdict_of counts a failed cover as found, not as a failure" {
+    const cover: cbmc.Property = .{ .id = "f.assertion.1", .check = "cover", .column = 3, .message = "m", .path = "a.zig", .line = 4, .function = "f", .status = .failure, .trace = &.{} };
+    const outcome: cbmc.Outcome = .{ .properties = &.{cover}, .errors = &.{}, .complete = true };
+    try testing.expectEqual(Verdict.proved, verdict_of(.{ .name = "proof_a", .unwind = null, .should_fail = false }, outcome));
+    try testing.expectEqual(Verdict.proved_unexpectedly, verdict_of(.{ .name = "proof_a", .unwind = null, .should_fail = true }, outcome));
+}
+
+test "verdict_of gives no verdict without a complete result" {
+    const outcome: cbmc.Outcome = .{ .properties = &.{}, .errors = &.{"parse error"}, .complete = false };
+    try testing.expectEqual(Verdict.not_decided, verdict_of(.{ .name = "proof_a", .unwind = null, .should_fail = false }, outcome));
+}
+
+test "literal, hexadecimal and shortened format a value and a path" {
+    try testing.expectEqualStrings("2147483648", literal("2147483648u"));
+    try testing.expectEqual(0x80, hexadecimal("10000000").?);
+    try testing.expectEqual(null, hexadecimal("1"));
+    try testing.expectEqualStrings("examples/basic.zig", shortened("/home/sapo", "/home/sapo/examples/basic.zig"));
+    try testing.expectEqualStrings("/home/sapology/a.zig", shortened("/home/sapo", "/home/sapology/a.zig"));
+}
+
+test "write_inputs joins the inputs of one call, and writes bytes in hexadecimal" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const call: cbmc.Step = .{ .kind = .call, .function = "sapo_nondet_u8", .path = "/w/p.zig", .line = 4, .lhs = "", .value = "", .binary = "" };
+    const wide: cbmc.Step = .{ .kind = .call, .function = "sapo_nondet_u32", .path = "/w/p.zig", .line = 9, .lhs = "", .value = "", .binary = "" };
+    const byte = "goto_symex$$return_value$$sapo_nondet_u8";
+    const word = "goto_symex$$return_value$$sapo_nondet_u32";
+    const trace = [_]cbmc.Step{
+        call, .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = byte, .value = "241u", .binary = "11110001" },
+        call, .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = byte, .value = "10u", .binary = "00001010" },
+        wide, .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = word, .value = "7u", .binary = "00000000000000000000000000000111" },
+    };
+    var buffer: [256]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try write_inputs(&out, arena, "/w", &trace);
+    try testing.expectEqualStrings(
+        \\    input u8 (2 values) = f1 0a at p.zig:4
+        \\    input u32 = 7 (0x7) at p.zig:9
+        \\
+    , out.buffered());
+}
+
+test "write_header names one check, and more as checks" {
+    var buffer: [128]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try write_header(&out, "proof_a", .proved, 0.5, 1);
+    try write_header(&out, "proof_b", .failed, 2, 3);
+    try testing.expectEqualStrings(
+        \\sapo: proof_a: PROVED in 0.50 s, 1 check
+        \\sapo: proof_b: FAILED in 2.00 s, 3 checks
+        \\
+    , out.buffered());
+}
