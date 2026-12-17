@@ -42,8 +42,8 @@ that fail it. Home: github.com/c4milo/sapo.
 - Names spell words out. One-letter names only for loop indices. `_len` counts bytes.
 - Functions stay at cognitive complexity 15 or less, `test` blocks included, scored by
   pepegrillo's scorer. Split the function; never raise the threshold.
-- A hand-written file stays at or under 500 lines, its tests included. Split the file and name
-  every piece after the file it came from.
+- A hand-written file stays at or under 500 lines, its tests included, counted by pepegrillo's
+  file-length rule. Split the file and name every piece after the file it came from.
 - Every limit is a named constant with a doc comment, near the top of the file that uses it.
 - Tests live in the file they test.
 - Operational errors return error values. Assertions are for programmer error.
@@ -94,6 +94,7 @@ does not compile counts as neither.
   `zig build examples` runs them, and each must give the result it expects. It also runs each
   replay test that `build.zig` names, which must stop with the panic that it names.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
+  `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.
@@ -102,7 +103,8 @@ does not compile counts as neither.
 
 - Build: `zig build` installs the driver, `zig-out/bin/sapo`.
 - Test: `zig build test` runs the lint, the unit tests and `zig fmt --check`.
-- Lint: `zig build lint` scores the cognitive complexity of each function.
+- Lint: `zig build lint` scores the cognitive complexity of each function, and counts the lines
+  of each file.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC. It needs `cbmc` on
   PATH; CBMC 6.11.0 is the version sapo was written against.
 - Format: `zig fmt build.zig src examples tools`.

@@ -186,7 +186,7 @@ A proof can replace a function with another in `.stubs`, as `#[kani::stub]` does
   and a failed `ensures` names the call to `check`.
 - A native test cannot replace a function, so a proof with stubs prints no replay.
 
-## 16. pepegrillo scores cognitive complexity (2026-12-17)
+## 16. pepegrillo scores cognitive complexity and counts lines (2026-12-17)
 
 `zig build test` runs pepegrillo's cognitive-complexity scorer over build.zig, `src/`, `examples/`
 and `tools/`, with `--max 15`. `zig build lint` runs it alone. pepegrillo is a lazy dependency,
@@ -198,6 +198,13 @@ pinned at the commit that stdx pins.
   `pepegrillo.complexity.main`, and `tools/cognitive_complexity.zig` does the same here.
 - sapo's build returns before the lint when it is a dependency, as pepegrillo's and stdx's builds
   do. A project that proves its code with sapo does not fetch pepegrillo.
+
+As amended on 2026-12-17: `tools/file_length.zig` runs pepegrillo's `file_length` rule in the same
+step, at 500 lines.
+
+- `src/driver/main.zig` reached 510 lines, over the CLAUDE.md limit, and no check found it.
+- The step passes no Markdown file, so the rule reads `.zig` files alone. Its tests pin the limit
+  and the files it reads.
 
 ## 17. The driver reads CBMC's report with stdx's json (2026-12-17)
 

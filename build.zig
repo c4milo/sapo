@@ -176,6 +176,7 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run the lint, the unit tests and the format check");
     if (b.lazyDependency("pepegrillo", .{})) |pepegrillo| {
         test_step.dependOn(add_lint_step(b, pepegrillo.module("pepegrillo")));
+        test_step.dependOn(add_lint_tests(b, pepegrillo.module("pepegrillo")));
     }
     const library_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/sapo.zig"),
@@ -242,22 +243,36 @@ pub fn build(b: *std.Build) void {
 }
 
 /// `zig build lint`: pepegrillo's cognitive-complexity score of each function and `test` block, at
-/// the threshold of CLAUDE.md (decision 16).
+/// the threshold of CLAUDE.md, and its count of the lines of each file (decision 16).
 fn add_lint_step(b: *std.Build, pepegrillo: *std.Build.Module) *std.Build.Step {
-    const complexity = b.addExecutable(.{
-        .name = "cognitive_complexity",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/cognitive_complexity.zig"),
-            .target = b.graph.host,
-            .optimize = .Debug,
-            .imports = &.{.{ .name = "pepegrillo", .module = pepegrillo }},
-        }),
-    });
-    const run = b.addRunArtifact(complexity);
-    run.addArgs(&.{ "--max", cognitive_complexity_max });
-    run.addFileArg(b.path("build.zig"));
-    for (source_directories) |directory| run.addDirectoryArg(b.path(directory));
-    const step = b.step("lint", "Score the cognitive complexity of each function");
-    step.dependOn(&run.step);
+    const step = b.step("lint", "Score the cognitive complexity of each function, and count the lines of each file");
+    const complexity = b.addRunArtifact(tool(b, pepegrillo, "cognitive_complexity"));
+    complexity.addArgs(&.{ "--max", cognitive_complexity_max });
+    const file_length = b.addRunArtifact(tool(b, pepegrillo, "file_length"));
+    for ([_]*std.Build.Step.Run{ complexity, file_length }) |run| {
+        run.addFileArg(b.path("build.zig"));
+        for (source_directories) |directory| run.addDirectoryArg(b.path(directory));
+        step.dependOn(&run.step);
+    }
     return step;
+}
+
+/// The tests of `tools/file_length.zig`, which pin the limit and the files the rule reads.
+fn add_lint_tests(b: *std.Build, pepegrillo: *std.Build.Module) *std.Build.Step {
+    const tests = b.addTest(.{ .root_module = tool_module(b, pepegrillo, "file_length") });
+    return &b.addRunArtifact(tests).step;
+}
+
+/// The program `tools/<name>.zig`, which pepegrillo's code runs.
+fn tool(b: *std.Build, pepegrillo: *std.Build.Module, comptime name: []const u8) *std.Build.Step.Compile {
+    return b.addExecutable(.{ .name = name, .root_module = tool_module(b, pepegrillo, name) });
+}
+
+fn tool_module(b: *std.Build, pepegrillo: *std.Build.Module, comptime name: []const u8) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path("tools/" ++ name ++ ".zig"),
+        .target = b.graph.host,
+        .optimize = .Debug,
+        .imports = &.{.{ .name = "pepegrillo", .module = pepegrillo }},
+    });
 }
