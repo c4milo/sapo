@@ -126,6 +126,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   600 by default, and the verdict is NOT DECIDED (decision 11).
 - `--drop-unused-functions` removes the functions that the proof cannot call, so their properties
   are not in the report.
+- The driver reads CBMC's JSON with stdx's json decoder, into a tree of values with no recursion
+  (decision 17). A report that the decoder refuses, or that CBMC cut short, gives no verdict.
 - The driver reads each property's status and its trace. The inputs are the return values of the
   `sapo_nondet_` functions in the trace, at the Zig line of their call. The report joins the
   inputs of one type from one line, as `sapo.any([32]u8)` gives, into one line.
@@ -145,8 +147,9 @@ gives the proof the values that CBMC chose, and the proof runs natively under `z
 - In a replay, `assume` and `assert` panic when their condition is false, and `cover` does
   nothing. A replay that takes more values than it holds panics, and so does a proof that ends.
 - The driver writes one replay for each proof that fails, against `should_fail` alone, and only
-  for a Zig safety check, an assert or a contract's `ensures`. CBMC's own checks, such as a pointer check or an unwinding
-  assertion, are not in the native code, and inline assembly runs there as the CPU runs it.
+  for a Zig safety check, an assert or a contract's `ensures`. CBMC's own checks, such as a
+  pointer check or an unwinding assertion, are not in the native code. Inline assembly runs there
+  as the CPU runs it.
 - `add_replays` builds the proof file's tests for the host in Debug and runs them.
 
 ## 9. Stubs and contracts

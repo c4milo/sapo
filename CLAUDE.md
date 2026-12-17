@@ -19,8 +19,9 @@ that fail it. Home: github.com/c4milo/sapo.
 - **The C backend's text is an interface that sapo does not own.** Each fact the driver reads from
   that text is in docs/design.md §3, with the Zig version it holds for. A Zig update checks each
   fact again, and a test pins each one.
-- **Few dependencies.** pepegrillo is a lazy dependency that only sapo's own `zig build test`
-  fetches (decision 16). CBMC is a program on PATH, never a package.
+- **Few dependencies.** The driver reads CBMC's JSON with stdx's json decoder (decision 17).
+  pepegrillo is a lazy dependency that only sapo's own `zig build test` fetches (decision 16).
+  CBMC is a program on PATH, never a package.
 
 ## Behaviour is part of the interface
 
@@ -85,7 +86,8 @@ does not compile counts as neither.
   the C, `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig
   line, `checks.zig` and `assembly.zig` rewrite statements, `stubs.zig` reads the stubs and writes
   their jumps, `rewrite.zig` writes the C that CBMC reads, `cbmc.zig` runs CBMC and reads its
-  JSON, `report.zig` writes the report, and `replay.zig` writes the test that replays a failure.
+  JSON from the tree that `cbmc_json.zig` builds, `report.zig` writes the report, and
+  `replay.zig` writes the test that replays a failure.
 - `examples/`: proofs that show each feature, and `examples/contract.zig` shows stubs and
   contracts. `zig build examples` runs them, and each must give the result it expects. It also
   runs each replay test of `examples/replay.zig`, which must stop with the panic that `build.zig`

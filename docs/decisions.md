@@ -199,3 +199,19 @@ pinned at the commit that stdx pins.
 - sapo's build returns before the lint when it is a dependency, as pepegrillo's and stdx's builds
   do. A project that proves its code with sapo does not fetch pepegrillo.
 
+## 17. The driver reads CBMC's report with stdx's json (2026-12-17)
+
+The driver reads CBMC's JSON with stdx's json decoder, and not with `std.json`. stdx is a
+dependency of sapo, pinned at a commit of stdx's main. `cbmc_json.zig` builds a tree of values
+from the decoder's tokens, and `cbmc.zig` reads the properties and the trace from it.
+
+- The owner ruled this. stdx keeps one copy of each algorithm, with its own tests, so a second
+  JSON reader in the owner's projects can drift from it.
+- stdx's typed `ValueDecoder` decodes only arrays of a fixed length. A report holds arrays of any
+  length, so the tree comes from `TextReader`'s tokens.
+- stdx already depends on sapo, so each pins an older commit of the other. A build of stdx's
+  proofs fetches a second copy of stdx. stdx's build returns before its own steps when it is a
+  dependency, so that copy fetches no further copy of sapo.
+- `main` reads the CPU features once when the driver starts, as stdx asks of each program, and
+  passes them to the decoder.
+

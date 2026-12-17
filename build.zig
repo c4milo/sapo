@@ -149,6 +149,8 @@ const source_directories = [_][]const u8{ "src", "examples", "tools" };
 
 pub fn build(b: *std.Build) void {
     const module = b.addModule("sapo", .{ .root_source_file = b.path("src/sapo.zig") });
+    // The driver reads CBMC's report with stdx's json decoder (decision 17).
+    const stdx = b.dependency("stdx", .{ .target = b.graph.host, .release = true }).module("stdx");
 
     // The driver runs on the machine that runs the build, whatever target a dependent builds for.
     const driver = b.addExecutable(.{
@@ -157,6 +159,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("src/driver/main.zig"),
             .target = b.graph.host,
             .optimize = .ReleaseSafe,
+            .imports = &.{.{ .name = "stdx", .module = stdx }},
         }),
     });
     b.installArtifact(driver);
@@ -177,6 +180,7 @@ pub fn build(b: *std.Build) void {
     const driver_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/driver/main.zig"),
         .target = b.graph.host,
+        .imports = &.{.{ .name = "stdx", .module = stdx }},
     }) });
     test_step.dependOn(&b.addRunArtifact(driver_tests).step);
     for (refused_cases) |case| {

@@ -10,6 +10,7 @@ const report = @import("report.zig");
 const rewrite = @import("rewrite.zig");
 const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
+const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
 /// The longest C file the driver reads.
 pub const c_len_max = 1024 * 1024 * 1024;
@@ -63,6 +64,8 @@ pub const Context = struct {
     io: Io,
     out: *Io.Writer,
     errors: *Io.Writer,
+    /// The CPU features that `main` read once when the driver started, for stdx's json decoder.
+    features: CpuFeatures,
 };
 
 pub fn main(init: std.process.Init) !void {
@@ -72,7 +75,13 @@ pub fn main(init: std.process.Init) !void {
     var error_buffer: [output_buffer_len]u8 = undefined;
     var out = Io.File.stdout().writerStreaming(init.io, &output_buffer);
     var errors = Io.File.stderr().writerStreaming(init.io, &error_buffer);
-    const context: Context = .{ .arena = arena, .io = init.io, .out = &out.interface, .errors = &errors.interface };
+    const context: Context = .{
+        .arena = arena,
+        .io = init.io,
+        .out = &out.interface,
+        .errors = &errors.interface,
+        .features = .detect(),
+    };
     const status = try run(&context, if (all_arguments.len == 0) all_arguments else all_arguments[1..]);
     try errors.interface.flush();
     try out.interface.flush();
@@ -244,7 +253,7 @@ fn run_proofs(
     for (selected, 0..) |proof, index| {
         while (runs.started < selected.len and runs.started < index + runs.jobs) {
             const next = selected[runs.started];
-            runs.start(try cbmc_options(arena, arguments, rewritten_path, next));
+            runs.start(try cbmc_options(arena, arguments, context.features, rewritten_path, next));
         }
         const proved = runs.finish(index) catch |failure| {
             runs.cancel(index + 1);
@@ -292,7 +301,13 @@ fn jobs_of(arguments: Arguments) u32 {
     return @intCast(@min(count, std.math.maxInt(u32)));
 }
 
-fn cbmc_options(arena: Allocator, arguments: Arguments, c_path: []const u8, proof: manifest.Proof) Allocator.Error!cbmc.Options {
+fn cbmc_options(
+    arena: Allocator,
+    arguments: Arguments,
+    features: CpuFeatures,
+    c_path: []const u8,
+    proof: manifest.Proof,
+) Allocator.Error!cbmc.Options {
     return .{
         .program = arguments.cbmc_program,
         .c_path = c_path,
@@ -303,6 +318,7 @@ fn cbmc_options(arena: Allocator, arguments: Arguments, c_path: []const u8, proo
         .timeout_seconds = arguments.timeout_seconds,
         .solver = proof.solver orelse arguments.solver,
         .defines = proof.defines,
+        .features = features,
     };
 }
 
@@ -392,6 +408,7 @@ test {
     _ = rewrite;
     _ = stubs;
     _ = @import("assembly.zig");
+    _ = @import("cbmc_json.zig");
     _ = @import("checks.zig");
     _ = @import("lines.zig");
     _ = @import("locate.zig");
@@ -416,11 +433,11 @@ test "cbmc_options takes the solver of the proof first, then the solver of the a
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const arguments: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib", .solver = .kissat };
-    const chosen = try cbmc_options(arena, arguments, "p.sapo.c", .{ .name = "proof_a", .unwind = 4, .should_fail = false, .solver = .cadical });
+    const chosen = try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_a", .unwind = 4, .should_fail = false, .solver = .cadical });
     try testing.expectEqual(.cadical, chosen.solver);
     try testing.expectEqualStrings("sapo_proof_a", chosen.entry);
     try testing.expectEqual(4, chosen.unwind.?);
-    const left = try cbmc_options(arena, arguments, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false });
+    const left = try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false });
     try testing.expectEqual(.kissat, left.solver);
 }
 
@@ -480,7 +497,7 @@ test "Runs runs up to jobs programs at once, and gives each result by its index"
     const count = 4;
     var runs: Runs = try .init(arena, testing.io, count, count);
     const started = Io.Timestamp.now(testing.io, .awake);
-    for (0..count) |_| runs.start(.{ .program = "/bin/sh", .c_path = script, .zig_lib = root, .entry = "sapo_proof_a" });
+    for (0..count) |_| runs.start(.{ .program = "/bin/sh", .c_path = script, .zig_lib = root, .entry = "sapo_proof_a", .features = .{} });
     for (0..count) |index| {
         const proved = try runs.finish(index);
         try testing.expect(!proved.outcome.complete);

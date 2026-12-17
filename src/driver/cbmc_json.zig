@@ -1,0 +1,167 @@
+//! The tree of the JSON values in CBMC's report, read with stdx's json decoder (decision 17).
+//!
+//! `cbmc.zig` reads the properties and the trace from this tree. stdx's decoder gives one token
+//! a call and keeps no value, so this file builds the tree from the tokens, with no recursion.
+
+const std = @import("std");
+const assert = std.debug.assert;
+const Allocator = std.mem.Allocator;
+const stdx = @import("stdx");
+const json = stdx.encoding.json;
+const CpuFeatures = stdx.platform.CpuFeatures;
+
+/// One JSON value (RFC 8259 §3). Each string, name and number is a copy in the arena that
+/// `parse` takes, so the tree stays valid after the report's text goes.
+pub const Value = union(enum) {
+    object: []const Member,
+    array: []const Value,
+    string: []const u8,
+    /// The number's text, as the report writes it.
+    number: []const u8,
+    boolean: bool,
+    null,
+
+    /// The value of the member `name`, or null when `value` is not an object or has no member of
+    /// that name. Of two members with one name, the first wins.
+    pub fn get(value: Value, name: []const u8) ?Value {
+        if (value != .object) return null;
+        for (value.object) |member| {
+            if (std.mem.eql(u8, member.name, name)) return member.value;
+        }
+        return null;
+    }
+};
+
+pub const Member = struct {
+    name: []const u8,
+    value: Value,
+};
+
+/// A refusal of the text by stdx's decoder, or an arena that is full.
+pub const Error = json.TextReader.Error || Allocator.Error;
+
+/// An object or an array that `parse` reads, with the members or the values it has read so far.
+const Open = struct {
+    is_object: bool,
+    members: std.ArrayList(Member) = .empty,
+    values: std.ArrayList(Value) = .empty,
+    /// The name of the member whose value comes next, in an object.
+    name: []const u8 = "",
+};
+
+/// The tree of `text`, one JSON text (RFC 8259 §2). `features` are the CPU features that the
+/// program read once when it started.
+pub fn parse(arena: Allocator, text: []const u8, features: CpuFeatures) Error!Value {
+    // An unescaped string is never longer than the text that holds it.
+    const storage = try arena.alloc(u8, text.len);
+    var reader: json.TextReader = .init(text, storage, .text, features);
+    // A reader of one text always starts it.
+    const started = reader.next_text();
+    assert(started);
+    var open: std.ArrayList(Open) = .empty;
+    var root: ?Value = null;
+    while (try reader.next()) |item| {
+        const value = try take(arena, &open, item) orelse continue;
+        if (open.items.len == 0) {
+            root = value;
+        } else {
+            try add(arena, &open.items[open.items.len - 1], value);
+        }
+    }
+    // The decoder refuses a text that ends before its value does.
+    return root.?;
+}
+
+/// Takes one token. Returns the value that the token ends, or null when the token opens an object
+/// or an array, or names a member.
+fn take(arena: Allocator, open: *std.ArrayList(Open), item: json.TextReader.Item) Allocator.Error!?Value {
+    switch (item) {
+        .begin_object, .begin_array => {
+            try open.append(arena, .{ .is_object = item == .begin_object });
+            // The decoder refuses a text that nests deeper than its limit.
+            assert(open.items.len <= json.constants.depth_max);
+            return null;
+        },
+        .name => |octets| {
+            open.items[open.items.len - 1].name = try arena.dupe(u8, octets);
+            return null;
+        },
+        // The decoder ends only an object or an array that it opened.
+        .end_object => return .{ .object = open.pop().?.members.items },
+        .end_array => return .{ .array = open.pop().?.values.items },
+        .string => |octets| return .{ .string = try arena.dupe(u8, octets) },
+        .number => |octets| return .{ .number = try arena.dupe(u8, octets) },
+        .true => return .{ .boolean = true },
+        .false => return .{ .boolean = false },
+        .null => return .null,
+    }
+}
+
+/// Adds `value` to the object or the array that holds it. In an object, the last name names it.
+fn add(arena: Allocator, container: *Open, value: Value) Allocator.Error!void {
+    if (container.is_object) {
+        try container.members.append(arena, .{ .name = container.name, .value = value });
+    } else {
+        try container.values.append(arena, value);
+    }
+}
+
+// Tests.
+
+const testing = std.testing;
+
+test "parse reads each kind of value, and get finds a member by its name" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const text =
+        \\[{"name": "sapo", "count": 12, "on": true, "off": false, "none": null, "": "blank",
+        \\  "list": ["a", {"inner": []}], "empty": {}}]
+        \\
+    ;
+    const root = try parse(arena_state.allocator(), text, .{});
+    try testing.expectEqual(1, root.array.len);
+    const object = root.array[0];
+    try testing.expectEqualStrings("sapo", object.get("name").?.string);
+    try testing.expectEqualStrings("12", object.get("count").?.number);
+    try testing.expect(object.get("on").?.boolean);
+    try testing.expect(!object.get("off").?.boolean);
+    try testing.expectEqual(.null, std.meta.activeTag(object.get("none").?));
+    const list = object.get("list").?.array;
+    try testing.expectEqual(2, list.len);
+    try testing.expectEqualStrings("a", list[0].string);
+    try testing.expectEqual(0, list[1].get("inner").?.array.len);
+    try testing.expectEqual(0, object.get("empty").?.object.len);
+    try testing.expectEqualStrings("blank", object.get("").?.string);
+    try testing.expectEqual(null, object.get("missing"));
+    try testing.expectEqual(null, list[0].get("name"));
+}
+
+test "parse copies an escaped name and an escaped string out of the decoder's storage" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const root = try parse(arena_state.allocator(), "{\"x\\ty\": \"a\\nb\", \"second\": \"c\\td\"}", .{});
+    try testing.expectEqualStrings("x\ty", root.object[0].name);
+    try testing.expectEqualStrings("a\nb", root.get("x\ty").?.string);
+    try testing.expectEqualStrings("c\td", root.get("second").?.string);
+}
+
+test "parse keeps a string almost as long as the text" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const root = try parse(arena_state.allocator(), "\"a\\tbcdefgh\"", .{});
+    try testing.expectEqualStrings("a\tbcdefgh", root.string);
+}
+
+test "parse refuses a text that is empty, cut short or not JSON" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try expect_refused(arena, "");
+    try expect_refused(arena, "[{\"a\": 1}");
+    try expect_refused(arena, "CBMC version 6.11.0");
+    try expect_refused(arena, "[] []");
+}
+
+fn expect_refused(arena: Allocator, text: []const u8) !void {
+    if (parse(arena, text, .{})) |_| return error.TestExpectedError else |_| {}
+}

@@ -3,7 +3,8 @@
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const json = std.json;
+const json = @import("cbmc_json.zig");
+const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
 /// The most bytes of CBMC's output the driver reads. A trace of a large proof is long.
 pub const output_len_max = 1024 * 1024 * 1024;
@@ -29,6 +30,8 @@ pub const Options = struct {
     solver: Solver = solver_default,
     /// The macros CBMC defines before it reads the C, as `-D` takes them: one for each stub.
     defines: []const []const u8 = &.{},
+    /// The CPU features that the driver read when it started, for stdx's json decoder.
+    features: CpuFeatures,
 };
 
 /// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC knows Kissat
@@ -141,7 +144,7 @@ pub fn run(arena: Allocator, io: Io, options: Options) RunError!Outcome {
         error.Timeout => return .{ .properties = &.{}, .errors = &.{timeout_message}, .complete = false },
         else => return failure,
     };
-    var outcome = parse(arena, result.stdout) catch |failure| switch (failure) {
+    var outcome = parse(arena, result.stdout, options.features) catch |failure| switch (failure) {
         error.OutOfMemory => return error.OutOfMemory,
         else => Outcome{ .properties = &.{}, .errors = &.{}, .complete = false },
     };
@@ -155,15 +158,15 @@ pub fn run(arena: Allocator, io: Io, options: Options) RunError!Outcome {
 }
 
 /// Reads the report that `cbmc --json-ui --trace` writes.
-pub fn parse(arena: Allocator, text: []const u8) !Outcome {
-    const root = try json.parseFromSliceLeaky(json.Value, arena, text, .{});
+pub fn parse(arena: Allocator, text: []const u8, features: CpuFeatures) !Outcome {
+    const root = try json.parse(arena, text, features);
     if (root != .array) return error.ReportMalformed;
     var properties: std.ArrayList(Property) = .empty;
     var errors: std.ArrayList([]const u8) = .empty;
     var complete = false;
-    for (root.array.items) |message| {
+    for (root.array) |message| {
         if (message != .object) continue;
-        if (message.object.get("result")) |result| {
+        if (message.get("result")) |result| {
             complete = true;
             try parse_result(arena, result, &properties);
         }
@@ -175,7 +178,7 @@ pub fn parse(arena: Allocator, text: []const u8) !Outcome {
 /// Appends each property of a `result` message to `properties`.
 fn parse_result(arena: Allocator, result: json.Value, properties: *std.ArrayList(Property)) !void {
     if (result != .array) return error.ReportMalformed;
-    for (result.array.items) |entry| try properties.append(arena, try parse_property(arena, entry));
+    for (result.array) |entry| try properties.append(arena, try parse_property(arena, entry));
 }
 
 /// The text of a message whose type is ERROR, or null for another message.
@@ -201,7 +204,7 @@ fn parse_property(arena: Allocator, entry: json.Value) !Property {
         .trace = &.{},
     };
     parse_description(&property, description);
-    if (entry.object.get("trace")) |trace| property.trace = try parse_trace(arena, trace);
+    if (entry.get("trace")) |trace| property.trace = try parse_trace(arena, trace);
     return property;
 }
 
@@ -213,7 +216,7 @@ const Place = struct {
 
 /// The `sourceLocation` of a property or a step, or an empty place when it has none.
 fn place_of(entry: json.Value) Place {
-    const location = entry.object.get("sourceLocation") orelse return .{};
+    const location = entry.get("sourceLocation") orelse return .{};
     return .{
         .path = string_of(location, "file") orelse "",
         .line = number_of(location, "line"),
@@ -234,7 +237,7 @@ fn parse_description(property: *Property, description: []const u8) void {
 fn parse_trace(arena: Allocator, trace: json.Value) ![]const Step {
     if (trace != .array) return &.{};
     var steps: std.ArrayList(Step) = .empty;
-    for (trace.array.items) |entry| {
+    for (trace.array) |entry| {
         if (entry != .object or bool_of(entry, "hidden")) continue;
         if (parse_step(entry)) |step| try steps.append(arena, step);
     }
@@ -255,7 +258,7 @@ fn parse_step(entry: json.Value) ?Step {
 
 /// A call or a return step: its function is the function that the step enters or leaves.
 fn parse_call(entry: json.Value, step: Step, kind: Step.Kind) ?Step {
-    const function = entry.object.get("function") orelse return null;
+    const function = entry.get("function") orelse return null;
     var call = with_kind(step, kind);
     call.function = string_of(function, "identifier") orelse return null;
     return call;
@@ -264,7 +267,7 @@ fn parse_call(entry: json.Value, step: Step, kind: Step.Kind) ?Step {
 fn parse_assignment(entry: json.Value, step: Step) ?Step {
     var assignment = with_kind(step, .assignment);
     assignment.lhs = string_of(entry, "lhs") orelse return null;
-    const value = entry.object.get("value") orelse return null;
+    const value = entry.get("value") orelse return null;
     assignment.value = string_of(value, "data") orelse "";
     assignment.binary = string_of(value, "binary") orelse "";
     return assignment;
@@ -291,8 +294,7 @@ fn status_of(text: []const u8) Status {
 }
 
 fn string_of(value: json.Value, key: []const u8) ?[]const u8 {
-    if (value != .object) return null;
-    const field = value.object.get(key) orelse return null;
+    const field = value.get(key) orelse return null;
     return if (field == .string) field.string else null;
 }
 
@@ -302,9 +304,8 @@ fn number_of(value: json.Value, key: []const u8) u32 {
 }
 
 fn bool_of(value: json.Value, key: []const u8) bool {
-    if (value != .object) return false;
-    const field = value.object.get(key) orelse return false;
-    return field == .bool and field.bool;
+    const field = value.get(key) orelse return false;
+    return field == .boolean and field.boolean;
 }
 
 // Tests.
@@ -314,7 +315,7 @@ const testing = std.testing;
 test "argv passes the unwind bound and the unwinding assertions together" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .unwind = 7 });
+    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .unwind = 7, .features = .{} });
     const joined = try std.mem.join(arena_state.allocator(), " ", arguments);
     try testing.expectEqualStrings("cbmc p.c -I /lib --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --unwind 7 --unwinding-assertions --object-bits 16 --sat-solver minisat2", joined);
 }
@@ -322,7 +323,7 @@ test "argv passes the unwind bound and the unwinding assertions together" {
 test "argv names the solver as CBMC's --sat-solver takes it" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .solver = .cadical });
+    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .solver = .cadical, .features = .{} });
     try testing.expectEqualStrings("--sat-solver", arguments[arguments.len - 2]);
     try testing.expectEqualStrings("cadical", arguments[arguments.len - 1]);
 }
@@ -330,7 +331,7 @@ test "argv names the solver as CBMC's --sat-solver takes it" {
 test "argv passes each macro of a stub after -D" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .defines = &.{ "SAPO_STUB_a=b", "SAPO_STUB_c=d" } });
+    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .defines = &.{ "SAPO_STUB_a=b", "SAPO_STUB_c=d" }, .features = .{} });
     const joined = try std.mem.join(arena_state.allocator(), " ", arguments[arguments.len - 4 ..]);
     try testing.expectEqualStrings("-D SAPO_STUB_a=b -D SAPO_STUB_c=d", joined);
 }
@@ -359,7 +360,7 @@ test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {
         \\ ]},
         \\ {"cProverStatus": "failure"}]
     ;
-    const outcome = try parse(arena_state.allocator(), text);
+    const outcome = try parse(arena_state.allocator(), text, .{});
     try testing.expect(outcome.complete);
     try testing.expectEqual(2, outcome.properties.len);
     const overflow = outcome.properties[0];
@@ -398,6 +399,7 @@ test "run stops a program that runs past its time, and names the time limit" {
         .zig_lib = root,
         .entry = "sapo_proof_a",
         .timeout_seconds = 1,
+        .features = .{},
     });
     const elapsed = started.durationTo(Io.Timestamp.now(testing.io, .awake));
     try testing.expect(!outcome.complete);
