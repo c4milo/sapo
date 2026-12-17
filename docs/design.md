@@ -142,6 +142,9 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - The driver reads each property's status and its trace. The inputs are the return values of the
   `sapo_nondet_` functions in the trace, at the Zig line of their call. The report joins the
   inputs of one type from one line, as `sapo.any([32]u8)` gives, into one line.
+- CBMC writes some integers as the C expression that gave them, as
+  `sizeof(struct arr_10_u8_1286) /*10ul*/`. So the report writes an unsigned input as the decimal
+  of its bits, which are exact.
 - A proof's verdict is PROVED when each property holds, and FAILED when one fails. A proof with
   `should_fail` expects FAILED. A cover takes no part in the verdict.
 

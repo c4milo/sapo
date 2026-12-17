@@ -237,7 +237,7 @@ fn inputs_of(arena: Allocator, trace: []const cbmc.Step) ![]const Input {
         if (step.kind != .assignment or !std.mem.startsWith(u8, step.lhs, value_prefix)) continue;
         try inputs.append(arena, .{
             .type_name = step.lhs[value_prefix.len..],
-            .value = literal(step.value),
+            .value = try value_text(arena, step.lhs[value_prefix.len..], step.value, step.binary),
             .binary = step.binary,
             .path = if (call) |known| known.path else "",
             .line = if (call) |known| known.line else 0,
@@ -288,6 +288,16 @@ fn write_calls(out: *Io.Writer, locator: *Locator, cwd: []const u8, property: cb
         path = call.path;
         line = call.line;
     }
+}
+
+/// The text of an input: the decimal of the bits of an unsigned integer, and CBMC's text of a
+/// `bool`. CBMC writes some integers as the C expression that gave them, as
+/// `sizeof(struct arr_10_u8_1286) /*10ul*/`, but their bits are exact.
+fn value_text(arena: Allocator, type_name: []const u8, value: []const u8, binary: []const u8) Allocator.Error![]const u8 {
+    if (std.mem.startsWith(u8, type_name, "u")) {
+        if (hexadecimal(binary)) |number| return std.fmt.allocPrint(arena, "{d}", .{number});
+    }
+    return literal(value);
 }
 
 /// `value` without the suffix that CBMC writes after a C integer literal.
@@ -351,6 +361,31 @@ test "write_inputs joins the inputs of one call, and writes bytes in hexadecimal
     try testing.expectEqualStrings(
         \\    input u8 (2 values) = f1 0a at p.zig:4
         \\    input u32 = 7 (0x7) at p.zig:9
+        \\
+    , out.buffered());
+}
+
+test "write_inputs gives an integer from its bits where CBMC writes it as a C expression" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const long: cbmc.Step = .{ .kind = .call, .function = "sapo_nondet_u64", .path = "/w/p.zig", .line = 20 };
+    const short: cbmc.Step = .{ .kind = .call, .function = "sapo_nondet_u16", .path = "/w/p.zig", .line = 21 };
+    const flag: cbmc.Step = .{ .kind = .call, .function = "sapo_nondet_bool", .path = "/w/p.zig", .line = 22 };
+    const prefix = "goto_symex$$return_value$$sapo_nondet_";
+    const ten = "0000000000000000000000000000000000000000000000000000000000001010";
+    const trace = [_]cbmc.Step{
+        long,  .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = prefix ++ "u64", .value = "sizeof(struct arr_10_u8_1286) /*10ul*/ ", .binary = ten },
+        short, .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = prefix ++ "u16", .value = "3u", .binary = "0000000000000011" },
+        short, .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = prefix ++ "u16", .value = "sizeof(int [75]) /*300ul*/ ", .binary = "0000000100101100" },
+        flag,  .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = prefix ++ "bool", .value = "TRUE", .binary = "1" },
+    };
+    var buffer: [256]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try write_inputs(&out, arena_state.allocator(), "/w", &trace);
+    try testing.expectEqualStrings(
+        \\    input u64 = 10 (0xa) at p.zig:20
+        \\    input u16 (2 values) = 3, 300 at p.zig:21
+        \\    input bool = TRUE at p.zig:22
         \\
     , out.buffered());
 }
