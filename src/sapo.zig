@@ -32,7 +32,15 @@ pub const Options = struct {
     unwind: ?u32 = null,
     /// True when some input must make a check fail. The proof then passes when a check fails.
     should_fail: bool = false,
+    /// The SAT solver CBMC runs on the proof. Null takes the driver's `--solver`, MiniSat by
+    /// default. One solver can be much faster than another on one proof, so try each on a slow
+    /// proof.
+    solver: ?Solver = null,
 };
+
+/// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC knows Kissat
+/// only when its build includes Kissat.
+pub const Solver = enum { minisat, cadical, kissat };
 
 /// The prefix of a public declaration that is a proof.
 pub const proof_prefix = "proof_";
@@ -283,14 +291,15 @@ pub const panic = struct {
     }
 };
 
-/// The proofs of `Proofs`, one line each: the name, then `unwind=` and `should_fail=`. The proof
-/// root exports it as `sapo_manifest`, and the driver reads it from the C.
+/// The proofs of `Proofs`, one line each: the name, then `unwind=`, `should_fail=` and
+/// `solver=`. The proof root exports it as `sapo_manifest`, and the driver reads it from the C.
 pub fn manifest(comptime Proofs: type) []const u8 {
     comptime {
         var text: []const u8 = "";
         for (proof_names(Proofs)) |name| {
             const options = proof_options(Proofs, name);
-            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={}\n", .{ name, options.unwind, options.should_fail });
+            const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
+            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} solver={s}\n", .{ name, options.unwind, options.should_fail, solver });
         }
         return text;
     }
@@ -343,11 +352,11 @@ test "manifest lists each proof with its options" {
         pub fn proof_a() void {}
         pub const proof_a_options: Options = .{ .unwind = 9 };
         pub fn proof_b() void {}
-        pub const proof_b_options: Options = .{ .should_fail = true };
+        pub const proof_b_options: Options = .{ .should_fail = true, .solver = .cadical };
         pub fn helper() void {}
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=9 should_fail=false\nproof_b unwind=null should_fail=true\n",
+        "proof_a unwind=9 should_fail=false solver=null\nproof_b unwind=null should_fail=true solver=cadical\n",
         comptime manifest(Proofs),
     );
 }

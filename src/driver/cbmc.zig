@@ -25,7 +25,32 @@ pub const Options = struct {
     object_bits: u32 = object_bits_default,
     /// The seconds CBMC may run on the proof before the driver stops it; 0 for no limit.
     timeout_seconds: u32 = timeout_seconds_default,
+    /// The SAT solver CBMC runs.
+    solver: Solver = solver_default,
 };
+
+/// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC knows Kissat
+/// only when its build includes Kissat; Homebrew's CBMC 6.11.0 does not.
+pub const Solver = enum {
+    minisat,
+    cadical,
+    kissat,
+
+    /// The name CBMC's `--sat-solver` takes.
+    pub fn cbmc_name(solver: Solver) []const u8 {
+        return switch (solver) {
+            .minisat => "minisat2",
+            .cadical => "cadical",
+            .kissat => "kissat",
+        };
+    }
+};
+
+/// The solver of a proof that chooses none: CBMC's own default, MiniSat. On the proofs of stdx's
+/// `utf8` module it ran faster than CaDiCaL (decision 13).
+pub const solver_default: Solver = .minisat;
+
+pub const RunError = std.process.RunError || Allocator.Error;
 
 /// The default of `--object-bits`: 16, as Kani's. CBMC's own, 8, allows 256 objects, and a proof
 /// over a slice of 31 bytes already needs more.
@@ -39,7 +64,7 @@ pub const timeout_seconds_default = 600;
 pub const timeout_message = "no result before the time limit: give .unwind to each loop whose count depends on an input, or pass a larger --timeout";
 
 /// The command that runs CBMC on one proof.
-pub fn argv(arena: Allocator, options: Options) ![]const []const u8 {
+pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const u8 {
     var arguments: std.ArrayList([]const u8) = .empty;
     try arguments.appendSlice(arena, &.{
         options.program,           options.c_path,
@@ -54,6 +79,7 @@ pub fn argv(arena: Allocator, options: Options) ![]const []const u8 {
         try arguments.appendSlice(arena, &.{ "--unwind", try std.fmt.allocPrint(arena, "{d}", .{unwind}), "--unwinding-assertions" });
     }
     try arguments.appendSlice(arena, &.{ "--object-bits", try std.fmt.allocPrint(arena, "{d}", .{options.object_bits}) });
+    try arguments.appendSlice(arena, &.{ "--sat-solver", options.solver.cbmc_name() });
     return arguments.items;
 }
 
@@ -99,7 +125,7 @@ pub const Outcome = struct {
 };
 
 /// Runs CBMC and reads its report.
-pub fn run(arena: Allocator, io: Io, options: Options) !Outcome {
+pub fn run(arena: Allocator, io: Io, options: Options) RunError!Outcome {
     const timeout: Io.Timeout = if (options.timeout_seconds == 0) .none else .{
         .deadline = .fromNow(io, .{ .raw = .fromSeconds(options.timeout_seconds), .clock = .awake }),
     };
@@ -113,7 +139,7 @@ pub fn run(arena: Allocator, io: Io, options: Options) !Outcome {
         else => return failure,
     };
     var outcome = parse(arena, result.stdout) catch |failure| switch (failure) {
-        error.OutOfMemory => return failure,
+        error.OutOfMemory => return error.OutOfMemory,
         else => Outcome{ .properties = &.{}, .errors = &.{}, .complete = false },
     };
     if (!outcome.complete and result.stderr.len > 0) {
@@ -245,7 +271,15 @@ test "argv passes the unwind bound and the unwinding assertions together" {
     defer arena_state.deinit();
     const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .unwind = 7 });
     const joined = try std.mem.join(arena_state.allocator(), " ", arguments);
-    try testing.expectEqualStrings("cbmc p.c -I /lib --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --unwind 7 --unwinding-assertions --object-bits 16", joined);
+    try testing.expectEqualStrings("cbmc p.c -I /lib --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --unwind 7 --unwinding-assertions --object-bits 16 --sat-solver minisat2", joined);
+}
+
+test "argv names the solver as CBMC's --sat-solver takes it" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .solver = .cadical });
+    try testing.expectEqualStrings("--sat-solver", arguments[arguments.len - 2]);
+    try testing.expectEqualStrings("cadical", arguments[arguments.len - 1]);
 }
 
 test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {

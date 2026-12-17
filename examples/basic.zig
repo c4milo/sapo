@@ -69,7 +69,7 @@ pub fn proof_sum_of_short_slice() void {
     sapo.cover(total == 6 * 255, "the sum reaches its largest value");
 }
 
-pub const proof_sum_of_short_slice_options: sapo.Options = .{ .unwind = 7 };
+pub const proof_sum_of_short_slice_options: sapo.Options = .{ .unwind = 7, .solver = .cadical };
 
 pub fn proof_sort_orders_any_array() void {
     var values = sapo.any([5]u8);

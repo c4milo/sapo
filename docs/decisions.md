@@ -108,3 +108,26 @@ NOT DECIDED, with a hint to give the loop a bound. The owner ruled the time limi
   nothing. Two proofs of stdx hung so until they stated `.unwind`.
 - The limit is a deadline for the whole run of CBMC, not for each read of its output: CBMC writes
   progress messages, so a limit on each read could never expire.
+
+## 12. Proofs run at once, as many as the host has CPUs (2026-12-17)
+
+The driver runs one CBMC process for each proof, and runs up to `--jobs` of them at once. The
+default is the number of CPUs. The report still lists the proofs in the order of the proof file,
+so two runs print the same lines but for the times.
+
+- Kani runs one proof at a time unless `-j` asks for more. sapo runs them at once by default: a
+  proof file of many proofs is the common case, and CBMC runs on one thread.
+- On the M1 Pro, stdx's six proofs took 1 min 55 s one after another, and 1 min 13 s at once. Each
+  proof ran about 45% slower at once, since the runs share the cores and the memory.
+- A report in the order that the runs end would differ from run to run.
+
+## 13. Each proof can choose its SAT solver (2026-12-17)
+
+`.solver` in a proof's options chooses MiniSat, CaDiCaL or Kissat, as `#[kani::solver]` does.
+`--solver` chooses for the proofs that choose none, and MiniSat is the default.
+
+- MiniSat is CBMC's own default. On stdx's UTF-8 proofs it ran faster than CaDiCaL: 7 s against
+  17 s at 8 bytes. On another proof, another solver can be much faster.
+- Kissat works only with a CBMC whose build includes it. Homebrew's CBMC 6.11.0 does not, and
+  reports `unknown solver 'kissat'`, which the report shows.
+- Kani also takes any solver program, `bin=`. sapo leaves that out until a proof needs it.

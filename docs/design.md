@@ -105,7 +105,10 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 ## 7. CBMC
 
 - The driver runs `cbmc <file> -I <zig lib> --function sapo_<name> --arch x86_64 --os linux
-  --json-ui --trace --drop-unused-functions --object-bits 16`.
+  --json-ui --trace --drop-unused-functions --object-bits 16 --sat-solver <solver>`. The solver
+  is the proof's `.solver`, else `--solver`, else MiniSat (decision 13).
+- The driver runs up to `--jobs` CBMC processes at once, the number of CPUs by default, and
+  writes the report in the order of the proof file (decision 12).
 - A proof with `.unwind = n` adds `--unwind n --unwinding-assertions`. An unwinding assertion that
   fails reports `[unwind]` at the loop's line.
 - A proof with no `.unwind` lets CBMC unroll each loop until its condition is false. A loop whose

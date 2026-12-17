@@ -32,7 +32,14 @@ pub const ProofOptions = struct {
     object_bits: ?u32 = null,
     /// The seconds CBMC may run on one proof, 0 for no limit; null keeps the driver's, 600.
     timeout_seconds: ?u32 = null,
+    /// The SAT solver of each proof whose options choose none; null keeps the driver's, MiniSat.
+    solver: ?Solver = null,
+    /// The proofs CBMC proves at once; null keeps the driver's, the number of CPUs.
+    jobs: ?u32 = null,
 };
+
+/// The SAT solvers of `--solver`, as `sapo.Solver` names them.
+pub const Solver = enum { minisat, cadical, kissat };
 
 /// The parts of sapo that `add_proofs` uses: from sapo's own build, or from a dependency on it.
 const Parts = struct {
@@ -87,6 +94,8 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     run.addArg(b.fmt("--cbmc={s}", .{options.cbmc}));
     if (options.object_bits) |bits| run.addArg(b.fmt("--object-bits={d}", .{bits}));
     if (options.timeout_seconds) |seconds| run.addArg(b.fmt("--timeout={d}", .{seconds}));
+    if (options.solver) |solver| run.addArg(b.fmt("--solver={s}", .{@tagName(solver)}));
+    if (options.jobs) |jobs| run.addArg(b.fmt("--jobs={d}", .{jobs}));
     _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo");
     return run;
 }

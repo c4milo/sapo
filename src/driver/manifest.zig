@@ -4,11 +4,14 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+const Solver = @import("cbmc.zig").Solver;
 
 pub const Proof = struct {
     name: []const u8,
     unwind: ?u32,
     should_fail: bool,
+    /// The solver the proof chose, or null for the driver's.
+    solver: ?Solver = null,
 };
 
 pub const Error = error{ ManifestMissing, ManifestMalformed } || Allocator.Error;
@@ -86,6 +89,9 @@ fn parse_entry(entry: []const u8) Error!Proof {
             proof.unwind = if (std.mem.eql(u8, value, "null")) null else std.fmt.parseInt(u32, value, 10) catch return error.ManifestMalformed;
         } else if (std.mem.startsWith(u8, field, "should_fail=")) {
             proof.should_fail = std.mem.eql(u8, field["should_fail=".len..], "true");
+        } else if (std.mem.startsWith(u8, field, "solver=")) {
+            const value = field["solver=".len..];
+            proof.solver = if (std.mem.eql(u8, value, "null")) null else std.meta.stringToEnum(Solver, value) orelse return error.ManifestMalformed;
         } else return error.ManifestMalformed;
     }
     return proof;
@@ -101,7 +107,7 @@ test "parse reads each proof and its options" {
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
         \\zig_extern struct arr_71_u8_5596 const sapo_manifest;
-        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false\nproof_b unwind=null should_fail=true\n"};
+        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false solver=cadical\nproof_b unwind=null should_fail=true solver=null\n"};
     ;
     const proofs = try parse(arena_state.allocator(), c_text);
     try testing.expectEqual(2, proofs.len);
@@ -110,6 +116,8 @@ test "parse reads each proof and its options" {
     try testing.expect(!proofs[0].should_fail);
     try testing.expectEqual(null, proofs[1].unwind);
     try testing.expect(proofs[1].should_fail);
+    try testing.expectEqual(.cadical, proofs[0].solver.?);
+    try testing.expectEqual(null, proofs[1].solver);
 }
 
 test "parse reports a C file with no manifest" {

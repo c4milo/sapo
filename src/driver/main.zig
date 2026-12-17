@@ -34,6 +34,9 @@ const usage =
     \\  --work=<dir>        where the rewritten C goes (default: beside the C)
     \\  --object-bits=<n>   the bits of a pointer that CBMC gives to the object number (16)
     \\  --timeout=<s>       stop CBMC after this many seconds on one proof; 0 for no limit (600)
+    \\  --solver=<name>     the SAT solver of a proof that chooses none: minisat, cadical or
+    \\                      kissat (minisat)
+    \\  --jobs=<n>          the proofs CBMC proves at once (the number of CPUs)
     \\
     \\exit status: 0 when each proof gives the result it expects, 1 when one does not, 2 when
     \\the driver cannot run.
@@ -49,6 +52,9 @@ pub const Arguments = struct {
     work: ?[]const u8 = null,
     object_bits: u32 = cbmc.object_bits_default,
     timeout_seconds: u32 = cbmc.timeout_seconds_default,
+    solver: cbmc.Solver = cbmc.solver_default,
+    /// Null runs as many CBMC processes at once as the host has CPUs.
+    jobs: ?u32 = null,
 };
 
 pub const Context = struct {
@@ -82,7 +88,8 @@ pub fn run(context: *const Context, given: []const []const u8) !u8 {
             error.UnknownArgument => "an argument is not an option sapo knows",
             error.MissingC => "--c=<file.c> is missing",
             error.MissingZigLib => "--zig-lib=<dir> is missing",
-            error.InvalidNumber => "--object-bits and --timeout take a number",
+            error.InvalidNumber => "--object-bits and --timeout take a number, and --jobs a number above 0",
+            error.UnknownSolver => "--solver takes minisat, cadical or kissat",
         };
         try context.errors.print("sapo: {s}\n\n{s}", .{ reason, usage });
         return exit_unusable;
@@ -90,7 +97,14 @@ pub fn run(context: *const Context, given: []const []const u8) !u8 {
     return verify(context, arguments);
 }
 
-pub const ArgumentError = error{ ExpectedVerify, UnknownArgument, MissingC, MissingZigLib, InvalidNumber } || Allocator.Error;
+pub const ArgumentError = error{
+    ExpectedVerify,
+    UnknownArgument,
+    MissingC,
+    MissingZigLib,
+    InvalidNumber,
+    UnknownSolver,
+} || Allocator.Error;
 
 pub fn parse_arguments(arena: Allocator, given: []const []const u8) ArgumentError!Arguments {
     if (given.len == 0 or !std.mem.eql(u8, given[0], "verify")) return error.ExpectedVerify;
@@ -114,6 +128,12 @@ pub fn parse_arguments(arena: Allocator, given: []const []const u8) ArgumentErro
             arguments.object_bits = std.fmt.parseInt(u32, value, 10) catch return error.InvalidNumber;
         } else if (value_of(argument, "--timeout=")) |value| {
             arguments.timeout_seconds = std.fmt.parseInt(u32, value, 10) catch return error.InvalidNumber;
+        } else if (value_of(argument, "--solver=")) |value| {
+            arguments.solver = std.meta.stringToEnum(cbmc.Solver, value) orelse return error.UnknownSolver;
+        } else if (value_of(argument, "--jobs=")) |value| {
+            const jobs = std.fmt.parseInt(u32, value, 10) catch return error.InvalidNumber;
+            if (jobs == 0) return error.InvalidNumber;
+            arguments.jobs = jobs;
         } else return error.UnknownArgument;
     }
     if (arguments.c_path.len == 0) return error.MissingC;
@@ -162,32 +182,120 @@ fn verify(context: *const Context, arguments: Arguments) !u8 {
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = rewritten_path, .data = output.text });
 
     const cwd = try std.process.currentPathAlloc(io, arena);
+    const selected = try select(arena, proofs, arguments.proofs);
+    var runs: Runs = try .init(arena, io, selected.len, jobs_of(arguments));
     var passed: usize = 0;
-    var ran: usize = 0;
-    for (proofs) |proof| {
-        if (arguments.proofs.len > 0 and !contains(arguments.proofs, proof.name)) continue;
-        ran += 1;
-        const started = Io.Timestamp.now(io, .awake);
-        const outcome = cbmc.run(arena, io, .{
-            .program = arguments.cbmc_program,
-            .c_path = rewritten_path,
-            .zig_lib = arguments.zig_lib,
-            .entry = try std.mem.concat(arena, u8, &.{ "sapo_", proof.name }),
-            .unwind = proof.unwind,
-            .object_bits = arguments.object_bits,
-            .timeout_seconds = arguments.timeout_seconds,
-        }) catch |failure| {
+    for (selected, 0..) |proof, index| {
+        while (runs.started < selected.len and runs.started < index + runs.jobs) {
+            const next = selected[runs.started];
+            runs.start(try cbmc_options(arena, arguments, rewritten_path, next));
+        }
+        const proved = runs.finish(index) catch |failure| {
+            runs.cancel(index + 1);
             try context.errors.print("sapo: cannot run {s}: {s}\n", .{ arguments.cbmc_program, @errorName(failure) });
             return exit_unusable;
         };
-        const elapsed = started.durationTo(Io.Timestamp.now(io, .awake));
-        const seconds = @as(f64, @floatFromInt(elapsed.nanoseconds)) / std.time.ns_per_s;
-        const verdict = try report.write_proof(context.out, arena, &locator, cwd, proof, outcome, seconds);
+        const verdict = try report.write_proof(context.out, arena, &locator, cwd, proof, proved.outcome, proved.seconds);
+        runs.release(index);
         if (verdict.passes()) passed += 1;
         try context.out.flush();
     }
-    try context.out.print("sapo: {d} of {d} proofs gave the result they expect\n", .{ passed, ran });
-    return if (passed == ran) exit_success else exit_failed;
+    try context.out.print("sapo: {d} of {d} proofs gave the result they expect\n", .{ passed, selected.len });
+    return if (passed == selected.len) exit_success else exit_failed;
+}
+
+/// The proofs to run: those that `wanted` names, or each one when it names none.
+fn select(arena: Allocator, proofs: []const manifest.Proof, wanted: []const []const u8) Allocator.Error![]const manifest.Proof {
+    if (wanted.len == 0) return proofs;
+    var selected: std.ArrayList(manifest.Proof) = .empty;
+    for (proofs) |proof| {
+        if (contains(wanted, proof.name)) try selected.append(arena, proof);
+    }
+    return selected.items;
+}
+
+fn jobs_of(arguments: Arguments) u32 {
+    if (arguments.jobs) |jobs| return jobs;
+    const count = std.Thread.getCpuCount() catch 1;
+    return @intCast(@min(count, std.math.maxInt(u32)));
+}
+
+fn cbmc_options(arena: Allocator, arguments: Arguments, c_path: []const u8, proof: manifest.Proof) Allocator.Error!cbmc.Options {
+    return .{
+        .program = arguments.cbmc_program,
+        .c_path = c_path,
+        .zig_lib = arguments.zig_lib,
+        .entry = try std.mem.concat(arena, u8, &.{ "sapo_", proof.name }),
+        .unwind = proof.unwind,
+        .object_bits = arguments.object_bits,
+        .timeout_seconds = arguments.timeout_seconds,
+        .solver = proof.solver orelse arguments.solver,
+    };
+}
+
+/// What one run of CBMC gave, and the seconds it took.
+const Proved = struct {
+    outcome: cbmc.Outcome,
+    seconds: f64,
+};
+
+/// The runs of CBMC, at most `jobs` at once (decision 12). Each run has an arena of its own,
+/// since runs go on at once, and the report reads the runs in the order of the proofs.
+const Runs = struct {
+    io: Io,
+    jobs: u32,
+    arenas: []std.heap.ArenaAllocator,
+    futures: []Io.Future(cbmc.RunError!Proved),
+    /// The runs started so far: runs `0..started`.
+    started: usize = 0,
+
+    fn init(arena: Allocator, io: Io, count: usize, jobs: u32) Allocator.Error!Runs {
+        std.debug.assert(jobs > 0);
+        return .{
+            .io = io,
+            .jobs = jobs,
+            .arenas = try arena.alloc(std.heap.ArenaAllocator, count),
+            .futures = try arena.alloc(Io.Future(cbmc.RunError!Proved), count),
+        };
+    }
+
+    /// Starts the next run. A host with no room for another task runs it before this returns.
+    fn start(runs: *Runs, options: cbmc.Options) void {
+        std.debug.assert(runs.started < runs.futures.len);
+        const index = runs.started;
+        runs.arenas[index] = .init(std.heap.page_allocator);
+        const arena_state = &runs.arenas[index];
+        runs.futures[index] = runs.io.concurrent(prove, .{ arena_state, runs.io, options }) catch .{
+            .any_future = null,
+            .result = prove(arena_state, runs.io, options),
+        };
+        runs.started += 1;
+    }
+
+    fn finish(runs: *Runs, index: usize) cbmc.RunError!Proved {
+        std.debug.assert(index < runs.started);
+        return runs.futures[index].await(runs.io);
+    }
+
+    /// Frees what run `index` read, once the report holds it.
+    fn release(runs: *Runs, index: usize) void {
+        runs.arenas[index].deinit();
+    }
+
+    /// Stops each run from `first` on that started, and frees what each read.
+    fn cancel(runs: *Runs, first: usize) void {
+        for (first..runs.started) |index| {
+            if (runs.futures[index].cancel(runs.io)) |_| {} else |_| {}
+            runs.release(index);
+        }
+    }
+};
+
+fn prove(arena_state: *std.heap.ArenaAllocator, io: Io, options: cbmc.Options) cbmc.RunError!Proved {
+    const started = Io.Timestamp.now(io, .awake);
+    const outcome = try cbmc.run(arena_state.allocator(), io, options);
+    const elapsed = started.durationTo(Io.Timestamp.now(io, .awake));
+    return .{ .outcome = outcome, .seconds = @as(f64, @floatFromInt(elapsed.nanoseconds)) / std.time.ns_per_s };
 }
 
 fn has_proof(proofs: []const manifest.Proof, name: []const u8) bool {
@@ -213,4 +321,70 @@ test {
     _ = @import("checks.zig");
     _ = @import("lines.zig");
     _ = @import("locate.zig");
+}
+
+const testing = std.testing;
+
+test "parse_arguments reads the solver and the jobs, and refuses jobs of 0" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const arguments = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--solver=cadical", "--jobs=3" });
+    try testing.expectEqual(.cadical, arguments.solver);
+    try testing.expectEqual(3, arguments.jobs.?);
+    try testing.expectError(error.InvalidNumber, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--jobs=0" }));
+    try testing.expectError(error.UnknownSolver, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--solver=z3" }));
+}
+
+test "cbmc_options takes the solver of the proof first, then the solver of the arguments" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const arguments: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib", .solver = .kissat };
+    const chosen = try cbmc_options(arena, arguments, "p.sapo.c", .{ .name = "proof_a", .unwind = 4, .should_fail = false, .solver = .cadical });
+    try testing.expectEqual(.cadical, chosen.solver);
+    try testing.expectEqualStrings("sapo_proof_a", chosen.entry);
+    try testing.expectEqual(4, chosen.unwind.?);
+    const left = try cbmc_options(arena, arguments, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false });
+    try testing.expectEqual(.kissat, left.solver);
+}
+
+test "select keeps the proofs that the arguments name, in the order of the manifest" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const proofs: []const manifest.Proof = &.{
+        .{ .name = "proof_a", .unwind = null, .should_fail = false },
+        .{ .name = "proof_b", .unwind = null, .should_fail = false },
+        .{ .name = "proof_c", .unwind = null, .should_fail = false },
+    };
+    const selected = try select(arena_state.allocator(), proofs, &.{ "proof_c", "proof_a" });
+    try testing.expectEqual(2, selected.len);
+    try testing.expectEqualStrings("proof_a", selected[0].name);
+    try testing.expectEqualStrings("proof_c", selected[1].name);
+    try testing.expectEqual(3, (try select(arena_state.allocator(), proofs, &.{})).len);
+}
+
+test "Runs runs up to jobs programs at once, and gives each result by its index" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // /bin/sh runs the file in place of the C as a script: each run waits 1 s.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "wait.sh", .data = "sleep 1\n" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const script = try std.fs.path.join(arena, &.{ root, "wait.sh" });
+    const count = 4;
+    var runs: Runs = try .init(arena, testing.io, count, count);
+    const started = Io.Timestamp.now(testing.io, .awake);
+    for (0..count) |_| runs.start(.{ .program = "/bin/sh", .c_path = script, .zig_lib = root, .entry = "sapo_proof_a" });
+    for (0..count) |index| {
+        const proved = try runs.finish(index);
+        try testing.expect(!proved.outcome.complete);
+        try testing.expect(proved.seconds >= 0.9);
+        runs.release(index);
+    }
+    const elapsed = started.durationTo(Io.Timestamp.now(testing.io, .awake));
+    // One run after another takes 4 s.
+    try testing.expect(elapsed.nanoseconds < 3 * std.time.ns_per_s);
 }

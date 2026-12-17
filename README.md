@@ -49,8 +49,8 @@ Without `should_fail`, the same failure prints `error` and the run exits 1.
 - `sapo.assert(condition, "message")` is a property with its own message.
 - `sapo.cover(condition, "message")` asks whether `condition` can hold. The report says SATISFIED
   or UNSATISFIABLE, and the proof's verdict does not change.
-- `sapo.Options` holds `.unwind`, the most passes of any loop, and `.should_fail`, for a proof
-  that must fail.
+- `sapo.Options` holds `.unwind`, the most passes of any loop, `.should_fail`, for a proof that
+  must fail, and `.solver`, the SAT solver: `.minisat`, `.cadical` or `.kissat`.
 
 ## A proof file in a build
 
@@ -73,8 +73,9 @@ pub fn build(b: *std.Build) void {
 ```
 
 `add_proofs` also takes `.proofs`, to prove some proofs alone, `.cbmc`, the CBMC program,
-`.object_bits` and `.timeout_seconds`. A module in `.imports` must take its target from the
-module that imports it.
+`.object_bits`, `.timeout_seconds`, `.solver`, the solver of each proof that chooses none, and
+`.jobs`, the proofs CBMC proves at once, the number of CPUs by default. A module in `.imports`
+must take its target from the module that imports it.
 
 `zig build verify` needs CBMC on PATH. sapo was written against CBMC 6.11.0.
 
