@@ -36,6 +36,13 @@ pub const Options = struct {
     /// default. One solver can be much faster than another on one proof, so try each on a slow
     /// proof.
     solver: ?Solver = null,
+    /// The functions that the proof replaces: `sapo.stub(original, replacement)`, or the `stub` of
+    /// a contract (decision 15).
+    stubs: []const Stub = &.{},
+    /// The contract that the proof checks, as `&<contract>.check`: the body calls the contract's
+    /// `check`, as Kani's `#[kani::proof_for_contract]` marks a proof. A proof may use a
+    /// contract's stub only when a proof of the same file checks the contract.
+    contract: ?*const anyopaque = null,
 };
 
 /// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC knows Kissat
@@ -52,9 +59,19 @@ pub const export_prefix = "sapo_";
 /// the name of a C symbol, two hexadecimal digits for each byte.
 pub const message_len_max = 200;
 
-/// True in a proof build, whose root is sapo's proof root. In any other build, such as a test
-/// that calls `replay`, `any` takes its values from the replay (decision 14).
-const proof_build = @hasDecl(@import("root"), "sapo_proof_root");
+const sapo_replay = @import("sapo_replay.zig");
+const sapo_proofs = @import("sapo_proofs.zig");
+const sapo_contract = @import("sapo_contract.zig");
+const sapo_check = @import("sapo_check.zig");
+const proof_build = sapo_replay.proof_build;
+const replay_next = sapo_replay.replay_next;
+
+pub const replay = sapo_replay.replay;
+pub const Stub = sapo_contract.Stub;
+pub const stub = sapo_contract.stub;
+pub const Contract = sapo_contract.Contract;
+pub const manifest = sapo_proofs.manifest;
+pub const export_proofs = sapo_proofs.export_proofs;
 
 extern fn sapo_nondet_bool() bool;
 extern fn sapo_nondet_u8() u8;
@@ -137,7 +154,9 @@ pub inline fn assert(condition: bool, comptime message: []const u8) void {
         if (!condition) @panic("sapo.assert: " ++ message);
         return;
     }
-    const check = @extern(*const fn (bool) callconv(.c) void, .{ .name = check_symbol("sapo_assert_", message) });
+    // The call stays in this file: the driver maps an inline function of `sapo.` to its caller's
+    // line, so the property gets the line of the proof's call.
+    const check = @extern(*const fn (bool) callconv(.c) void, .{ .name = sapo_check.symbol(sapo_check.assert_prefix, message) });
     check(condition);
 }
 
@@ -145,25 +164,8 @@ pub inline fn assert(condition: bool, comptime message: []const u8) void {
 /// condition that no input makes true does not fail the proof.
 pub inline fn cover(condition: bool, comptime message: []const u8) void {
     if (!proof_build) return;
-    const check = @extern(*const fn (bool) callconv(.c) void, .{ .name = check_symbol("sapo_cover_", message) });
+    const check = @extern(*const fn (bool) callconv(.c) void, .{ .name = sapo_check.symbol(sapo_check.cover_prefix, message) });
     check(condition);
-}
-
-/// The C symbol of a check: `prefix`, then `message` in hexadecimal. The driver turns each call
-/// to it into one CBMC property at the call site, and reads the message back from the name.
-fn check_symbol(comptime prefix: []const u8, comptime message: []const u8) [:0]const u8 {
-    comptime {
-        if (message.len == 0) @compileError("sapo: a check needs a message");
-        if (message.len > message_len_max) @compileError("sapo: a check message is longer than message_len_max");
-        const digits = "0123456789abcdef";
-        var hex: [message.len * 2]u8 = undefined;
-        for (message, 0..) |byte, index| {
-            hex[index * 2] = digits[byte >> 4];
-            hex[index * 2 + 1] = digits[byte & 0x0f];
-        }
-        const symbol = prefix ++ hex ++ "";
-        return symbol;
-    }
 }
 
 inline fn any_unsigned(comptime Unsigned: type) Unsigned {
@@ -195,43 +197,6 @@ inline fn nondet(comptime Unsigned: type) Unsigned {
 inline fn nondet_bool() bool {
     if (!proof_build) return replay_next(u1) == 1;
     return sapo_nondet_bool();
-}
-
-/// The values of a replay, and how many the proof took.
-const Replay = struct {
-    values: []const u64 = &.{},
-    taken: usize = 0,
-};
-
-/// The replay that runs now. Only `replay` sets it, and a test runs one proof at a time.
-var replay_state: Replay = .{};
-
-fn replay_next(comptime Unsigned: type) Unsigned {
-    if (replay_state.taken == replay_state.values.len) {
-        @panic("sapo.replay: the proof takes more inputs than the replay holds, so the replay does not match the proof");
-    }
-    const value = replay_state.values[replay_state.taken];
-    replay_state.taken += 1;
-    return std.math.cast(Unsigned, value) orelse
-        @panic("sapo.replay: an input does not fit the type that the proof takes, so the replay does not match the proof");
-}
-
-/// Runs `proof` with `values`: the inputs of a failure, in the order the proof took them. The
-/// report of a failed proof prints a test that calls it, so that `zig test` runs the failure
-/// again with Zig's own checks, where a debugger can stop at it. The run must fail: a proof
-/// that ends is a panic too, since the replay did not give the failure (decision 14).
-pub fn replay(comptime proof: fn () void, values: []const u64) void {
-    const taken = replay_taken(proof, values);
-    std.debug.panic("sapo.replay: the proof took {d} of {d} inputs and ended with no failure", .{ taken, values.len });
-}
-
-/// Runs `proof` with `values`, and returns how many values it took.
-fn replay_taken(comptime proof: fn () void, values: []const u64) usize {
-    if (proof_build) @compileError("sapo.replay: a proof build cannot replay; call it from a test");
-    replay_state = .{ .values = values };
-    defer replay_state = .{};
-    proof();
-    return replay_state.taken;
 }
 
 inline fn any_enum(comptime T: type) T {
@@ -359,103 +324,9 @@ pub const panic = struct {
     }
 };
 
-/// The proofs of `Proofs`, one line each: the name, then `unwind=`, `should_fail=` and
-/// `solver=`. The proof root exports it as `sapo_manifest`, and the driver reads it from the C.
-pub fn manifest(comptime Proofs: type) []const u8 {
-    comptime {
-        var text: []const u8 = "";
-        for (proof_names(Proofs)) |name| {
-            const options = proof_options(Proofs, name);
-            const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
-            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} solver={s}\n", .{ name, options.unwind, options.should_fail, solver });
-        }
-        return text;
-    }
-}
-
-/// Exports each proof of `Proofs` as a C function named `sapo_<proof>`, the entry CBMC starts at.
-pub fn export_proofs(comptime Proofs: type) void {
-    comptime {
-        for (proof_names(Proofs)) |name| {
-            const Entry = struct {
-                fn run() callconv(.c) void {
-                    @field(Proofs, name)();
-                }
-            };
-            @export(&Entry.run, .{ .name = export_prefix ++ name });
-        }
-    }
-}
-
-fn proof_names(comptime Proofs: type) []const []const u8 {
-    comptime {
-        var names: []const []const u8 = &.{};
-        for (@typeInfo(Proofs).@"struct".decls) |decl| {
-            if (!std.mem.startsWith(u8, decl.name, proof_prefix)) continue;
-            if (std.mem.endsWith(u8, decl.name, options_suffix)) {
-                const proof = decl.name[0 .. decl.name.len - options_suffix.len];
-                if (!@hasDecl(Proofs, proof)) @compileError("sapo: " ++ decl.name ++ " names no proof " ++ proof);
-                continue;
-            }
-            const Proof = @TypeOf(@field(Proofs, decl.name));
-            if (Proof != fn () void) @compileError("sapo: proof " ++ decl.name ++ " must be fn () void, not " ++ @typeName(Proof));
-            names = names ++ .{decl.name};
-        }
-        return names;
-    }
-}
-
-fn proof_options(comptime Proofs: type, comptime name: []const u8) Options {
-    const options_name = name ++ options_suffix;
-    if (!@hasDecl(Proofs, options_name)) return .{};
-    return @field(Proofs, options_name);
-}
-
-test "check_symbol writes the message in hexadecimal after the prefix" {
-    try std.testing.expectEqualStrings("sapo_assert_6869", comptime check_symbol("sapo_assert_", "hi"));
-}
-
-test "manifest lists each proof with its options" {
-    const Proofs = struct {
-        pub fn proof_a() void {}
-        pub const proof_a_options: Options = .{ .unwind = 9 };
-        pub fn proof_b() void {}
-        pub const proof_b_options: Options = .{ .should_fail = true, .solver = .cadical };
-        pub fn helper() void {}
-    };
-    try std.testing.expectEqualStrings(
-        "proof_a unwind=9 should_fail=false solver=null\nproof_b unwind=null should_fail=true solver=cadical\n",
-        comptime manifest(Proofs),
-    );
-}
-
-test "replay gives any its values in the order the proof takes them" {
-    const Proof = struct {
-        var seen: [4]u64 = undefined;
-        fn run() void {
-            seen[0] = any(u8);
-            seen[1] = @intFromBool(any(bool));
-            seen[2] = any(u32);
-            seen[3] = @truncate(any(u128) >> 64);
-        }
-    };
-    try std.testing.expectEqual(5, replay_taken(Proof.run, &.{ 7, 1, 70000, 9, 3 }));
-    try std.testing.expectEqual([4]u64{ 7, 1, 70000, 9 }, Proof.seen);
-}
-
-test "replay gives a slice its elements, then its length" {
-    const Proof = struct {
-        var total: u32 = 0;
-        var len: usize = 0;
-        fn run() void {
-            var storage: [3]u8 = undefined;
-            const values = any_slice(u8, &storage);
-            len = values.len;
-            total = 0;
-            for (values) |value| total += value;
-        }
-    };
-    try std.testing.expectEqual(4, replay_taken(Proof.run, &.{ 5, 6, 7, 2 }));
-    try std.testing.expectEqual(2, Proof.len);
-    try std.testing.expectEqual(11, Proof.total);
+test {
+    _ = sapo_replay;
+    _ = sapo_proofs;
+    _ = sapo_contract;
+    _ = sapo_check;
 }

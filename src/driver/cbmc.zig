@@ -27,6 +27,8 @@ pub const Options = struct {
     timeout_seconds: u32 = timeout_seconds_default,
     /// The SAT solver CBMC runs.
     solver: Solver = solver_default,
+    /// The macros CBMC defines before it reads the C, as `-D` takes them: one for each stub.
+    defines: []const []const u8 = &.{},
 };
 
 /// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC knows Kissat
@@ -80,6 +82,7 @@ pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const 
     }
     try arguments.appendSlice(arena, &.{ "--object-bits", try std.fmt.allocPrint(arena, "{d}", .{options.object_bits}) });
     try arguments.appendSlice(arena, &.{ "--sat-solver", options.solver.cbmc_name() });
+    for (options.defines) |define| try arguments.appendSlice(arena, &.{ "-D", define });
     return arguments.items;
 }
 
@@ -280,6 +283,14 @@ test "argv names the solver as CBMC's --sat-solver takes it" {
     const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .solver = .cadical });
     try testing.expectEqualStrings("--sat-solver", arguments[arguments.len - 2]);
     try testing.expectEqualStrings("cadical", arguments[arguments.len - 1]);
+}
+
+test "argv passes each macro of a stub after -D" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .defines = &.{ "SAPO_STUB_a=b", "SAPO_STUB_c=d" } });
+    const joined = try std.mem.join(arena_state.allocator(), " ", arguments[arguments.len - 4 ..]);
+    try testing.expectEqualStrings("-D SAPO_STUB_a=b -D SAPO_STUB_c=d", joined);
 }
 
 test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {

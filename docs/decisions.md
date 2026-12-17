@@ -67,7 +67,7 @@ The build compiles for `x86_64-freestanding-none`, and CBMC runs with `--arch x8
 
 - The sizes of the types must match between the two: a `usize` of 64 bits in both.
 - `freestanding` needs no libc headers, and CBMC models no system call the proof could reach.
-- A module's code for another architecture is not checked (design §9).
+- A module's code for another architecture is not checked (design §10).
 
 ## 8. A message in the name of a symbol (2026-12-16)
 
@@ -148,3 +148,33 @@ concrete playback does the same.
   answer gives a compile error, not a wrong run.
 - A replay of CBMC's own checks would run with no failure, so the report gives none.
 
+
+## 15. Stubs and contracts (2026-12-17)
+
+A proof can replace a function with another in `.stubs`, as `#[kani::stub]` does. A contract,
+`sapo.Contract(function, Spec)`, holds a `requires` and an `ensures`, as `#[kani::requires]` and
+`#[kani::ensures]` do. A proof with `.contract = &<contract>.check` checks it, as
+`#[kani::proof_for_contract]` marks a proof. Another proof then puts the contract's `stub` in its
+`.stubs`, as `#[kani::stub_verified]` does (design §9).
+
+- The rewrite adds a jump at the top of each stubbed function's body, `return SAPO_STUB_<f>(...)`
+  under `#ifdef SAPO_STUB_<f>`. Each proof passes CBMC a `-D` for its own stubs, so one C file
+  serves each proof. A rewrite of the call sites would miss a call through a pointer, and a C file
+  for each proof would copy the program for each one.
+- Zig refuses `@export` of a function with Zig's calling convention. The proof root exports a
+  pointer to each function of a stub, and the driver reads the C name from the pointer's value.
+- The contract's `check` assumes `requires` and asserts `ensures`. Its stub asserts `requires`,
+  gives any value to each value that a mutable pointer or slice argument reaches, and assumes
+  `ensures`. Kani does the same with the places that `modifies` names.
+- sapo has no `modifies`. The stub cannot know what else the function writes, so a function that
+  writes a global, or through a pointer that an argument holds, is not sound to stub (design §10).
+  It has no `old` either: `ensures` sees the arguments after the call.
+- Options and stubs name a contract by the address of its `check`, not by its type. A field of
+  type `type` made the C backend write a struct whose size did not match its static assertion.
+- A proof may use a contract's stub only when a proof of the same file checks the contract, as
+  Kani refuses `stub_verified` with no `proof_for_contract`. Two stubs of one function in one proof
+  are a compile error too.
+- A failed clause reports `[requires]` or `[ensures]` at the first place on the call trail outside
+  sapo's contract code. A failed `requires` then names the line of the function under contract,
+  and a failed `ensures` names the call to `check`.
+- A native test cannot replace a function, so a proof with stubs prints no replay.

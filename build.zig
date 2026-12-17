@@ -131,6 +131,15 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     return run;
 }
 
+/// The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one.
+const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
+    .{ .name = "stub_twice", .error_text = "sapo: proof proof_a stubs one function twice" },
+    .{ .name = "contract_unchecked", .error_text = "sapo: proof proof_a stubs a contract that no proof of the file checks; give the proof that calls its check the option .contract" },
+    .{ .name = "spec_empty", .error_text = "sapo.Contract: the spec declares no pub fn requires or pub fn ensures" },
+    .{ .name = "spec_other", .error_text = "sapo.Contract: the spec declares require; a spec declares only requires and ensures" },
+    .{ .name = "stub_inline", .error_text = "sapo: a stub replaces a function with Zig's calling convention" },
+};
+
 pub fn build(b: *std.Build) void {
     const module = b.addModule("sapo", .{ .root_source_file = b.path("src/sapo.zig") });
 
@@ -156,6 +165,20 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
     }) });
     test_step.dependOn(&b.addRunArtifact(driver_tests).step);
+    for (refused_cases) |case| {
+        const options = b.addOptions();
+        options.addOption([]const u8, "case", case.name);
+        const refused = b.addObject(.{ .name = b.fmt("refused_{s}", .{case.name}), .root_module = b.createModule(.{
+            .root_source_file = b.path("src/sapo_refused_test.zig"),
+            .target = b.graph.host,
+            .imports = &.{
+                .{ .name = "sapo", .module = module },
+                .{ .name = "refused", .module = options.createModule() },
+            },
+        }) });
+        refused.expect_errors = .{ .contains = case.error_text };
+        test_step.dependOn(&refused.step);
+    }
     const format = b.addFmt(.{ .paths = &.{ "build.zig", "src", "examples" }, .check = true });
     test_step.dependOn(&format.step);
 
@@ -165,11 +188,18 @@ pub fn build(b: *std.Build) void {
         const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example) });
         examples_step.dependOn(&run.step);
     }
+    // The report must put a failed clause of a contract outside sapo's contract code.
+    const contract = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/contract.zig") });
+    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:39: note: [requires] the arguments meet the requires of the contract\n" });
+    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:111: note: [ensures] the result meets the ensures of the contract\n" });
+    contract.addCheck(.{ .expect_stdout_match = "sapo: 10 of 10 proofs gave the result they expect\n" });
+    examples_step.dependOn(&contract.step);
     // Each replay must stop at the failure that its proof found. A test runs with no build
     // protocol, so its panic reaches stderr.
     const replays = [_]struct { test_name: []const u8, panic: []const u8 }{
         .{ .test_name = "replay proof_midpoint_naive_overflows", .panic = "panic: integer overflow" },
         .{ .test_name = "replay proof_value_is_not_seven", .panic = "panic: sapo.assert: the value is not 7" },
+        .{ .test_name = "replay proof_midpoint_below_high_fails", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
     };
     for (replays) |replay| {
         const tests = replay_tests(b, module, .{ .root_source_file = b.path("examples/replay.zig") }, &.{replay.test_name});

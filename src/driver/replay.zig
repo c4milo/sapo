@@ -19,6 +19,7 @@ const value_prefix = "goto_symex$$return_value$$sapo_nondet_";
 /// code, and inline assembly runs there as the CPU runs it.
 pub fn replays(property: cbmc.Property) bool {
     if (std.mem.eql(u8, property.check, checks.assert_check)) return true;
+    if (std.mem.eql(u8, property.check, checks.ensures_check)) return true;
     for (checks.kinds) |kind| {
         if (std.mem.eql(u8, property.check, kind.check)) return true;
     }
@@ -99,12 +100,14 @@ test "write gives a short replay one line, and a long one a line for each eight 
     , out.buffered());
 }
 
-test "replays takes Zig's checks and asserts, and leaves out CBMC's own and assembly" {
+test "replays takes Zig's checks, asserts and ensures, and leaves out CBMC's own and assembly" {
     const base: cbmc.Property = .{ .id = "", .check = "", .column = 0, .message = "", .path = "", .line = 0, .function = "", .status = .failure, .trace = &.{} };
     var property = base;
     property.check = "integer_overflow";
     try testing.expect(replays(property));
     property.check = "assert";
+    try testing.expect(replays(property));
+    property.check = "ensures";
     try testing.expect(replays(property));
     property.check = "pointer_dereference";
     try testing.expect(!replays(property));

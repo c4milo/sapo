@@ -73,17 +73,22 @@ does not compile counts as neither.
 
 ## Layout
 
-- `src/sapo.zig`: the library a proof imports.
+- `src/sapo.zig`: the library a proof imports. `sapo_replay.zig` replays a failure natively,
+  `sapo_proofs.zig` writes the manifest and exports the proofs, `sapo_contract.zig` holds stubs and
+  contracts, and `sapo_check.zig` names the C symbol of a check.
+- `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
+  compiles each one and expects the error that `build.zig` names.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
   proofs, and exports each proof as `sapo_<name>`.
 - `src/driver/`: the driver. `main.zig` reads the arguments, `manifest.zig` reads the proofs from
   the C, `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig
-  line, `checks.zig` and `assembly.zig` rewrite statements, `rewrite.zig` writes the C that CBMC
-  reads, `cbmc.zig` runs CBMC and reads its JSON, `report.zig` writes the report, and
-  `replay.zig` writes the test that replays a failure.
-- `examples/`: proofs that show each feature. `zig build examples` runs them, and each must give
-  the result it expects. It also runs each replay test of `examples/replay.zig`, which must stop
-  with the panic that `build.zig` names.
+  line, `checks.zig` and `assembly.zig` rewrite statements, `stubs.zig` reads the stubs and writes
+  their jumps, `rewrite.zig` writes the C that CBMC reads, `cbmc.zig` runs CBMC and reads its
+  JSON, `report.zig` writes the report, and `replay.zig` writes the test that replays a failure.
+- `examples/`: proofs that show each feature, and `examples/contract.zig` shows stubs and
+  contracts. `zig build examples` runs them, and each must give the result it expects. It also
+  runs each replay test of `examples/replay.zig`, which must stop with the panic that `build.zig`
+  names.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.

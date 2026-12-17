@@ -77,22 +77,23 @@ pub fn write_proof(
     try write_header(out, proof.name, verdict, seconds, zig_checks(outcome));
     for (outcome.errors) |text| try out.print("sapo: cbmc: {s}\n", .{std.mem.trimEnd(u8, text, "\n")});
     const level = if (proof.should_fail) "note" else "error";
-    // One replay for the proof: a native run stops at its first failure.
-    var replay_written = verdict != .failed;
+    // One replay for the proof: a native run stops at its first failure. A test cannot apply the
+    // stubs of a proof, so a proof with stubs gets none (decision 15).
+    var replay_written = verdict != .failed or proof.stubs > 0;
     for (outcome.properties) |property| {
         if (is_cover(property)) {
             const found = if (property.status == .failure) "SATISFIED" else "UNSATISFIABLE";
-            try write_place(out, cwd, property);
+            try write_place(out, cwd, place_of(property));
             try out.print(": note: [cover] {s}: {s}\n", .{ property.message, found });
             continue;
         }
         if (property.status == .success) continue;
-        try write_place(out, cwd, property);
+        try write_place(out, cwd, place_of(property));
         const status = if (property.status == .failure) "" else " (not decided)";
         const message = if (std.mem.eql(u8, property.check, "unwind")) unwind_message else property.message;
         try out.print(": {s}: [{s}] {s}{s}\n", .{ level, property.check, message, status });
         try write_inputs(out, arena, cwd, property.trace);
-        try write_calls(out, arena, locator, cwd, property);
+        try write_calls(out, locator, cwd, property);
         if (!replay_written and property.status == .failure and replay.replays(property)) {
             if (try replay.values_of(arena, property.trace)) |values| {
                 try replay.write(out, proof.name, values);
@@ -100,7 +101,57 @@ pub fn write_proof(
             }
         }
     }
+    if (verdict == .failed and proof.stubs > 0) {
+        try out.print("    replay: none, since a test cannot apply the stubs of the proof\n", .{});
+    }
     return verdict;
+}
+
+/// Where the report puts a property: a path, a line, and a column, or 0 when it has none.
+const Place = struct {
+    path: []const u8,
+    line: u32,
+    column: u32,
+};
+
+/// The place of `property`. A clause of a contract fails inside sapo's contract code, so its place
+/// is the innermost call outside that code (decision 15). A failed `requires` then names the line
+/// of the function under contract, and a failed `ensures` names the call to `check`.
+fn place_of(property: cbmc.Property) Place {
+    const own: Place = .{ .path = property.path, .line = property.line, .column = property.column };
+    if (!std.mem.eql(u8, property.check, checks.requires_check) and
+        !std.mem.eql(u8, property.check, checks.ensures_check)) return own;
+    var buffer: [calls_max]Call = undefined;
+    const calls = active_calls(property.trace, &buffer);
+    var index = calls.len;
+    while (index > 0) {
+        index -= 1;
+        const call = calls[index];
+        if (std.mem.endsWith(u8, call.path, ".zig") and !std.mem.eql(u8, call.path, property.path)) {
+            return .{ .path = call.path, .line = call.line, .column = 0 };
+        }
+    }
+    return own;
+}
+
+/// A call that is under way where a trace fails: the function it entered, and where it was made.
+const Call = struct { function: []const u8, path: []const u8, line: u32 };
+
+/// The calls under way where `trace` fails, the outermost first, at most `calls_max` of them.
+fn active_calls(trace: []const cbmc.Step, buffer: *[calls_max]Call) []const Call {
+    var calls_len: usize = 0;
+    for (trace) |step| {
+        switch (step.kind) {
+            .call => {
+                if (calls_len < calls_max) buffer[calls_len] = .{ .function = step.function, .path = step.path, .line = step.line };
+                calls_len += 1;
+            },
+            .@"return" => calls_len -|= 1,
+            .failure => break,
+            .assignment => {},
+        }
+    }
+    return buffer[0..@min(calls_len, calls_max)];
 }
 
 /// The checks whose place is in Zig source: sapo's, and CBMC's own in code that maps to Zig.
@@ -112,9 +163,9 @@ fn zig_checks(outcome: cbmc.Outcome) usize {
     return count;
 }
 
-fn write_place(out: *Io.Writer, cwd: []const u8, property: cbmc.Property) !void {
-    try out.print("{s}:{d}", .{ shortened(cwd, property.path), property.line });
-    if (property.column != 0) try out.print(":{d}", .{property.column});
+fn write_place(out: *Io.Writer, cwd: []const u8, place: Place) !void {
+    try out.print("{s}:{d}", .{ shortened(cwd, place.path), place.line });
+    if (place.column != 0) try out.print(":{d}", .{place.column});
 }
 
 /// Each value that `any` gave on the way to the failure, in order, where the proof asked for it.
@@ -197,24 +248,12 @@ fn write_run(out: *Io.Writer, cwd: []const u8, run: []const Input) !void {
 }
 
 /// The calls that led to the failure, the innermost first, for each function that maps to Zig.
-fn write_calls(out: *Io.Writer, arena: Allocator, locator: *Locator, cwd: []const u8, property: cbmc.Property) !void {
-    const Call = struct { function: []const u8, path: []const u8, line: u32 };
-    var calls: [calls_max]Call = undefined;
-    var calls_len: usize = 0;
-    for (property.trace) |step| {
-        switch (step.kind) {
-            .call => {
-                if (calls_len < calls_max) calls[calls_len] = .{ .function = step.function, .path = step.path, .line = step.line };
-                calls_len += 1;
-            },
-            .@"return" => calls_len -|= 1,
-            .failure => break,
-            .assignment => {},
-        }
-    }
+fn write_calls(out: *Io.Writer, locator: *Locator, cwd: []const u8, property: cbmc.Property) !void {
+    var buffer: [calls_max]Call = undefined;
+    const calls = active_calls(property.trace, &buffer);
     var path = property.path;
     var line = property.line;
-    var index = @min(calls_len, calls_max);
+    var index = calls.len;
     while (index > 0) {
         index -= 1;
         const call = calls[index];
@@ -224,7 +263,6 @@ fn write_calls(out: *Io.Writer, arena: Allocator, locator: *Locator, cwd: []cons
         path = call.path;
         line = call.line;
     }
-    _ = arena;
 }
 
 /// `value` without the suffix that CBMC writes after a C integer literal.
@@ -335,4 +373,49 @@ test "write_proof prints a replay for an unexpected failure alone" {
     const expected = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = true }, outcome, 0.5);
     try testing.expectEqual(.failed_as_expected, expected);
     try testing.expect(std.mem.indexOf(u8, out.buffered(), "replay") == null);
+    out = .fixed(&buffer);
+    _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false, .stubs = 1 }, outcome, 0.5);
+    try testing.expect(std.mem.indexOf(u8, out.buffered(), "sapo.replay(") == null);
+    try testing.expectEqual(1, std.mem.count(u8, out.buffered(), "replay: none, since a test cannot apply the stubs of the proof"));
+}
+
+test "place_of puts a clause of a contract at the innermost call outside the contract code" {
+    const trace = [_]cbmc.Step{
+        .{ .kind = .call, .function = "sapo_proof_a", .path = "", .line = 0 },
+        .{ .kind = .call, .function = "f_proof_a__1", .path = "/w/root.c", .line = 20 },
+        .{ .kind = .call, .function = "f_helper__2", .path = "/w/f.zig", .line = 30 },
+        .{ .kind = .@"return", .function = "f_helper__2", .path = "/w/f.zig", .line = 31 },
+        .{ .kind = .call, .function = "f_midpoint__3", .path = "/w/f.zig", .line = 91 },
+        .{ .kind = .call, .function = "sapo_contract_stand_in__4", .path = "/w/f.zig", .line = 39 },
+        .{ .kind = .call, .function = "sapo_contract_abstraction__5", .path = "/w/proofs.sapo.c", .line = 2170 },
+        .{ .kind = .failure, .function = "sapo_contract_abstraction__5", .path = "/w/proofs.sapo.c", .line = 2180 },
+    };
+    var property: cbmc.Property = .{
+        .id = "p.assertion.1",
+        .check = "requires",
+        .column = 0,
+        .message = "m",
+        .path = "/w/proofs.sapo.c",
+        .line = 2180,
+        .function = "sapo_contract_abstraction__5",
+        .status = .failure,
+        .trace = &trace,
+    };
+    try expect_place(.{ .path = "/w/f.zig", .line = 39, .column = 0 }, place_of(property));
+    property.check = "ensures";
+    property.path = "/w/sapo_contract.zig";
+    try expect_place(.{ .path = "/w/f.zig", .line = 39, .column = 0 }, place_of(property));
+    // With no call outside the file of the clause in a Zig file, the clause keeps its place.
+    property.path = "/w/f.zig";
+    try expect_place(.{ .path = "/w/f.zig", .line = 2180, .column = 0 }, place_of(property));
+    property.check = "assert";
+    property.path = "/w/proofs.sapo.c";
+    property.column = 4;
+    try expect_place(.{ .path = "/w/proofs.sapo.c", .line = 2180, .column = 4 }, place_of(property));
+}
+
+fn expect_place(expected: Place, actual: Place) !void {
+    try testing.expectEqualStrings(expected.path, actual.path);
+    try testing.expectEqual(expected.line, actual.line);
+    try testing.expectEqual(expected.column, actual.column);
 }

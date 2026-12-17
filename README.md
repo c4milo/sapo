@@ -51,8 +51,15 @@ Without `should_fail`, the same failure prints `error` and the run exits 1.
   or UNSATISFIABLE, and the proof's verdict does not change.
 - `sapo.replay(proof, values)` runs a proof natively with the values of a failure. The report of
   a failed proof prints a test that calls it.
-- `sapo.Options` holds `.unwind`, the most passes of any loop, `.should_fail`, for a proof that
-  must fail, and `.solver`, the SAT solver: `.minisat`, `.cadical` or `.kissat`.
+- `sapo.stub(original, replacement)` makes a proof call `replacement` in place of `original`.
+- `sapo.Contract(function, Spec)` states what `function` needs and gives. A proof checks it, and
+  other proofs use its stub in place of the function.
+- `sapo.Options` holds:
+  - `.unwind`, the most passes of any loop.
+  - `.should_fail`, for a proof that must fail.
+  - `.solver`, the SAT solver: `.minisat`, `.cadical` or `.kissat`.
+  - `.stubs`, the functions that the proof replaces.
+  - `.contract`, the contract that the proof checks.
 
 ## A proof file in a build
 
@@ -102,6 +109,58 @@ verify.dependOn(&sapo.add_replays(b, dependency, options).step);
 
 A failure of one of CBMC's own checks, such as a pointer check, has no replay: the native code does
 not hold that check.
+
+## Stubs and contracts
+
+A stub replaces a function in one proof. The other proofs of the file run the function as it is:
+
+```zig
+pub const proof_scale_saturated_by_stub_options: sapo.Options = .{
+    .stubs = &.{sapo.stub(scale, scale_saturated)},
+};
+```
+
+A contract states what a function needs, `requires`, and what it gives, `ensures`. Each clause is
+a `pub fn` that gives a `bool`. `ensures` takes the result first, then the arguments:
+
+```zig
+const midpoint_contract = sapo.Contract(midpoint, struct {
+    pub fn requires(low: usize, high: usize) bool {
+        return low <= high;
+    }
+    pub fn ensures(result: usize, low: usize, high: usize) bool {
+        return low <= result and result <= high;
+    }
+});
+```
+
+One proof checks the contract for each argument that meets `requires`:
+
+```zig
+pub fn proof_midpoint_contract() void {
+    midpoint_contract.check(.{ sapo.any(usize), sapo.any(usize) });
+}
+
+pub const proof_midpoint_contract_options: sapo.Options = .{ .contract = &midpoint_contract.check };
+```
+
+Another proof then uses the contract's stub in place of the function's body. The stub asserts
+`requires`, gives any value to each value that a mutable pointer or slice argument reaches, and
+gives any result that meets `ensures`:
+
+```zig
+pub const proof_search_with_midpoint_contract_options: sapo.Options = .{
+    .unwind = 5,
+    .stubs = &.{midpoint_contract.stub},
+};
+```
+
+A proof can use a contract's stub only when a proof of the same file checks the contract. A
+failed clause prints `[requires]` at the line of the function under contract, or `[ensures]` at
+the call to `check`. A proof with stubs prints no replay: a native test cannot replace a function.
+
+A stub cannot know what else a function writes. Do not stub a function that writes a global, or a
+value behind a pointer inside an argument. Kani's `modifies` and `old` have no equivalent yet.
 
 ## Limits
 

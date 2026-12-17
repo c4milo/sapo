@@ -54,11 +54,22 @@ pub const kinds = [_]Kind{
 pub const assert_check = "assert";
 /// The check name of a `sapo.cover`.
 pub const cover_check = "cover";
+/// The check name of a contract's `requires`, which its stub asserts (decision 15).
+pub const requires_check = "requires";
+/// The check name of a contract's `ensures`, which its `check` asserts.
+pub const ensures_check = "ensures";
 
 const panic_prefix = "sapo_panic_";
 const debug_assert_prefix = "debug_assert__";
-const assert_prefix = "sapo_assert_";
 const cover_prefix = "sapo_cover_";
+
+/// The prefixes of the check symbols that assert their condition, as `src/sapo_check.zig`
+/// declares them, and the check name of each.
+const asserted = [_]struct { prefix: []const u8, check: []const u8 }{
+    .{ .prefix = "sapo_assert_", .check = assert_check },
+    .{ .prefix = "sapo_requires_", .check = requires_check },
+    .{ .prefix = "sapo_ensures_", .check = ensures_check },
+};
 
 /// The string literals of the C file, `__anon_<id> = {"..."}`, by id, as C writes them. An
 /// explicit `@panic` passes its message as one of them.
@@ -88,11 +99,12 @@ pub fn rewrite(arena: Allocator, statement: []const u8, column: u32, strings: *c
         return try std.fmt.allocPrint(arena, "__CPROVER_assert(0, \"{s}|{d}|{s}\"); __CPROVER_assume(0);", .{ kind.check, column, message });
     }
     if (std.mem.startsWith(u8, call.callee, debug_assert_prefix) and is_digits(call.callee[debug_assert_prefix.len..])) {
-        return try assertion(arena, call.arguments, column, "assertion failed");
+        return try assertion(arena, call.arguments, column, assert_check, "assertion failed");
     }
-    if (std.mem.startsWith(u8, call.callee, assert_prefix)) {
-        const message = try decode_message(arena, call.callee[assert_prefix.len..]) orelse return null;
-        return try assertion(arena, call.arguments, column, message);
+    for (asserted) |kind| {
+        if (!std.mem.startsWith(u8, call.callee, kind.prefix)) continue;
+        const message = try decode_message(arena, call.callee[kind.prefix.len..]) orelse return null;
+        return try assertion(arena, call.arguments, column, kind.check, message);
     }
     if (std.mem.startsWith(u8, call.callee, cover_prefix)) {
         const message = try decode_message(arena, call.callee[cover_prefix.len..]) orelse return null;
@@ -101,8 +113,8 @@ pub fn rewrite(arena: Allocator, statement: []const u8, column: u32, strings: *c
     return null;
 }
 
-fn assertion(arena: Allocator, condition: []const u8, column: u32, message: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(arena, "__CPROVER_assert({s}, \"{s}|{d}|{s}\"); __CPROVER_assume({s});", .{ condition, assert_check, column, message, condition });
+fn assertion(arena: Allocator, condition: []const u8, column: u32, check: []const u8, message: []const u8) ![]const u8 {
+    return std.fmt.allocPrint(arena, "__CPROVER_assert({s}, \"{s}|{d}|{s}\"); __CPROVER_assume({s});", .{ condition, check, column, message, condition });
 }
 
 const Call = struct { callee: []const u8, arguments: []const u8 };
@@ -205,6 +217,19 @@ test "an assertion asserts and then assumes its condition" {
     try testing.expectEqualStrings(
         "__CPROVER_assert(t4, \"assert|7|a \\\"b\\\"\"); __CPROVER_assume(t4);",
         (try rewrite_for_test(&arena_state, "sapo_assert_6120226222(t4);", 7)).?,
+    );
+}
+
+test "a clause of a contract asserts its condition under its own check name" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    try testing.expectEqualStrings(
+        "__CPROVER_assert(t1, \"requires|0|hi\"); __CPROVER_assume(t1);",
+        (try rewrite_for_test(&arena_state, "sapo_requires_6869(t1);", 0)).?,
+    );
+    try testing.expectEqualStrings(
+        "__CPROVER_assert(t2, \"ensures|5|hi\"); __CPROVER_assume(t2);",
+        (try rewrite_for_test(&arena_state, "sapo_ensures_6869(t2);", 5)).?,
     );
 }
 

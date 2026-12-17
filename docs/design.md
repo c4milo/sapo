@@ -22,14 +22,17 @@
 - `src/root.zig` sets `sapo.panic` as the panic handler of the build. Each safety check then calls
   one function of that handler, which the driver finds by name.
 - `src/root.zig` exports a manifest, `sapo_manifest`: one line for each proof, as `<name>
-  unwind=<n|none> should_fail=<true|false>`. `sapo.manifest` writes it at compile time.
+  unwind=<n|null> should_fail=<true|false> solver=<name|null> stubs=<n>`. `sapo.manifest` writes
+  it at compile time.
 - `src/root.zig` exports each proof as a C function `sapo_<name>`, so the C keeps it and CBMC can
   start there.
 - `sapo.any(T)` calls the externs `sapo_nondet_<type>`. The driver adds a body for each to the C:
   it returns an uninitialized local, which CBMC takes as any value.
 - `sapo.assert` and `sapo.cover` call an extern whose name holds the message in hexadecimal
   (decision 8). The driver writes the property in place of the call, with the message as its
-  description.
+  description. The clauses of a contract do the same with their own prefixes (§9).
+- `src/root.zig` exports a pointer to each function of each stub of each proof, as
+  `sapo_stub_original_<proof>_<index>` and `sapo_stub_replacement_<proof>_<index>` (§9).
 
 ## 3. The C that Zig 0.16.0 writes
 
@@ -52,6 +55,11 @@ each one. A Zig update must check each fact again.
 - A safety check calls a function of the panic handler: `sapo_panic_<function>__<n>(...)`.
 - `std.debug.assert(x)` is the call `debug_assert__<n>(t);`.
 - An exported function has a `#define <C name> <export name>`.
+- An exported pointer to a function is `void const *const <C name> = ((void const *)&<function's C
+  name>);`, after a `#define <C name> <export name>`.
+- One declaration that two exports name has one `#define`, for the first. The second is
+  `zig_extern ... <name> zig_export("<first>", "<name>");`, so the proof root gives each stub a
+  declaration of its own.
 - The exported manifest is `struct arr_<...> const <C name> = {"<text>"};`.
 - A string literal is a line `static <type> __anon_<n> = {"<text>"};`.
 - An extern keeps its Zig name. An extern whose name starts with `__` takes the prefix `zig_e_`
@@ -87,6 +95,8 @@ shows the inline function's line. Each check keeps its own property; only its po
   then `__CPROVER_assume(0);` (decision 4). The assume stops the path, as the panic stops the
   program.
 - A `debug_assert` call and a `sapo.assert` call assert their condition, then assume it.
+- A contract's `requires` in its stub, and its `ensures` in its `check`, assert their condition the
+  same way, with the check names `requires` and `ensures` (§9).
 - A `sapo.cover` call asserts that its condition never holds. CBMC then reports FAILURE when the
   condition can hold, which the report shows as SATISFIED.
 - The description of a property is `<check>|<column>|<message>`. The report reads the check name
@@ -135,14 +145,43 @@ gives the proof the values that CBMC chose, and the proof runs natively under `z
 - In a replay, `assume` and `assert` panic when their condition is false, and `cover` does
   nothing. A replay that takes more values than it holds panics, and so does a proof that ends.
 - The driver writes one replay for each proof that fails, against `should_fail` alone, and only
-  for a Zig safety check or an assert. CBMC's own checks, such as a pointer check or an unwinding
+  for a Zig safety check, an assert or a contract's `ensures`. CBMC's own checks, such as a pointer check or an unwinding
   assertion, are not in the native code, and inline assembly runs there as the CPU runs it.
 - `add_replays` builds the proof file's tests for the host in Debug and runs them.
 
-## 9. What sapo does not check
+## 9. Stubs and contracts
+
+A stub makes one proof call a function in place of another, and a contract gives a function a stub
+that a proof has checked (decision 15).
+
+- `sapo.stub(original, replacement)` and a contract's `stub` give a `sapo.Stub`. A proof lists its
+  stubs in `.stubs`, and the manifest counts them.
+- The driver reads the C names of the two functions of each stub from the pointers that the proof
+  root exports. A stub that the C does not hold stops the run with exit status 2.
+- The rewrite adds three lines after the first line of each stubbed function: `#ifdef
+  SAPO_STUB_<C name>`, a call to that macro with each parameter, and `#endif`. A `#line` gives the
+  call the function's line, so a call trail through a stub names the function.
+- The driver passes CBMC `-D SAPO_STUB_<C name>=<replacement's C name>` for each stub of the proof.
+  The other proofs run the function's own body.
+- A contract's `check` assumes `requires`, calls the function, and asserts `ensures` as the check
+  `ensures`. Its stub asserts `requires` as the check `requires`, gives any value to each value
+  that a mutable pointer or slice argument reaches, gives any result, and assumes `ensures`.
+- The report puts a failed `requires` or `ensures` at the first call on the trail outside the file
+  of the clause. A proof with stubs prints no replay, since a native test cannot apply them.
+- `sapo.Contract` and the proof file refuse at compile time: a spec with no clause, a public
+  declaration other than `requires` and `ensures`, two stubs of one function in one proof, the
+  stub of a contract that no proof of the file checks, and a function that is generic, inline or
+  has more than 8 parameters.
+
+## 10. What sapo does not check
 
 - Code under `@setRuntimeSafety(false)`: Zig writes no check there, so there is no property.
 - The paths that a module takes on a target other than x86-64.
 - Inline assembly other than a barrier: a proof that reaches it fails (§6).
 - More loop passes than `.unwind` allows: the unwinding assertion fails instead.
 - Threads, and a proof with an argument.
+- What a stubbed function writes other than the values that its mutable pointer and slice
+  arguments reach. A stub cannot write a global or a value behind a pointer inside an argument,
+  so a contract stub of a function that writes there is not sound (§9).
+- A recursive function under a contract: its check runs the function's own recursive calls, which
+  need a bound for each loop and each recursion.

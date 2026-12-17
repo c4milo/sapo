@@ -1,6 +1,6 @@
 //! Proofs that fail, each with the test that its report prints. `zig build examples` proves the
-//! proofs, then runs each test natively and expects the same failure: an integer overflow, and a
-//! failed `sapo.assert`.
+//! proofs, then runs each test natively and expects the same failure: an integer overflow, a
+//! failed `sapo.assert`, and a failed `ensures` of a contract.
 
 const sapo = @import("sapo");
 
@@ -27,4 +27,31 @@ pub const proof_value_is_not_seven_options: sapo.Options = .{ .should_fail = tru
 
 test "replay proof_value_is_not_seven" {
     sapo.replay(proof_value_is_not_seven, &.{0x7});
+}
+
+fn midpoint(low: u32, high: u32) u32 {
+    return low + (high - low) / 2;
+}
+
+const midpoint_below_high = sapo.Contract(midpoint, struct {
+    pub fn requires(low: u32, high: u32) bool {
+        return low <= high;
+    }
+    pub fn ensures(result: u32, low: u32, high: u32) bool {
+        _ = low;
+        return result < high;
+    }
+});
+
+pub fn proof_midpoint_below_high_fails() void {
+    midpoint_below_high.check(.{ sapo.any(u32), sapo.any(u32) });
+}
+
+pub const proof_midpoint_below_high_fails_options: sapo.Options = .{
+    .should_fail = true,
+    .contract = &midpoint_below_high.check,
+};
+
+test "replay proof_midpoint_below_high_fails" {
+    sapo.replay(proof_midpoint_below_high_fails, &.{ 0x5, 0x5 });
 }

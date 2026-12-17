@@ -8,6 +8,7 @@ const cbmc = @import("cbmc.zig");
 const manifest = @import("manifest.zig");
 const report = @import("report.zig");
 const rewrite = @import("rewrite.zig");
+const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
 
 /// The longest C file the driver reads.
@@ -177,7 +178,11 @@ fn verify(context: *const Context, arguments: Arguments) !u8 {
 
     const work = arguments.work orelse (std.fs.path.dirname(arguments.c_path) orelse ".");
     const rewritten_path = try std.fs.path.join(arena, &.{ work, "proofs.sapo.c" });
-    const output = try rewrite.rewrite(arena, &locator, c_text, rewritten_path);
+    const stubbed = resolve_stubs(arena, c_text, proofs) catch |failure| {
+        try context.errors.print("sapo: {s} holds no pointer to a function of a stub ({s}); build it from sapo's proof root\n", .{ arguments.c_path, @errorName(failure) });
+        return exit_unusable;
+    };
+    const output = try rewrite.rewrite(arena, &locator, c_text, rewritten_path, stubbed);
     try Io.Dir.cwd().createDirPath(io, work);
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = rewritten_path, .data = output.text });
 
@@ -202,6 +207,22 @@ fn verify(context: *const Context, arguments: Arguments) !u8 {
     }
     try context.out.print("sapo: {d} of {d} proofs gave the result they expect\n", .{ passed, selected.len });
     return if (passed == selected.len) exit_success else exit_failed;
+}
+
+/// Reads the stubs of each proof from the C, gives each proof the `-D` macros of its stubs, and
+/// returns the C name of each function that a proof stubs (decision 15).
+fn resolve_stubs(arena: Allocator, c_text: []const u8, proofs: []manifest.Proof) stubs.Error![]const []const u8 {
+    var originals: std.ArrayList([]const u8) = .empty;
+    for (proofs) |*proof| {
+        const proof_stubs = try stubs.of_proof(arena, c_text, proof.name, proof.stubs);
+        const defines = try arena.alloc([]const u8, proof_stubs.len);
+        for (proof_stubs, defines) |stub, *define| {
+            define.* = try stubs.define(arena, stub);
+            if (!contains(originals.items, stub.original)) try originals.append(arena, stub.original);
+        }
+        proof.defines = defines;
+    }
+    return originals.items;
 }
 
 /// The proofs to run: those that `wanted` names, or each one when it names none.
@@ -230,6 +251,7 @@ fn cbmc_options(arena: Allocator, arguments: Arguments, c_path: []const u8, proo
         .object_bits = arguments.object_bits,
         .timeout_seconds = arguments.timeout_seconds,
         .solver = proof.solver orelse arguments.solver,
+        .defines = proof.defines,
     };
 }
 
@@ -317,6 +339,7 @@ test {
     _ = manifest;
     _ = report;
     _ = rewrite;
+    _ = stubs;
     _ = @import("assembly.zig");
     _ = @import("checks.zig");
     _ = @import("lines.zig");
@@ -348,6 +371,34 @@ test "cbmc_options takes the solver of the proof first, then the solver of the a
     try testing.expectEqual(4, chosen.unwind.?);
     const left = try cbmc_options(arena, arguments, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false });
     try testing.expectEqual(.kissat, left.solver);
+}
+
+test "resolve_stubs gives each proof the macros of its stubs, and lists each original once" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const c_text =
+        \\#define p_Pointers_original__1 sapo_stub_original_proof_a_0
+        \\#define p_Pointers_replacement__2 sapo_stub_replacement_proof_a_0
+        \\#define p_Pointers_original__3 sapo_stub_original_proof_b_0
+        \\#define p_Pointers_replacement__4 sapo_stub_replacement_proof_b_0
+        \\void const *const p_Pointers_original__1 = ((void const *)&f_twice__10);
+        \\void const *const p_Pointers_replacement__2 = ((void const *)&f_fake__11);
+        \\void const *const p_Pointers_original__3 = ((void const *)&f_twice__10);
+        \\void const *const p_Pointers_replacement__4 = ((void const *)&f_other__12);
+    ;
+    var proofs = [_]manifest.Proof{
+        .{ .name = "proof_a", .unwind = null, .should_fail = false, .stubs = 1 },
+        .{ .name = "proof_b", .unwind = null, .should_fail = false, .stubs = 1 },
+        .{ .name = "proof_c", .unwind = null, .should_fail = false },
+    };
+    const originals = try resolve_stubs(arena_state.allocator(), c_text, &proofs);
+    try testing.expectEqual(1, originals.len);
+    try testing.expectEqualStrings("f_twice__10", originals[0]);
+    try testing.expectEqualStrings("SAPO_STUB_f_twice__10=f_fake__11", proofs[0].defines[0]);
+    try testing.expectEqualStrings("SAPO_STUB_f_twice__10=f_other__12", proofs[1].defines[0]);
+    try testing.expectEqual(0, proofs[2].defines.len);
+    proofs[2].stubs = 1;
+    try testing.expectError(error.StubMissing, resolve_stubs(arena_state.allocator(), c_text, &proofs));
 }
 
 test "select keeps the proofs that the arguments name, in the order of the manifest" {

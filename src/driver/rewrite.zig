@@ -7,6 +7,7 @@ const Allocator = std.mem.Allocator;
 const checks = @import("checks.zig");
 const assembly = @import("assembly.zig");
 const lines = @import("lines.zig");
+const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
 
 /// The bodies of the functions that sapo.zig declares `extern`. CBMC takes the value of a local
@@ -34,11 +35,20 @@ pub const Output = struct {
     /// The C functions that the locator mapped to Zig, and those it did not.
     functions_mapped: u32,
     functions_unmapped: u32,
+    /// The originals of stubs that got a jump at the top of their body.
+    stubs_jumped: u32 = 0,
 };
 
 /// Rewrites `c_text`, the C of a proof build. `out_path` is where the caller writes the result:
-/// the `#line` after each function names it, so CBMC reports the C line of the rest.
-pub fn rewrite(arena: Allocator, locator: *Locator, c_text: []const u8, out_path: []const u8) !Output {
+/// the `#line` after each function names it, so CBMC reports the C line of the rest. Each
+/// function that `stubbed` names gets a jump to its stub (decision 15).
+pub fn rewrite(
+    arena: Allocator,
+    locator: *Locator,
+    c_text: []const u8,
+    out_path: []const u8,
+    stubbed: []const []const u8,
+) !Output {
     var strings: checks.Strings = .empty;
     try checks.collect_strings(arena, c_text, &strings);
     var writer: Writer = .{ .arena = arena };
@@ -54,6 +64,14 @@ pub fn rewrite(arena: Allocator, locator: *Locator, c_text: []const u8, out_path
                 if (function == null) output.functions_unmapped += 1 else output.functions_mapped += 1;
                 mapper.begin(function);
                 try writer.mapped(mapper.position(), line);
+                if (contains(stubbed, name)) {
+                    // The `#line` of the jump gives the function's line, so a trail through
+                    // the stub names the function.
+                    try writer.print("#ifdef {s}{s}", .{ stubs.macro_prefix, name });
+                    try writer.mapped(mapper.position(), try stubs.jump(arena, line, name));
+                    try writer.line("#endif");
+                    output.stubs_jumped += 1;
+                }
             } else {
                 try writer.line(line);
             }
@@ -109,6 +127,13 @@ fn read_marker(locator: *Locator, mapper: *lines.Mapper, statement: []const u8) 
         const rest = statement[at + "goto zig_block_".len ..];
         const end = std.mem.indexOfScalar(u8, rest, ';') orelse rest.len;
         if (std.fmt.parseInt(u32, rest[0..end], 10)) |id| mapper.goto_block(id) else |_| {}
+    }
+    return false;
+}
+
+fn contains(names: []const []const u8, name: []const u8) bool {
+    for (names) |candidate| {
+        if (std.mem.eql(u8, candidate, name)) return true;
     }
     return false;
 }
@@ -212,7 +237,7 @@ test "rewrite maps statements, turns checks into properties and adds the prelude
         \\}
         \\int after;
     ;
-    const output = try rewrite(arena, &locator, c_text, "out.c");
+    const output = try rewrite(arena, &locator, c_text, "out.c", &.{});
     try testing.expectEqual(1, output.checks_rewritten);
     try testing.expectEqual(1, output.functions_mapped);
     const path = try std.fs.path.join(arena, &.{ root, "demo.zig" });

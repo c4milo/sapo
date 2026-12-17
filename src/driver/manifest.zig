@@ -12,12 +12,17 @@ pub const Proof = struct {
     should_fail: bool,
     /// The solver the proof chose, or null for the driver's.
     solver: ?Solver = null,
+    /// The stubs of the proof (decision 15).
+    stubs: u32 = 0,
+    /// The `-D` macros that turn on the proof's stubs. The manifest does not hold them: the
+    /// driver reads them from the C after it parses the manifest.
+    defines: []const []const u8 = &.{},
 };
 
 pub const Error = error{ ManifestMissing, ManifestMalformed } || Allocator.Error;
 
 /// The proofs that the manifest in `c_text` lists, in the order the proof file declares them.
-pub fn parse(arena: Allocator, c_text: []const u8) Error![]const Proof {
+pub fn parse(arena: Allocator, c_text: []const u8) Error![]Proof {
     const literal = try manifest_literal(c_text);
     const text = try unescape(arena, literal);
     var proofs: std.ArrayList(Proof) = .empty;
@@ -89,6 +94,8 @@ fn parse_entry(entry: []const u8) Error!Proof {
             proof.unwind = if (std.mem.eql(u8, value, "null")) null else std.fmt.parseInt(u32, value, 10) catch return error.ManifestMalformed;
         } else if (std.mem.startsWith(u8, field, "should_fail=")) {
             proof.should_fail = std.mem.eql(u8, field["should_fail=".len..], "true");
+        } else if (std.mem.startsWith(u8, field, "stubs=")) {
+            proof.stubs = std.fmt.parseInt(u32, field["stubs=".len..], 10) catch return error.ManifestMalformed;
         } else if (std.mem.startsWith(u8, field, "solver=")) {
             const value = field["solver=".len..];
             proof.solver = if (std.mem.eql(u8, value, "null")) null else std.meta.stringToEnum(Solver, value) orelse return error.ManifestMalformed;
@@ -107,7 +114,7 @@ test "parse reads each proof and its options" {
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
         \\zig_extern struct arr_71_u8_5596 const sapo_manifest;
-        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false solver=cadical\nproof_b unwind=null should_fail=true solver=null\n"};
+        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false solver=cadical stubs=2\nproof_b unwind=null should_fail=true solver=null stubs=0\n"};
     ;
     const proofs = try parse(arena_state.allocator(), c_text);
     try testing.expectEqual(2, proofs.len);
@@ -118,6 +125,8 @@ test "parse reads each proof and its options" {
     try testing.expect(proofs[1].should_fail);
     try testing.expectEqual(.cadical, proofs[0].solver.?);
     try testing.expectEqual(null, proofs[1].solver);
+    try testing.expectEqual(2, proofs[0].stubs);
+    try testing.expectEqual(0, proofs[1].stubs);
 }
 
 test "parse reports a C file with no manifest" {

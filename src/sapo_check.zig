@@ -1,0 +1,35 @@
+//! The C symbol of a check. `sapo.assert`, `sapo.cover` and the clauses of a contract call a C
+//! function whose name holds the message in hexadecimal. The driver turns each call into one CBMC
+//! property at the call site, and reads the message back from the name (decision 4).
+
+const std = @import("std");
+const sapo = @import("sapo.zig");
+
+/// The prefix of the symbol of `sapo.assert`.
+pub const assert_prefix = "sapo_assert_";
+/// The prefix of the symbol of `sapo.cover`.
+pub const cover_prefix = "sapo_cover_";
+/// The prefix of the symbol that checks the `requires` of a contract, in its stub.
+pub const requires_prefix = "sapo_requires_";
+/// The prefix of the symbol that checks the `ensures` of a contract, in its `check`.
+pub const ensures_prefix = "sapo_ensures_";
+
+/// The C symbol of a check: `prefix`, then `message` in hexadecimal.
+pub fn symbol(comptime prefix: []const u8, comptime message: []const u8) [:0]const u8 {
+    comptime {
+        if (message.len == 0) @compileError("sapo: a check needs a message");
+        if (message.len > sapo.message_len_max) @compileError("sapo: a check message is longer than message_len_max");
+        const digits = "0123456789abcdef";
+        var hex: [message.len * 2]u8 = undefined;
+        for (message, 0..) |byte, index| {
+            hex[index * 2] = digits[byte >> 4];
+            hex[index * 2 + 1] = digits[byte & 0x0f];
+        }
+        const name = prefix ++ hex ++ "";
+        return name;
+    }
+}
+
+test "symbol writes the message in hexadecimal after the prefix" {
+    try std.testing.expectEqualStrings("sapo_assert_6869", comptime symbol(assert_prefix, "hi"));
+}
