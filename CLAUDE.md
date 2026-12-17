@@ -19,7 +19,8 @@ that fail it. Home: github.com/c4milo/sapo.
 - **The C backend's text is an interface that sapo does not own.** Each fact the driver reads from
   that text is in docs/design.md §3, with the Zig version it holds for. A Zig update checks each
   fact again, and a test pins each one.
-- **No dependencies.** The Zig standard library only. CBMC is a program on PATH, never a package.
+- **Few dependencies.** pepegrillo is a lazy dependency that only sapo's own `zig build test`
+  fetches (decision 16). CBMC is a program on PATH, never a package.
 
 ## Behaviour is part of the interface
 
@@ -38,8 +39,8 @@ that fail it. Home: github.com/c4milo/sapo.
 - The public API follows TigerStyle first, then the idioms of Zig's standard library, as
   pepegrillo's `docs/api.md` sets out. A departure from both needs a numbered decision.
 - Names spell words out. One-letter names only for loop indices. `_len` counts bytes.
-- Functions stay at cognitive complexity 15 or less, `test` blocks included. Split the function;
-  never raise the threshold.
+- Functions stay at cognitive complexity 15 or less, `test` blocks included, scored by
+  pepegrillo's scorer. Split the function; never raise the threshold.
 - A hand-written file stays at or under 500 lines, its tests included. Split the file and name
   every piece after the file it came from.
 - Every limit is a named constant with a doc comment, near the top of the file that uses it.
@@ -89,6 +90,7 @@ does not compile counts as neither.
   contracts. `zig build examples` runs them, and each must give the result it expects. It also
   runs each replay test of `examples/replay.zig`, which must stop with the panic that `build.zig`
   names.
+- `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.
@@ -96,7 +98,8 @@ does not compile counts as neither.
 ## Commands
 
 - Build: `zig build` installs the driver, `zig-out/bin/sapo`.
-- Test: `zig build test` runs the unit tests and `zig fmt --check`.
+- Test: `zig build test` runs the lint, the unit tests and `zig fmt --check`.
+- Lint: `zig build lint` scores the cognitive complexity of each function.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC. It needs `cbmc` on
   PATH; CBMC 6.11.0 is the version sapo was written against.
-- Format: `zig fmt build.zig src examples`.
+- Format: `zig fmt build.zig src examples tools`.

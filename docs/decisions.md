@@ -185,3 +185,17 @@ A proof can replace a function with another in `.stubs`, as `#[kani::stub]` does
   sapo's contract code. A failed `requires` then names the line of the function under contract,
   and a failed `ensures` names the call to `check`.
 - A native test cannot replace a function, so a proof with stubs prints no replay.
+
+## 16. pepegrillo scores cognitive complexity (2026-12-17)
+
+`zig build test` runs pepegrillo's cognitive-complexity scorer over build.zig, `src/`, `examples/`
+and `tools/`, with `--max 15`. `zig build lint` runs it alone. pepegrillo is a lazy dependency,
+pinned at the commit that stdx pins.
+
+- Before this, nothing checked the CLAUDE.md limit of 15. Thirteen functions went over it, and
+  the worst scored 34.
+- The owner ruled that the check belongs in pepegrillo. stdx's own entry point only calls
+  `pepegrillo.complexity.main`, and `tools/cognitive_complexity.zig` does the same here.
+- sapo's build returns before the lint when it is a dependency, as pepegrillo's and stdx's builds
+  do. A project that proves its code with sapo does not fetch pepegrillo.
+

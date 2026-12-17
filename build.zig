@@ -140,6 +140,13 @@ const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
     .{ .name = "stub_inline", .error_text = "sapo: a stub replaces a function with Zig's calling convention" },
 };
 
+/// CLAUDE.md, Conventions: the cognitive-complexity threshold. Never raised: a function over it is
+/// split.
+const cognitive_complexity_max = "15";
+
+/// Each directory that `zig build lint` scores and `zig build test` formats, with build.zig.
+const source_directories = [_][]const u8{ "src", "examples", "tools" };
+
 pub fn build(b: *std.Build) void {
     const module = b.addModule("sapo", .{ .root_source_file = b.path("src/sapo.zig") });
 
@@ -154,7 +161,14 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(driver);
 
-    const test_step = b.step("test", "Run the unit tests and the format check");
+    // Each step below is sapo's own. A project that depends on sapo stops here, before the lint
+    // asks for pepegrillo.
+    if (b.pkg_hash.len != 0) return;
+
+    const test_step = b.step("test", "Run the lint, the unit tests and the format check");
+    if (b.lazyDependency("pepegrillo", .{})) |pepegrillo| {
+        test_step.dependOn(add_lint_step(b, pepegrillo.module("pepegrillo")));
+    }
     const library_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/sapo.zig"),
         .target = b.graph.host,
@@ -179,7 +193,7 @@ pub fn build(b: *std.Build) void {
         refused.expect_errors = .{ .contains = case.error_text };
         test_step.dependOn(&refused.step);
     }
-    const format = b.addFmt(.{ .paths = &.{ "build.zig", "src", "examples" }, .check = true });
+    const format = b.addFmt(.{ .paths = &(.{"build.zig"} ++ source_directories), .check = true });
     test_step.dependOn(&format.step);
 
     const examples_step = b.step("examples", "Prove the example proofs under CBMC (needs cbmc on PATH)");
@@ -209,4 +223,25 @@ pub fn build(b: *std.Build) void {
         run.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
         examples_step.dependOn(&run.step);
     }
+}
+
+/// `zig build lint`: pepegrillo's cognitive-complexity score of each function and `test` block, at
+/// the threshold of CLAUDE.md (decision 16).
+fn add_lint_step(b: *std.Build, pepegrillo: *std.Build.Module) *std.Build.Step {
+    const complexity = b.addExecutable(.{
+        .name = "cognitive_complexity",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/cognitive_complexity.zig"),
+            .target = b.graph.host,
+            .optimize = .Debug,
+            .imports = &.{.{ .name = "pepegrillo", .module = pepegrillo }},
+        }),
+    });
+    const run = b.addRunArtifact(complexity);
+    run.addArgs(&.{ "--max", cognitive_complexity_max });
+    run.addFileArg(b.path("build.zig"));
+    for (source_directories) |directory| run.addDirectoryArg(b.path(directory));
+    const step = b.step("lint", "Score the cognitive complexity of each function");
+    step.dependOn(&run.step);
+    return step;
 }

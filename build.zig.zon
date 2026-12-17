@@ -3,7 +3,13 @@
     .version = "0.0.0",
     .fingerprint = 0xe3e97446ad034234,
     .minimum_zig_version = "0.16.0",
-    .dependencies = .{},
+    .dependencies = .{
+        .pepegrillo = .{
+            .url = "git+https://github.com/c4milo/pepegrillo#53540160c6900953b64841366668473632d27024",
+            .hash = "pepegrillo-0.0.0-axiFUKPcDQC2IQGzXfCagOe2KdcB_Ad8t8Gb63yQCBsf",
+            .lazy = true,
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",
