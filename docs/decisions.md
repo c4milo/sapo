@@ -493,7 +493,7 @@ How the script builds a bundle:
 - On Linux it compiles with `zig cc` for glibc 2.28, and links libc++ into each program. So a
   program needs glibc 2.28 or newer, and no C++ library of the host. A check refuses a program
   that needs more.
-- On macOS it compiles with Xcode's clang for macOS 13.
+- On macOS it compiles with Xcode's clang for macOS 11, the first macOS for arm64.
 - Each compiler adds `-Wno-error` last. CBMC sets `-Werror`, and a newer compiler than its own
   CI's gives new warnings.
 - Before it writes the archive, the script runs each program with `--version`, and CBMC proves a

@@ -10,7 +10,7 @@
 # writes <output-dir>/cbmc-<version>-kissat-<version>-<machine>.tar.xz, where the machine is
 # x86_64-linux, aarch64-linux or aarch64-macos. On Linux it compiles with zig cc for glibc 2.28
 # and links libc++ into each program, so that the programs run on an older distribution too. On
-# macOS it compiles with Xcode's clang for macOS 13. It needs bash, git, cmake, ninja, make,
+# macOS it compiles with Xcode's clang for macOS 11. It needs bash, git, cmake, ninja, make,
 # patch, flex, bison 3 and xz, and zig on Linux.
 
 set -euo pipefail
@@ -21,8 +21,9 @@ readonly kissat_version="4.0.4"
 readonly kissat_commit="8af8e56f174b778aef3aa45af9f739b2a5f492c2"
 # The oldest glibc that the Linux programs need.
 readonly glibc_version="2.28"
-# The oldest macOS that the macOS programs run on.
-readonly macos_version="13.0"
+# The oldest macOS that the macOS programs run on: 11.0, the first for arm64. CBMC's build asks for
+# 10.15, which the linker raises to 11.0.
+readonly macos_version="11.0"
 
 if [[ $# -ne 2 ]]; then
   echo "usage: cbmc_bundle.sh <work-dir> <output-dir>" >&2
@@ -167,11 +168,12 @@ check_libraries() {
     if [[ -n "$zig_arch" ]]; then
       check_linux_libraries "$program"
     else
-      local minos
+      local minos newest
       minos="$(otool -l "$program" | awk '/LC_BUILD_VERSION/ { found = 1 }
         found && $1 == "minos" { print $2; found = 0 }')"
-      if [[ "$minos" != "$macos_version" ]]; then
-        echo "cbmc_bundle.sh: ${program} needs macOS ${minos}, not ${macos_version}" >&2
+      newest="$(printf '%s\n%s\n' "$minos" "$macos_version" | sort -V | tail -n 1)"
+      if [[ -z "$minos" || "$newest" != "$macos_version" ]]; then
+        echo "cbmc_bundle.sh: ${program} needs macOS ${minos}, newer than ${macos_version}" >&2
         exit 1
       fi
     fi
