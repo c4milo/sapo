@@ -349,7 +349,8 @@ test "run stops before the first proof when a program that the proofs need does 
         "--cbmc=/no/such/cbmc",
     });
     try testing.expectEqual(exit_unusable, status);
-    try testing.expectEqualStrings("sapo: cannot run /no/such/cbmc (FileNotFound). " ++ main_programs.cbmc_hint ++ "\n", errors.buffered());
+    // The line about CBMC comes first. A host with no gcc adds a line about gcc after it.
+    try testing.expectStringStartsWith(errors.buffered(), "sapo: cannot run /no/such/cbmc (FileNotFound). " ++ main_programs.cbmc_hint ++ "\n");
     try testing.expectEqual(0, out.buffered().len);
 }
 

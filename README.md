@@ -100,7 +100,9 @@ fails at the `std.debug.assert`.
 
 1. Install CBMC from [its releases](https://github.com/diffblue/cbmc/releases) or from your package
    manager, and put `cbmc` on `PATH`. `cbmc --version` prints the version. A proof that chooses
-   `.solver = .kissat` also needs [Kissat](https://github.com/arminbiere/kissat) on `PATH`.
+   `.solver = .kissat` also needs [Kissat](https://github.com/arminbiere/kissat) on `PATH`. CBMC
+   runs `gcc` to read the C: on Linux, install gcc, and on macOS, install Xcode's command line
+   tools.
 2. Add sapo to `build.zig.zon`:
 
    ```sh
