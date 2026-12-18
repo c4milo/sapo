@@ -303,7 +303,8 @@ The check names:
 - `assembly` is inline assembly that sapo cannot model.
 - `leak` is memory of `sapo.allocator` that the proof did not free. The report puts it at the
   line of the proof. It puts each other check that fails inside `sapo.allocator`, such as a
-  double free, at the innermost call outside sapo and Zig's standard library.
+  double free, at the innermost call outside sapo and Zig's standard library. Each input `bool`
+  of the allocator is at that line too, and it is `TRUE` where the allocation fails.
 - `requires`, `ensures`, `modifies` and `contract` come from a contract, and `invariant` from a
   loop invariant.
 - Each other name is a check of CBMC's own, such as `pointer_dereference`.

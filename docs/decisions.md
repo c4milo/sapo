@@ -627,7 +627,9 @@ CBMC runs each proof with `--memory-leak-check`, and the report names its check 
 line of the proof (ruling 3). For ruling 5, sapo reads "outside `sapo.zig`" as outside the
 allocator's file and Zig's standard library. `std.mem.Allocator` calls the allocator, so the
 first frame outside sapo alone is in `std` and names no line of the user's. The report puts each
-check that fails inside the allocator, the double free among them, at that caller.
+check that fails inside the allocator, the double free among them, at that caller. Each input
+that the allocator takes from `sapo.any`, which says whether an allocation fails, is at the line
+of that caller too.
 
 Zig code takes its allocator as an argument, and each allocation can return `error.OutOfMemory`.
 A test reaches few of those paths, and a bug there is common. Kani models the heap of Rust and

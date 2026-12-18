@@ -80,7 +80,7 @@ fn write_failure(
     const message = if (leak) report_place.leak_message else if (std.mem.eql(u8, check, "unwind")) unwind_message else property.message;
     try write_place(out, cwd, try report_place.place_of(locator, property));
     try out.print(": {s}: [{s}] {s}{s}\n", .{ level, check, message, status });
-    try write_inputs(out, arena, cwd, property.trace);
+    try write_inputs(out, arena, cwd, locator.library, property.trace);
     try write_calls(out, locator, cwd, property);
 }
 
@@ -115,8 +115,8 @@ fn write_header(out: *Io.Writer, name: []const u8, verdict: Verdict, seconds: f6
 
 /// Each value that `any` gave on the way to the failure, in order, where the proof asked for it.
 /// CBMC writes the value inside the prelude's `sapo_nondet_` function, so the place is the call's.
-fn write_inputs(out: *Io.Writer, arena: Allocator, cwd: []const u8, trace: []const cbmc.Step) !void {
-    const inputs = try inputs_of(arena, trace);
+fn write_inputs(out: *Io.Writer, arena: Allocator, cwd: []const u8, library: []const u8, trace: []const cbmc.Step) !void {
+    const inputs = try inputs_of(arena, library, trace);
     var start: usize = 0;
     while (start < inputs.len) {
         var end = start + 1;
@@ -142,21 +142,26 @@ const Input = struct {
     }
 };
 
-/// The inputs of a trace, in the order the proof took them.
-fn inputs_of(arena: Allocator, trace: []const cbmc.Step) ![]const Input {
+/// The inputs of a trace, in the order the proof took them. `library` is the directory of Zig's
+/// standard library, which the place of an input of `sapo.allocator` passes over.
+fn inputs_of(arena: Allocator, library: []const u8, trace: []const cbmc.Step) ![]const Input {
     const function_prefix = "sapo_nondet_";
     const value_prefix = "goto_symex$$return_value$$sapo_nondet_";
     var inputs: std.ArrayList(Input) = .empty;
-    var call: ?cbmc.Step = null;
+    var stack: report_place.CallStack = .{};
+    var place: Place = .{ .path = "", .line = 0, .column = 0 };
     for (trace) |step| {
-        if (step.kind == .call and std.mem.startsWith(u8, step.function, function_prefix)) call = step;
+        stack.follow(step);
+        if (step.kind == .call and std.mem.startsWith(u8, step.function, function_prefix)) {
+            place = stack.input_place(step, library);
+        }
         if (step.kind != .assignment or !std.mem.startsWith(u8, step.lhs, value_prefix)) continue;
         try inputs.append(arena, .{
             .type_name = step.lhs[value_prefix.len..],
             .value = try value_text(arena, step.lhs[value_prefix.len..], step.value, step.binary),
             .binary = step.binary,
-            .path = if (call) |known| known.path else "",
-            .line = if (call) |known| known.line else 0,
+            .path = place.path,
+            .line = place.line,
         });
     }
     return inputs.items;
@@ -261,7 +266,7 @@ test "write_inputs joins the inputs of one call, and writes bytes in hexadecimal
     };
     var buffer: [256]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);
-    try write_inputs(&out, arena, "/w", &trace);
+    try write_inputs(&out, arena, "/w", "", &trace);
     try testing.expectEqualStrings(
         \\    input u8 (2 values) = f1 0a at p.zig:4
         \\    input u32 = 7 (0x7) at p.zig:9
@@ -285,7 +290,7 @@ test "write_inputs gives an integer from its bits where CBMC writes it as a C ex
     };
     var buffer: [256]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);
-    try write_inputs(&out, arena_state.allocator(), "/w", &trace);
+    try write_inputs(&out, arena_state.allocator(), "/w", "", &trace);
     try testing.expectEqualStrings(
         \\    input u64 = 10 (0xa) at p.zig:20
         \\    input u16 (2 values) = 3, 300 at p.zig:21
@@ -321,6 +326,34 @@ test "write_failure names CBMC's check of a leak [leak], at the line of the proo
     var out: Io.Writer = .fixed(&buffer);
     try write_failure(&out, arena, &locator, "/w", false, property);
     try testing.expectEqualStrings("p.zig:12: error: [leak] the proof ends with memory that it allocated and did not free\n", out.buffered());
+}
+
+test "write_inputs puts an input of sapo.allocator at the line of the allocator's caller" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const value = "goto_symex$$return_value$$sapo_nondet_bool";
+    const trace = [_]cbmc.Step{
+        .{ .kind = .call, .function = "p_proof_a__1", .path = "/w/proofs.sapo.c", .line = 633 },
+        .{ .kind = .call, .function = "mem_Allocator_dupe__2", .path = "/w/p.zig", .line = 56 },
+        .{ .kind = .call, .function = "sapo_allocator_alloc__3", .path = "/lib/std/mem/Allocator.zig", .line = 142 },
+        .{ .kind = .call, .function = "sapo_nondet_bool", .path = "/s/sapo_allocator.zig", .line = 26 },
+        .{ .kind = .@"return", .function = "sapo_nondet_bool", .path = "/w/proofs.sapo.c", .line = 20 },
+        .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = value, .value = "FALSE", .binary = "0" },
+        .{ .kind = .@"return", .function = "sapo_allocator_alloc__3", .path = "/s/sapo_allocator.zig", .line = 31 },
+        .{ .kind = .@"return", .function = "mem_Allocator_dupe__2", .path = "/lib/std/mem/Allocator.zig", .line = 456 },
+        .{ .kind = .call, .function = "mem_Allocator_dupe__2", .path = "/w/p.zig", .line = 57 },
+        .{ .kind = .call, .function = "sapo_allocator_alloc__3", .path = "/lib/std/mem/Allocator.zig", .line = 142 },
+        .{ .kind = .call, .function = "sapo_nondet_bool", .path = "/s/sapo_allocator.zig", .line = 26 },
+        .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = value, .value = "TRUE", .binary = "1" },
+    };
+    var buffer: [256]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try write_inputs(&out, arena_state.allocator(), "/w", "/lib/std", &trace);
+    try testing.expectEqualStrings(
+        \\    input bool = FALSE at p.zig:56
+        \\    input bool = TRUE at p.zig:57
+        \\
+    , out.buffered());
 }
 
 test "write_header names one check and more as checks, and gives the peak in MiB rounded up" {

@@ -56,21 +56,52 @@ pub fn place_of(locator: *Locator, property: cbmc.Property) !Place {
     return own(property);
 }
 
-/// The calls under way where `trace` fails, the outermost first, at most `calls_max` of them.
-pub fn active_calls(trace: []const cbmc.Step, buffer: *[calls_max]Call) []const Call {
-    var calls_len: usize = 0;
-    for (trace) |step| {
+/// The calls under way at a step of a trace, the outermost first. It holds the first `calls_max`
+/// of them, and counts the rest.
+pub const CallStack = struct {
+    calls: [calls_max]Call = undefined,
+    calls_len: usize = 0,
+
+    /// Takes the call or the return of `step`.
+    pub fn follow(stack: *CallStack, step: cbmc.Step) void {
         switch (step.kind) {
             .call => {
-                if (calls_len < calls_max) buffer[calls_len] = .{ .function = step.function, .path = step.path, .line = step.line };
-                calls_len += 1;
+                if (stack.calls_len < calls_max) stack.calls[stack.calls_len] = .{ .function = step.function, .path = step.path, .line = step.line };
+                stack.calls_len += 1;
             },
-            .@"return" => calls_len -|= 1,
-            .failure => break,
-            .assignment => {},
+            .@"return" => stack.calls_len -|= 1,
+            .failure, .assignment => {},
         }
     }
-    return buffer[0..@min(calls_len, calls_max)];
+
+    /// The calls that the stack holds.
+    pub fn held(stack: *const CallStack) []const Call {
+        return stack.calls[0..@min(stack.calls_len, calls_max)];
+    }
+
+    /// The place of an input that `any` gave, where the last call is the call of its
+    /// `sapo_nondet_` function: the line of that call. An input that `sapo.allocator` takes,
+    /// whether an allocation fails, takes the line of the allocator's caller, as a check of the
+    /// allocator does. A chain deeper than `calls_max` keeps the line of `step`, the last call.
+    pub fn input_place(stack: *const CallStack, step: cbmc.Step, library: []const u8) Place {
+        std.debug.assert(step.kind == .call and stack.calls_len > 0);
+        const site: Place = .{ .path = step.path, .line = step.line, .column = 0 };
+        if (stack.calls_len > calls_max) return site;
+        if (!std.mem.eql(u8, std.fs.path.basename(step.path), allocator_file)) return site;
+        return caller_place(stack.held(), library) orelse site;
+    }
+};
+
+/// The calls under way where `trace` fails, the outermost first, at most `calls_max` of them.
+pub fn active_calls(trace: []const cbmc.Step, buffer: *[calls_max]Call) []const Call {
+    var stack: CallStack = .{};
+    for (trace) |step| {
+        if (step.kind == .failure) break;
+        stack.follow(step);
+    }
+    const calls = stack.held();
+    @memcpy(buffer[0..calls.len], calls);
+    return buffer[0..calls.len];
 }
 
 fn is_clause(property: cbmc.Property) bool {
@@ -222,6 +253,56 @@ test "place_of puts a leak at the line of the proof" {
     try expect_place(.{ .path = "/w/proofs.zig", .line = 38, .column = 0 }, try place_of(&locator, property));
     // A trace with no Zig function keeps the leak's own place.
     try expect_place(own(property), try place_of(&locator, failed_property(memory_leak_class, "", 0, "", trace[0..1])));
+}
+
+test "input_place puts an input of the allocator at its caller, and another input at its call" {
+    const steps = [_]cbmc.Step{
+        .{ .kind = .call, .function = "proofs_proof_a__1", .path = "/w/proofs.sapo.c", .line = 633 },
+        .{ .kind = .call, .function = "mem_Allocator_create__2", .path = "/w/proofs.zig", .line = 45 },
+        .{ .kind = .call, .function = "sapo_allocator_alloc__3", .path = "/lib/std/mem/Allocator.zig", .line = 142 },
+        .{ .kind = .call, .function = "sapo_nondet_bool", .path = "/s/src/sapo_allocator.zig", .line = 26 },
+    };
+    var stack: CallStack = .{};
+    for (steps) |step| stack.follow(step);
+    try expect_place(.{ .path = "/w/proofs.zig", .line = 45, .column = 0 }, stack.input_place(steps[3], "/lib/std"));
+    // With no call outside the allocator and the library, the input keeps the line of its call.
+    var inner: CallStack = .{};
+    for (steps[2..]) |step| inner.follow(step);
+    try expect_place(.{ .path = "/s/src/sapo_allocator.zig", .line = 26, .column = 0 }, inner.input_place(steps[3], "/lib/std"));
+    // An input outside the allocator keeps the line of its call.
+    const any: cbmc.Step = .{ .kind = .call, .function = "sapo_nondet_u32", .path = "/w/proofs.zig", .line = 12 };
+    var outside: CallStack = .{};
+    outside.follow(steps[0]);
+    outside.follow(any);
+    try expect_place(.{ .path = "/w/proofs.zig", .line = 12, .column = 0 }, outside.input_place(any, "/lib/std"));
+}
+
+test "input_place keeps the line of the call for a chain deeper than the stack holds" {
+    var stack: CallStack = .{};
+    const outer: cbmc.Step = .{ .kind = .call, .function = "f__1", .path = "/w/proofs.zig", .line = 7 };
+    for (0..calls_max) |_| stack.follow(outer);
+    const any: cbmc.Step = .{ .kind = .call, .function = "sapo_nondet_bool", .path = "/s/src/sapo_allocator.zig", .line = 26 };
+    stack.follow(any);
+    try expect_place(.{ .path = "/s/src/sapo_allocator.zig", .line = 26, .column = 0 }, stack.input_place(any, "/lib/std"));
+}
+
+test "active_calls holds the calls under way at the failure, and counts no return past the first call" {
+    const steps = [_]cbmc.Step{
+        .{ .kind = .call, .function = "a", .path = "/w/a.zig", .line = 1 },
+        .{ .kind = .call, .function = "b", .path = "/w/a.zig", .line = 2 },
+        .{ .kind = .@"return", .function = "b", .path = "/w/a.zig", .line = 3 },
+        .{ .kind = .call, .function = "c", .path = "/w/a.zig", .line = 4 },
+        .{ .kind = .failure, .function = "c", .path = "/w/a.zig", .line = 5 },
+        .{ .kind = .@"return", .function = "c", .path = "/w/a.zig", .line = 6 },
+    };
+    var buffer: [calls_max]Call = undefined;
+    const calls = active_calls(&steps, &buffer);
+    try testing.expectEqual(2, calls.len);
+    try testing.expectEqualStrings("a", calls[0].function);
+    try testing.expectEqualStrings("c", calls[1].function);
+    var stack: CallStack = .{};
+    stack.follow(steps[2]);
+    try testing.expectEqual(0, stack.held().len);
 }
 
 test "is_inside reads a directory, not a prefix of a name" {

@@ -141,7 +141,8 @@ shows the inline function's line. Each check keeps its own property; only its po
 - The description of a property is `<check>|<column>|<message>`. The report reads the check name
   and the column from it, and the line from CBMC, which reads it from the `#line`.
 - A property that fails inside `sapo.allocator` takes the line of the innermost call outside the
-  allocator and Zig's standard library: the line of the caller that frees. CBMC's check of a leak
+  allocator and Zig's standard library: the line of the caller that frees. Each input that the
+  allocator takes from `sapo.any` takes the line of its caller the same way. CBMC's check of a leak
   has no line, and fails after the proof returns, so the report names it `[leak]` at the line of
   the proof (decision 26).
 
@@ -209,7 +210,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - The driver reads CBMC's JSON with stdx's json decoder, into a tree of values with no recursion
   (decision 17). A report that the decoder refuses, or that CBMC cut short, gives no verdict.
 - The driver reads each property's status and its trace. The inputs are the return values of the
-  `sapo_nondet_` functions in the trace, at the Zig line of their call. The report joins the
+  `sapo_nondet_` functions in the trace, at the Zig line of their call. An input of
+  `sapo.allocator` is at the line of the allocator's caller (§5). The report joins the
   inputs of one type from one line, as `sapo.any([32]u8)` gives, into one line.
 - CBMC writes some integers as the C expression that gave them, as
   `sizeof(struct arr_10_u8_1286) /*10ul*/`. So the report writes an unsigned input as the decimal
