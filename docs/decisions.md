@@ -762,6 +762,10 @@ DECIDED, and the run exited 1. The spike of decision 26 found it.
 The report still writes each undecided check of a failed proof, marked `(not decided)`. A proof
 whose checks hold or are undecided stays NOT DECIDED: an undecided check can hide a failure.
 
+The owner also ruled on 2026-12-18 that the report leaves out an undecided check at the path and
+the line of a check that fails. Each undecided check of a failed read named the line of the
+failure again, so it told the reader nothing new. The verdict does not change.
+
 The alternative refused: NOT DECIDED for each proof with an undecided check, and a limit in
 decision 26 that a proof of a use after free cannot pass. The failure that CBMC reports is a
 counterexample with its inputs, as each other failure is.
