@@ -319,6 +319,7 @@ test {
     _ = @import("main_runs.zig");
     _ = main_arguments;
     _ = main_programs;
+    _ = @import("pointer_order.zig");
     _ = @import("purity.zig");
     _ = @import("memory.zig");
     _ = @import("memory_slots.zig");

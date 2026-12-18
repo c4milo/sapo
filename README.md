@@ -567,6 +567,8 @@ particular:
 - Code under `@setRuntimeSafety(false)` has no checks, so it has no properties.
 - `@returnAddress()` and `@frameAddress()` give 0. A path that needs another address is not
   checked.
+- Two pointers compare by their addresses, as in Zig. CBMC puts each object at an address of its
+  own, far from each other object, so a proof checks one layout of memory.
 - Inline assembly other than a barrier makes a proof fail where the proof reaches it.
 - A proof runs on one thread. sapo does not check code that runs on several threads.
 - A proof that passes because its assumptions remove each input checks nothing. A `sapo.cover`

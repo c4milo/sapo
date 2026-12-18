@@ -8,8 +8,9 @@
 2. The driver reads the manifest of the proofs from the C (§2).
 3. The driver indexes the `.zig` files of each module root, and of Zig's `std`, to find the Zig
    function of each C function (§4).
-4. The driver rewrites the C: a property at each check call (§5), C in place of each `asm` (§6),
-   and a `#line` before each line of a function it found (§4). It writes the result to
+4. The driver rewrites the C: a property at each check call and a comparison of addresses at
+   each order of two pointers (§5), C in place of each `asm` (§6), and a `#line` before each line
+   of a function it found (§4). It writes the result to
    `proofs.sapo.c`.
 5. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
    proof's entry point, `sapo_<name>`, and reads CBMC's JSON (§7). A proof with loop invariants
@@ -75,6 +76,11 @@ each one. A Zig update must check each fact again.
 - `@returnAddress()` is `__builtin_extract_return_addr(__builtin_return_address(0))`, and
   `@frameAddress()` is `__builtin_frame_address(0)`, because `zig cc` has the builtins. CBMC has
   no body for the three builtins. `examples/memory.zig` pins this fact.
+- Zig orders two pointers only of the type `[*c]`. The C backend writes an order of two pointers
+  as one statement, `t<n> = <left> <operator> <right>;`, with a space on each side of `<`, `<=`,
+  `>` or `>=`. A comparison of two `[*c]` pointers writes one, and the check of a `@memcpy` writes
+  two. Each operand is a local or a parameter of a pointer type, or a cast to a pointer type, as
+  in `(void*)t11`.
 - A vector is a struct with one field, `array`, so one vector assigns to another in C.
 - An `asm` is one line: `__asm`, ` volatile` when it is volatile, then `(<template>: <outputs>:
   <inputs>: <clobbers>);`, where the statement can end after any section.
@@ -124,6 +130,9 @@ shows the inline function's line. Each check keeps its own property; only its po
   same way, with the check names `requires` and `ensures` (§9).
 - A `sapo.cover` call asserts that its condition never holds. CBMC then reports FAILURE when the
   condition can hold, which the report shows as SATISFIED.
+- An order of two pointers (§3) compares their addresses: `t<n> = (uintptr_t)<left> <operator>
+  (uintptr_t)<right>;` (decision 28). CBMC then adds no `pointer` and no `pointer_arithmetic`
+  property for the comparison, as Zig has no safety check of one.
 - The description of a property is `<check>|<column>|<message>`. The report reads the check name
   and the column from it, and the line from CBMC, which reads it from the `#line`.
 

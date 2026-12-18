@@ -657,7 +657,8 @@ proof with no allocator too:
    `>=`. C gives no order to the pointers of two objects, so CBMC reports `same object violation`,
    and the check itself can fail. A proof that copies a length that it leaves free, between two
    arrays on the stack, fails today. The driver can rewrite the check so that two objects never
-   overlap, with `__CPROVER_same_object`, and compare the offsets of one object.
+   overlap, with `__CPROVER_same_object`, and compare the offsets of one object. Decision 28
+   compares the addresses of the two pointers in its place.
 
 The rulings asked:
 
@@ -705,3 +706,30 @@ The alternatives refused:
   reads memory that CBMC does not hold.
 - A `-D` flag that gives the macro `zig_return_address()` the value 0. zig.h defines the macro, so
   its definition replaces the flag's.
+
+## 28. An order of two pointers compares their addresses (2026-12-18)
+
+Zig orders two pointers by their addresses. Its check that the two slices of a `@memcpy` do not
+overlap orders them so: the copy passes when one slice starts at or after the end of the other. C
+orders only two pointers into one object. CBMC 6.11.0 compares the offsets of two pointers alone,
+also with `--no-pointer-check`. So CBMC reported `same object violation`, and the check failed for
+a copy between two arrays, of a length that the proof left free. Each `std.ArrayList` that grew by
+a copy failed the same way.
+
+Now the driver writes each such comparison as a comparison of addresses (design §5):
+`t8 = t13 >= t14;` becomes `t8 = (uintptr_t)t13 >= (uintptr_t)t14;`. An operand is a pointer
+when it is a local or a parameter of a pointer type, or a cast to a pointer type. On 2026-12-18,
+with 16 object bits, CBMC gave each object an address that 2^48 divides, and added the offset of a
+pointer into it. So two objects do not overlap, and two pointers into one object compare by their
+offsets, as before.
+
+`examples/memory.zig` copies between two arrays, between the two halves of one array, and in an
+`std.ArrayList` that grows. A copy between two slices of one array that overlap still fails.
+
+The alternatives refused:
+
+- `__CPROVER_same_object` in the check of `@memcpy`, as decision 26 proposed. The driver would
+  read the check across several statements, in the order that the C backend writes them. A
+  comparison is one statement, and its rewrite also holds for a comparison of two `[*c]` pointers.
+- A rewrite of the comparisons of pointer locals alone. The check of a copy from a string literal
+  casts the literal's address to a pointer type in the comparison itself.

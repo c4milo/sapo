@@ -92,7 +92,7 @@ does not compile counts as neither.
   `main_runs.zig` keeps up to `--jobs` runs of CBMC going at once within
   `--memory-total`, `manifest.zig` reads the proofs from the C,
   `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
-  `checks.zig` and `assembly.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
+  `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
   jumps, `rewrite.zig` writes the C that CBMC reads, `c_text.zig` reads functions and statements
   from the C, `loops.zig` finds a function's loops and the locals they write, `purity.zig` checks
   that `holds` writes only its own locals, `invariants.zig` makes the loop contracts and

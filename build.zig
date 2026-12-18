@@ -442,9 +442,12 @@ fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Ste
     private.addCheck(.{ .expect_stdout_match = "    in sum_narrow at examples/private.zig:17\n" });
     private.addCheck(.{ .expect_stdout_match = "sapo: 2 of 2 proofs gave the result they expect\n" });
     examples_step.dependOn(&private.step);
-    // A proof that allocates reaches the builtins of zig.h for an address (decision 27).
+    // A proof that allocates reaches the builtins of zig.h for an address (decision 27). A copy
+    // between two objects passes Zig's check of an overlap, and one inside an object fails it
+    // (decision 28).
     const memory = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/memory.zig"), .architecture = architecture });
-    memory.addCheck(.{ .expect_stdout_match = "sapo: 3 of 3 proofs gave the result they expect\n" });
+    memory.addCheck(.{ .expect_stdout_match = "examples/memory.zig:71:35: note: [memcpy_alias] @memcpy arguments alias\n" });
+    memory.addCheck(.{ .expect_stdout_match = "sapo: 7 of 7 proofs gave the result they expect\n" });
     examples_step.dependOn(&memory.step);
 }
 

@@ -57,7 +57,7 @@ pub fn parameters(arena: Allocator, function: Function) Allocator.Error![]const 
     var variables: std.ArrayList(Variable) = .empty;
     var parts = Splitter{ .text = list, .separator = ',' };
     while (parts.next()) |part| {
-        if (variable_of(std.mem.trim(u8, part, " "))) |variable| try variables.append(arena, variable);
+        if (variable_of(without_attributes(std.mem.trim(u8, part, " ")))) |variable| try variables.append(arena, variable);
     }
     return variables.items;
 }
@@ -67,17 +67,32 @@ pub fn parameters(arena: Allocator, function: Function) Allocator.Error![]const 
 pub fn locals(arena: Allocator, function: Function) Allocator.Error![]const Variable {
     var variables: std.ArrayList(Variable) = .empty;
     for (function.lines) |line| {
-        if (line.len < 2 or line[0] != ' ' or line[1] == ' ' or !std.mem.endsWith(u8, line, ";")) continue;
-        if (std.mem.indexOfAny(u8, line, "=(\"") != null) continue;
-        var text = std.mem.trim(u8, line[0 .. line.len - 1], " ");
-        while (std.mem.lastIndexOfScalar(u8, text, ' ')) |space| {
-            if (!std.mem.startsWith(u8, text[space + 1 ..], "zig_")) break;
-            text = text[0..space];
-        }
-        const variable = variable_of(text) orelse continue;
-        if (is_local_name(variable.name)) try variables.append(arena, variable);
+        if (local_of_line(line)) |variable| try variables.append(arena, variable);
     }
     return variables.items;
+}
+
+/// The local that `line` declares, as ` uint8_t *t10 zig_nonstring;` does, or null.
+pub fn local_of_line(line: []const u8) ?Variable {
+    if (line.len < 2 or line[0] != ' ' or line[1] == ' ' or !std.mem.endsWith(u8, line, ";")) return null;
+    if (std.mem.indexOfAny(u8, line, "=(\"") != null) return null;
+    const variable = variable_of(without_attributes(std.mem.trim(u8, line[0 .. line.len - 1], " "))) orelse return null;
+    return if (is_local_name(variable.name)) variable else null;
+}
+
+/// Whether `type_name`, a type of `Variable`, is a pointer type.
+pub fn is_pointer_type(type_name: []const u8) bool {
+    return std.mem.endsWith(u8, type_name, "*");
+}
+
+/// `text` without the attributes of zig.h after the name, such as `zig_nonstring`.
+fn without_attributes(text: []const u8) []const u8 {
+    var rest = text;
+    while (std.mem.lastIndexOfScalar(u8, rest, ' ')) |space| {
+        if (!std.mem.startsWith(u8, rest[space + 1 ..], "zig_")) break;
+        rest = rest[0..space];
+    }
+    return rest;
 }
 
 /// The name and the type of `uint8_t *const a0`: the last identifier, and the text before it
@@ -150,14 +165,14 @@ pub const Splitter = struct {
 };
 
 /// Follows the brackets and the string literals of C text, one byte at a time.
-const Nesting = struct {
+pub const Nesting = struct {
     depth: usize = 0,
     in_string: bool = false,
     escaped: bool = false,
 
     /// Takes the next byte, and returns whether it is outside each string literal and bracket,
     /// and is no bracket or quote itself.
-    fn outside(nesting: *Nesting, byte: u8) bool {
+    pub fn outside(nesting: *Nesting, byte: u8) bool {
         if (nesting.in_string) {
             if (nesting.escaped) {
                 nesting.escaped = false;
@@ -322,7 +337,7 @@ const testing = std.testing;
 
 const sample =
     \\static uint64_t f__34(uint32_t a0);
-    \\static uint64_t f__341(uint32_t const a0, struct slice_u8_1 const *const a1) {
+    \\static uint64_t f__341(uint32_t const a0, struct slice_u8_1 const *const a1, uint8_t *const a2 zig_nonstring) {
     \\ uint64_t t0;
     \\ uint8_t *t10 zig_nonstring;
     \\ struct tuple_2_u64_u1_2 t6;
@@ -354,15 +369,19 @@ test "parameters and locals give each name with its type, without the top-level 
     const arena = arena_state.allocator();
     const function = (try find(arena, sample, "f__341")).?;
     const found = try parameters(arena, function);
-    try testing.expectEqual(2, found.len);
+    try testing.expectEqual(3, found.len);
     try testing.expectEqualStrings("a0", found[0].name);
     try testing.expectEqualStrings("uint32_t", found[0].type_name);
     try testing.expectEqualStrings("struct slice_u8_1 const *", found[1].type_name);
+    try testing.expectEqualStrings("a2", found[2].name);
+    try testing.expectEqualStrings("uint8_t *", found[2].type_name);
     const declared = try locals(arena, function);
     try testing.expectEqual(3, declared.len);
     try testing.expectEqualStrings("t10", declared[1].name);
     try testing.expectEqualStrings("uint8_t *", declared[1].type_name);
     try testing.expectEqualStrings("struct tuple_2_u64_u1_2", declared[2].type_name);
+    for (found, [_]bool{ false, true, true }) |parameter, pointer| try testing.expectEqual(pointer, is_pointer_type(parameter.type_name));
+    try testing.expect(!is_pointer_type(declared[0].type_name));
     try testing.expectEqual(0, (try parameters(arena, (try find(arena, sample, "f__3410")).?)).len);
 }
 

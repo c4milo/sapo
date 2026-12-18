@@ -1,10 +1,13 @@
 //! Rewrites the C of a proof build for CBMC (decisions 4 and 5): each check call becomes a
 //! property at its site, a `#line` before each line of a mapped function gives CBMC the Zig file
-//! and line, and a prelude gives the functions that sapo.zig declares `extern` their bodies.
+//! and line, and a prelude gives the functions that sapo.zig declares `extern` their bodies. Each
+//! comparison of two pointers by their order compares their addresses (decision 28).
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const checks = @import("checks.zig");
+const c_reader = @import("c_text.zig");
+const pointer_order = @import("pointer_order.zig");
 const assembly = @import("assembly.zig");
 const lines = @import("lines.zig");
 const stubs = @import("stubs.zig");
@@ -49,6 +52,8 @@ pub const Output = struct {
     functions_unmapped: u32,
     /// The originals of stubs that got a jump at the top of their body.
     stubs_jumped: u32 = 0,
+    /// The comparisons of two pointers by their order that compare their addresses.
+    comparisons_rewritten: u32 = 0,
 };
 
 /// Rewrites `c_text`, the C of a proof build. `out_path` is where the caller writes the result:
@@ -87,6 +92,8 @@ const Rewriter = struct {
     output: Output = .{ .text = "", .checks_rewritten = 0, .functions_mapped = 0, .functions_unmapped = 0 },
     mapper: lines.Mapper = .{},
     in_function: bool = false,
+    /// The parameters and the locals of the function whose type is a pointer.
+    pointers: std.ArrayList([]const u8) = .empty,
 
     fn rewrite_line(rewriter: *Rewriter, line: []const u8) !void {
         if (!rewriter.in_function) {
@@ -102,6 +109,9 @@ const Rewriter = struct {
     /// Writes the first line of a function, and the jump to its stub when `stubbed` names it.
     fn begin_function(rewriter: *Rewriter, line: []const u8, name: []const u8) !void {
         rewriter.in_function = true;
+        rewriter.pointers.clearRetainingCapacity();
+        const parameters = try c_reader.parameters(rewriter.arena, .{ .name = name, .definition = line, .lines = &.{} });
+        for (parameters) |parameter| try rewriter.add_pointer(parameter);
         const function = try rewriter.locator.of_c_name(name);
         if (function == null) rewriter.output.functions_unmapped += 1 else rewriter.output.functions_mapped += 1;
         rewriter.mapper.begin(function);
@@ -122,16 +132,30 @@ const Rewriter = struct {
         rewriter.in_function = false;
     }
 
+    fn add_pointer(rewriter: *Rewriter, variable: c_reader.Variable) !void {
+        if (c_reader.is_pointer_type(variable.type_name)) try rewriter.pointers.append(rewriter.arena, variable.name);
+    }
+
     /// Writes a statement at its Zig place, as a property when it is a check.
     fn rewrite_statement(rewriter: *Rewriter, line: []const u8, statement: []const u8) !void {
+        if (c_reader.local_of_line(line)) |local| try rewriter.add_pointer(local);
+        if (try pointer_order.rewrite(rewriter.arena, statement, rewriter.pointers.items)) |comparison| {
+            rewriter.output.comparisons_rewritten += 1;
+            return rewriter.write_replacement(line, statement, comparison);
+        }
         const position = rewriter.mapper.position();
         const column = if (position) |known| known.column else 0;
         const replacement = try checks.rewrite(rewriter.arena, statement, column, &rewriter.strings) orelse
             try assembly.rewrite(rewriter.arena, statement, column) orelse
             return rewriter.writer.mapped(position, line);
         rewriter.output.checks_rewritten += 1;
+        try rewriter.write_replacement(line, statement, replacement);
+    }
+
+    /// Writes `replacement` in place of `statement`, at the indent of `line`.
+    fn write_replacement(rewriter: *Rewriter, line: []const u8, statement: []const u8, replacement: []const u8) !void {
         const indent = line[0 .. line.len - statement.len];
-        try rewriter.writer.mapped(position, try std.mem.concat(rewriter.arena, u8, &.{ indent, replacement }));
+        try rewriter.writer.mapped(rewriter.mapper.position(), try std.mem.concat(rewriter.arena, u8, &.{ indent, replacement }));
     }
 };
 
@@ -303,6 +327,39 @@ test "rewrite maps statements, turns checks into properties and adds the prelude
         \\
     , .{path});
     try testing.expectEqualStrings(expected, output.text[0 .. output.text.len - prelude.len]);
+}
+
+test "rewrite compares the addresses of the pointer parameters and locals of each function" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var locator: Locator = try .init(arena, testing.io, &.{});
+    const c_text =
+        \\static bool f__4(uint8_t *const a0 zig_nonstring, uint64_t const a1, uint8_t *const a2) {
+        \\ uint8_t *t1 zig_nonstring;
+        \\ uint64_t t2;
+        \\ bool t3;
+        \\ uint8_t *t4;
+        \\ t3 = a0 < a2;
+        \\ t3 = t1 >= t4;
+        \\ t3 = a1 >= t2;
+        \\ return t3;
+        \\}
+        \\static bool g__5(uint64_t const a0) {
+        \\ uint64_t t1;
+        \\ bool t3;
+        \\ t3 = a0 >= t1;
+        \\ return t3;
+        \\}
+    ;
+    const output = try rewrite(arena, &locator, c_text, "out.c", &.{});
+    try testing.expectEqual(2, output.comparisons_rewritten);
+    for ([_][]const u8{
+        "\n t3 = (uintptr_t)a0 < (uintptr_t)a2;\n",
+        "\n t3 = (uintptr_t)t1 >= (uintptr_t)t4;\n",
+        "\n t3 = a1 >= t2;\n",
+        "\n t3 = a0 >= t1;\n",
+    }) |line| try testing.expect(std.mem.indexOf(u8, output.text, line) != null);
 }
 
 test "the prelude gives each builtin of an address a body" {
