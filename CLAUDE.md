@@ -123,7 +123,8 @@ does not compile counts as neither.
   a release. `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
   `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on
   sapo, to check where its build takes CBMC from. `.github/workflows/bundle_check.yml` runs it on
-  the three machines.
+  the three machines. `.github/workflows/examples.yml` runs `zig build test examples` on the three
+  machines.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.
@@ -136,7 +137,9 @@ does not compile counts as neither.
   of each file.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC, for each
   architecture. It takes `cbmc` and `kissat` from PATH, or from the bundle when PATH holds no
-  `cbmc`, and needs `gcc`. CBMC 6.11.0 is the version sapo was written against.
+  `cbmc`, and needs `gcc`. CBMC 6.11.0 is the version sapo was written against. The workflow
+  `examples` runs `zig build test examples` on each push to main and each pull request, on x86-64
+  Linux, arm64 Linux and arm64 macOS, with the bundle of the host.
 - Format: `zig fmt build.zig src examples tools`.
 - Bundle: `tools/cbmc_bundle.sh <work-dir> <output-dir>` builds the bundle for this machine. It
   needs git, cmake, ninja, make, patch, flex, bison 3 and xz, and zig on Linux. To make a

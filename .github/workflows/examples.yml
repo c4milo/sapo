@@ -1,0 +1,47 @@
+# sapo's tests and the proofs of examples/, for x86-64 and for aarch64, on each machine that has a
+# bundle (decision 23). No runner holds a cbmc, so the build fetches the bundle of the host, and
+# each proof runs on the CBMC that a user's first build gets. The host's gcc reads the C
+# (decision 24).
+name: examples
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# GitHub starts bash with -o pipefail, so a step fails when a command before a pipe fails.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  examples:
+    name: zig build test examples (${{ matrix.machine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            machine: x86-64 Linux
+          - runner: ubuntu-26.04-arm
+            machine: arm64 Linux
+          - runner: macos-26
+            machine: arm64 macOS
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Zig
+        run: tools/install_zig.sh "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+      - name: Check that PATH holds no cbmc
+        run: |
+          if command -v cbmc; then
+            echo "::error::the runner holds a cbmc, so the build would not fetch the bundle"
+            exit 1
+          fi
+      - name: Run the tests and the examples
+        run: zig build test examples

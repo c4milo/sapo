@@ -501,6 +501,8 @@ How the script builds a bundle:
 - Before it writes the archive, the script runs each program with `--version`, and CBMC proves a
   small claim with each solver. The workflow then runs `zig build test examples` with the programs
   of the bundle on PATH.
+- The workflow `examples` runs `zig build test examples` on the three machines, on each push to
+  main and each pull request. No runner holds a `cbmc`, so each proof runs on the bundle.
 - `tools/bundle_check.sh` runs the proofs of a project that depends on sapo, with a `cbmc` on
   PATH and with none. Each run must take CBMC from where this decision says. The workflow
   `bundle check` runs it on the three machines, on each push to main and each pull request, with
