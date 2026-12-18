@@ -169,11 +169,14 @@ fn inputs_of(arena: Allocator, library: []const u8, trace: []const cbmc.Step) ![
 
 /// Writes one input as `input u32 = 7 (0x7) at path:line`, and a run of more from one call as
 /// `input u8 (3 values) = 41 c3 a9 at path:line`: bytes in hexadecimal, other values as they are.
+/// A bool is `TRUE` or `FALSE` alone.
 fn write_run(out: *Io.Writer, cwd: []const u8, run: []const Input) !void {
     const first = run[0];
     if (run.len == 1) {
         try out.print("    input {s} = {s}", .{ first.type_name, first.value });
-        if (hexadecimal(first.binary)) |value| try out.print(" (0x{x})", .{value});
+        // CBMC gives a bool all the bits of a byte, and any of them can make it TRUE.
+        const bool_input = std.mem.eql(u8, first.type_name, "bool");
+        if (!bool_input) if (hexadecimal(first.binary)) |value| try out.print(" (0x{x})", .{value});
     } else {
         try out.print("    input {s} ({d} values) =", .{ first.type_name, run.len });
         const bytes = std.mem.eql(u8, first.type_name, "u8");
@@ -286,7 +289,7 @@ test "write_inputs gives an integer from its bits where CBMC writes it as a C ex
         long,  .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = prefix ++ "u64", .value = "sizeof(struct arr_10_u8_1286) /*10ul*/ ", .binary = ten },
         short, .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = prefix ++ "u16", .value = "3u", .binary = "0000000000000011" },
         short, .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = prefix ++ "u16", .value = "sizeof(int [75]) /*300ul*/ ", .binary = "0000000100101100" },
-        flag,  .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = prefix ++ "bool", .value = "TRUE", .binary = "1" },
+        flag,  .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = prefix ++ "bool", .value = "TRUE", .binary = "00001000" },
     };
     var buffer: [256]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);
@@ -338,13 +341,13 @@ test "write_inputs puts an input of sapo.allocator at the line of the allocator'
         .{ .kind = .call, .function = "sapo_allocator_alloc__3", .path = "/lib/std/mem/Allocator.zig", .line = 142 },
         .{ .kind = .call, .function = "sapo_nondet_bool", .path = "/s/sapo_allocator.zig", .line = 26 },
         .{ .kind = .@"return", .function = "sapo_nondet_bool", .path = "/w/proofs.sapo.c", .line = 20 },
-        .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = value, .value = "FALSE", .binary = "0" },
+        .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = value, .value = "FALSE", .binary = "00000000" },
         .{ .kind = .@"return", .function = "sapo_allocator_alloc__3", .path = "/s/sapo_allocator.zig", .line = 31 },
         .{ .kind = .@"return", .function = "mem_Allocator_dupe__2", .path = "/lib/std/mem/Allocator.zig", .line = 456 },
         .{ .kind = .call, .function = "mem_Allocator_dupe__2", .path = "/w/p.zig", .line = 57 },
         .{ .kind = .call, .function = "sapo_allocator_alloc__3", .path = "/lib/std/mem/Allocator.zig", .line = 142 },
         .{ .kind = .call, .function = "sapo_nondet_bool", .path = "/s/sapo_allocator.zig", .line = 26 },
-        .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = value, .value = "TRUE", .binary = "1" },
+        .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = value, .value = "TRUE", .binary = "00001000" },
     };
     var buffer: [256]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);

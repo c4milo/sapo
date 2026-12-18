@@ -339,8 +339,8 @@ const feature_examples = [_]CheckedExample{
         "examples/allocator.zig:38: note: [assert] free gives the length that alloc gave\n",
         "examples/allocator.zig:47: note: [precondition_instance] double free\n",
         "examples/allocator.zig:70: note: [leak] the proof ends with memory that it allocated and did not free\n",
-        "    input bool = FALSE (0x0) at examples/allocator.zig:56\n",
-        " at examples/allocator.zig:57\n",
+        "    input bool = FALSE at examples/allocator.zig:56\n",
+        "    input bool = TRUE at examples/allocator.zig:57\n",
     } },
 };
 

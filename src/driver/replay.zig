@@ -27,13 +27,16 @@ pub fn replays(property: cbmc.Property) bool {
 }
 
 /// The value of each `sapo_nondet_` call in `trace`, in order, or null when one has no value of
-/// at most 64 bits.
+/// at most 64 bits. CBMC gives a bool all the bits of a byte, and any bit set makes it TRUE, so a
+/// bool is 1 or 0, as `sapo.any(bool)` reads it in a replay.
 pub fn values_of(arena: Allocator, trace: []const cbmc.Step) Allocator.Error!?[]const u64 {
     var values: std.ArrayList(u64) = .empty;
     for (trace) |step| {
         if (step.kind != .assignment or !std.mem.startsWith(u8, step.lhs, value_prefix)) continue;
         if (step.binary.len == 0 or step.binary.len > 64) return null;
-        try values.append(arena, std.fmt.parseInt(u64, step.binary, 2) catch return null);
+        const value = std.fmt.parseInt(u64, step.binary, 2) catch return null;
+        const is_bool = std.mem.eql(u8, step.lhs[value_prefix.len..], "bool");
+        try values.append(arena, if (is_bool) @intFromBool(value != 0) else value);
     }
     return values.items;
 }
@@ -82,10 +85,12 @@ test "values_of reads each nondet value in order, and nothing else" {
     const trace: []const cbmc.Step = &.{
         .{ .kind = .assignment, .function = "f", .path = "p.zig", .line = 3, .lhs = "goto_symex$$return_value$$sapo_nondet_u8", .value = "7", .binary = "00000111" },
         .{ .kind = .assignment, .function = "f", .path = "p.zig", .line = 3, .lhs = "x", .value = "9", .binary = "00001001" },
-        .{ .kind = .assignment, .function = "f", .path = "p.zig", .line = 4, .lhs = "goto_symex$$return_value$$sapo_nondet_bool", .value = "TRUE", .binary = "1" },
+        .{ .kind = .assignment, .function = "f", .path = "p.zig", .line = 4, .lhs = "goto_symex$$return_value$$sapo_nondet_bool", .value = "TRUE", .binary = "00100000" },
+        .{ .kind = .assignment, .function = "f", .path = "p.zig", .line = 5, .lhs = "goto_symex$$return_value$$sapo_nondet_bool", .value = "FALSE", .binary = "00000000" },
+        .{ .kind = .assignment, .function = "f", .path = "p.zig", .line = 6, .lhs = "goto_symex$$return_value$$sapo_nondet_u8", .value = "32", .binary = "00100000" },
     };
     const values = (try values_of(arena_state.allocator(), trace)).?;
-    try testing.expectEqualSlices(u64, &.{ 7, 1 }, values);
+    try testing.expectEqualSlices(u64, &.{ 7, 1, 0, 32 }, values);
 }
 
 test "write gives a short replay one line, and a long one a line for each eight values" {

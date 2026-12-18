@@ -228,6 +228,8 @@ gives the proof the values that CBMC chose, and the proof runs natively under `z
 
 - The driver reads each return value of a `sapo_nondet_` function in the failure's trace, in
   order. Each one fits in a `u64`: the prelude gives `bool`, `u8`, `u16`, `u32` and `u64`.
+- CBMC gives a `bool` all the bits of a byte, and any bit set makes it TRUE. So the replay gives a
+  `bool` as 1 or 0, and the report writes it as `TRUE` or `FALSE`, with no bits.
 - `sapo.any` asks the replay in place of CBMC when the build's root has no `sapo_proof_root`, which
   sapo's proof root declares. `any` of a type wider than 64 bits takes two or more values, as it
   takes two or more calls from CBMC.
