@@ -23,13 +23,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
     steps:
-      # A run again for the same tag keeps the release and replaces its files.
+      # A run again for the same tag keeps the release and its tag, replaces its files, and names
+      # the commit whose script built them.
       - name: Create the release
         run: |
           notes="CBMC and Kissat for sapo's build, from tools/cbmc_bundle.sh at ${GITHUB_SHA}."
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$notes"
+          else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "$TAG" --latest=false --notes "$notes"
+          fi
 
   build:
     needs: release
