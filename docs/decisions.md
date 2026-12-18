@@ -504,9 +504,9 @@ How the script builds a bundle:
   `bundle check` runs it on the three machines, on each push to main and each pull request, with
   no cache of packages, so each run downloads the bundle as a user's first build does.
 
-A bundle holds no C preprocessor. CBMC runs `gcc -E` to read the C, so a Linux host needs gcc,
-and a macOS host needs Xcode's command line tools. The driver checks that `gcc` starts before the
-first proof (design §7).
+A bundle holds no C preprocessor. The driver runs `gcc -E` to read the C (decision 24), so a Linux
+host needs gcc, and a macOS host needs Xcode's command line tools. The driver checks that `gcc`
+starts before the first proof (design §7).
 
 The alternatives refused:
 
@@ -520,3 +520,40 @@ The alternatives refused:
 - musl in place of glibc, for programs that need no C library of the host. musl's `malloc` is
   slow for a program that allocates as much as CBMC does. sapo did not measure this.
 - Bundles for x86-64 macOS and for Windows. The owner chose the three machines above.
+
+## 24. The driver runs the C preprocessor, without `-m64` (2026-12-18)
+
+Before, CBMC 6.11.0 ran `gcc -E` itself, because the driver passes `--os linux`. For `--arch
+x86_64` it gives gcc `-m64`, and a gcc for arm64 refuses that flag. So on an arm64 Linux host,
+each x86-64 proof stopped with `gcc: error: unrecognized command-line option '-m64'`. x86-64 is
+the default architecture (decision 7). The first run of the workflow `bundle check` found it.
+
+Now `preprocess.zig` runs `gcc -E` with each argument that CBMC 6.11.0 gives gcc, in CBMC's order,
+but `-m64` (design §7). It writes the result to a `.i` file for each proof. CBMC reads a `.i` file
+with no preprocessor of its own, and goto-cc does too in the steps of design §10.
+
+- On an x86-64 host, `-m64` is gcc's default. On x86-64 Linux, each `.i` file of the examples was
+  the same, byte for byte, as the file that `cbmc --preprocess` writes. The text that the driver
+  adds was the one difference: the stand-in call of a stub's macro, and the C contract of a
+  function.
+- The preprocessor keeps the macros of its host. On an arm64 host, the C of an x86-64 proof sees
+  `__aarch64__` beside CBMC's `__x86_64__`. That was already true on macOS, whose clang takes
+  `-m64` and stays on arm64. zig.h reads `__aarch64__` first: for `zig_trap`, and for the form of
+  `f128` when the compiler has no 128-bit float. CBMC models the architecture of `--arch` on each
+  host.
+- `cbmc_steps.zig` runs the preprocessor and CBMC as steps of one proof. Each step runs under the
+  proof's memory limit, and the steps share its time limit (decisions 11 and 19).
+
+The bundle workflow did not show the failure. Its step piped `zig build` into `tee`, and the
+shell gave the status of `tee` alone. Each step of `bundle.yml` and `bundle_check.yml` now runs in
+`bash`, which GitHub starts with `-o pipefail`.
+
+The alternatives refused:
+
+- A `gcc` that the driver puts first on CBMC's PATH, which drops `-m64` and runs the real gcc. The
+  driver would write a program for each run, and the arguments would still be CBMC's to choose.
+- `zig cc -E -target <architecture>-linux-gnu`. It gives the C the macros of its architecture on
+  each host, and needs no gcc. But zig.h then takes clang's branches on Linux, where it takes
+  gcc's now. That can change a verdict on x86-64 Linux, and sapo did not measure it.
+- Proofs for the host's architecture alone. The default architecture would change with the host,
+  so the same proof would check another program.

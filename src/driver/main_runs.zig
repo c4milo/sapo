@@ -238,7 +238,9 @@ test "Runs holds the slots of a run until its release, and waits for slots that 
     const arena = arena_state.allocator();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const path = try std.fs.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "slots" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.join(arena, &.{ root, "slots" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "empty.c", .data = "" });
     const two_slots = 2 * memory_slots.slot_mib;
     var slots: memory_slots.Slots = try .open(testing.io, path, two_slots);
     defer slots.close(testing.io);
@@ -247,8 +249,15 @@ test "Runs holds the slots of a run until its release, and waits for slots that 
     defer other.close(testing.io);
     var runs: Runs = try .init(arena, testing.io, 2, 2, &slots);
     runs.wait_tries_max = test_wait_tries_max;
-    // /bin/sh runs /dev/null as an empty script, and exits at once.
-    const options: cbmc.Options = .{ .program = "/bin/sh", .c_path = "/dev/null", .zig_lib = "/", .entry = "sapo_proof_a", .memory_mib = two_slots, .features = .{} };
+    // /bin/sh runs the preprocessed empty file as a script, and exits at once.
+    const options: cbmc.Options = .{
+        .program = "/bin/sh",
+        .c_path = try std.fs.path.join(arena, &.{ root, "empty.c" }),
+        .zig_lib = root,
+        .entry = "sapo_proof_a",
+        .memory_mib = two_slots,
+        .features = .{},
+    };
 
     try testing.expect(try runs.take_memory(two_slots));
     runs.start(options);
@@ -310,7 +319,9 @@ test "start_runs waits for the slots of the first run, and stops at a later run 
     const arena = arena_state.allocator();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const path = try std.fs.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "slots" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.join(arena, &.{ root, "slots" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "empty.c", .data = "" });
     var slots: memory_slots.Slots = try .open(testing.io, path, memory_slots.slot_mib);
     defer slots.close(testing.io);
     var other: memory_slots.Slots = try .open(testing.io, path, memory_slots.slot_mib);
@@ -323,8 +334,8 @@ test "start_runs waits for the slots of the first run, and stops at a later run 
     var out: Io.Writer = .fixed(&out_buffer);
     var errors: Io.Writer = .fixed(&errors_buffer);
     const context: main.Context = .{ .arena = arena, .io = testing.io, .out = &out, .errors = &errors, .features = .{} };
-    // /bin/sh runs /dev/null as an empty script, and exits at once.
-    const arguments: main.Arguments = .{ .c_path = "p.c", .zig_lib = "/", .memory_slots = path, .cbmc_program = "/bin/sh", .memory_mib = memory_slots.slot_mib };
+    // /bin/sh runs the preprocessed empty file as a script, and exits at once.
+    const arguments: main.Arguments = .{ .c_path = "p.c", .zig_lib = root, .memory_slots = path, .cbmc_program = "/bin/sh", .memory_mib = memory_slots.slot_mib };
     const proof: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false };
     var runs: Runs = try .init(arena, testing.io, 2, 2, &slots);
     runs.wait_tries_max = test_wait_tries_max;
@@ -337,7 +348,7 @@ test "start_runs waits for the slots of the first run, and stops at a later run 
         }
     };
     var unlock = try testing.io.concurrent(Unlock.after_a_while, .{ testing.io, &one });
-    try start_runs(&context, &runs, arguments, "/dev/null", &.{ proof, proof }, 0);
+    try start_runs(&context, &runs, arguments, try std.fs.path.join(arena, &.{ root, "empty.c" }), &.{ proof, proof }, 0);
     unlock.await(testing.io);
     // Run 0 holds the one slot, so run 1 waits for run 0 to end.
     try testing.expectEqual(1, runs.started);
@@ -352,10 +363,11 @@ test "Runs runs up to jobs programs at once, and gives each result by its index"
     const arena = arena_state.allocator();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    // /bin/sh runs the file in place of the C as a script: each run waits 1 s.
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "wait.sh", .data = "sleep 1\n" });
+    // gcc passes the text through, and /bin/sh runs the preprocessed file in place of CBMC's C as
+    // a script: each run waits 1 s.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "wait.c", .data = "sleep 1\n" });
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    const script = try std.fs.path.join(arena, &.{ root, "wait.sh" });
+    const script = try std.fs.path.join(arena, &.{ root, "wait.c" });
     const count = 4;
     var slots: memory_slots.Slots = try .open(testing.io, try std.fs.path.join(arena, &.{ root, "slots" }), count * cbmc.memory_mib_default);
     defer slots.close(testing.io);

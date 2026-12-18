@@ -9,6 +9,7 @@ const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const cbmc_process = @import("cbmc_process.zig");
 const memory = @import("memory.zig");
+const preprocess = @import("preprocess.zig");
 
 /// The seconds that `<program> --version` may take.
 const version_timeout_seconds = 30;
@@ -20,9 +21,6 @@ const version_output_len_max = 64 * 1024;
 /// The most programs that the proofs of one run of the driver need: CBMC, gcc, goto-cc,
 /// goto-instrument and Kissat.
 pub const programs_max = 5;
-
-/// The C preprocessor that CBMC and goto-cc run for `--os linux`, from PATH.
-pub const preprocessor = "gcc";
 
 /// A program that the proofs need, and how to install it.
 pub const Program = struct {
@@ -39,10 +37,10 @@ pub const cbmc_hint = switch (builtin.os.tag) {
 /// The hosts whose bundle sapo's build fetches.
 const bundle_hint = "With no cbmc on PATH, sapo's build fetches CBMC for x86-64 Linux, arm64 Linux and arm64 macOS.";
 
-/// How to install gcc on the host. CBMC runs `gcc -E` to read the C of the proofs.
+/// How to install gcc on the host. The driver runs `gcc -E` on the C of each proof.
 pub const preprocessor_hint = switch (builtin.os.tag) {
-    .macos => "CBMC runs gcc -E to read the C. Install Xcode's command line tools with xcode-select --install.",
-    else => "CBMC runs gcc -E to read the C. Install gcc with the package manager of the host.",
+    .macos => "sapo runs gcc -E to read the C. Install Xcode's command line tools with xcode-select --install.",
+    else => "sapo runs gcc -E to read the C. Install gcc with the package manager of the host.",
 };
 
 /// How to install goto-cc and goto-instrument, which a proof with loop invariants or a contract
@@ -57,7 +55,7 @@ pub fn needed(options: []const cbmc.Options, buffer: *[programs_max]Program) []P
     std.debug.assert(options.len > 0);
     var count: usize = 0;
     buffer[count] = .{ .path = options[0].program, .hint = cbmc_hint };
-    buffer[count + 1] = .{ .path = preprocessor, .hint = preprocessor_hint };
+    buffer[count + 1] = .{ .path = preprocess.program, .hint = preprocessor_hint };
     count += 2;
     if (any_contracts(options)) {
         buffer[count] = .{ .path = options[0].goto_cc, .hint = suite_hint };

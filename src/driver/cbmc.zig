@@ -6,10 +6,11 @@ const Allocator = std.mem.Allocator;
 const json = @import("cbmc_json.zig");
 const cbmc_process = @import("cbmc_process.zig");
 const cbmc_contracts = @import("cbmc_contracts.zig");
+const cbmc_steps = @import("cbmc_steps.zig");
 const cbmc_trace = @import("cbmc_trace.zig");
 const invariants = @import("invariants.zig");
 const contract_check = @import("contract_check.zig");
-const memory = @import("memory.zig");
+const preprocess = @import("preprocess.zig");
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
 /// The most bytes of CBMC's output the driver reads. A trace of a large proof is long.
@@ -63,7 +64,8 @@ pub const Options = struct {
     /// The Kissat program, a name on PATH or a path. CBMC runs it for a proof whose solver is
     /// Kissat (decision 13).
     kissat: []const u8 = "kissat",
-    /// The macros CBMC defines before it reads the C, as `-D` takes them: one for each stub.
+    /// The macros that the preprocessor defines before it reads the C, as `-D` takes them: one for
+    /// each stub.
     defines: []const []const u8 = &.{},
     /// The CPU features that the driver read when it started, for stdx's json decoder.
     features: CpuFeatures,
@@ -128,13 +130,14 @@ pub const memory_mib_default = 4096;
 /// MiB.
 pub const memory_message = "stopped at the memory limit of {d} MiB: give each loop a smaller .unwind, or set a larger .memory_mib or --memory";
 
-/// The command that runs CBMC on one proof: on its C, or on the goto program of `goto_path`.
+/// The command that runs CBMC on one proof: on the preprocessed C of `c_path`, or on the goto
+/// program of `goto_path`.
 pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const u8 {
     var arguments: std.ArrayList([]const u8) = .empty;
     if (options.goto_path) |goto_path| {
         try arguments.appendSlice(arena, &.{ options.program, goto_path });
     } else {
-        try arguments.appendSlice(arena, &.{ options.program, options.c_path, "-I", options.zig_lib, "--function", options.entry });
+        try arguments.appendSlice(arena, &.{ options.program, options.c_path, "--function", options.entry });
     }
     try arguments.appendSlice(arena, &.{
         "--arch",  options.architecture.cbmc_name(), "--os", operating_system, "--json-ui",
@@ -149,10 +152,6 @@ pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const 
     if (options.unwind != null or options.goto_path != null) try arguments.append(arena, "--unwinding-assertions");
     try arguments.appendSlice(arena, &.{ "--object-bits", try std.fmt.allocPrint(arena, "{d}", .{options.object_bits}) });
     try arguments.appendSlice(arena, &solver_arguments(options));
-    // The step that preprocesses the C of a goto program already applied the macros.
-    if (options.goto_path == null) {
-        for (options.defines) |define| try arguments.appendSlice(arena, &.{ "-D", define });
-    }
     return arguments.items;
 }
 
@@ -199,16 +198,17 @@ pub const Outcome = struct {
     peak_bytes: u64 = 0,
 };
 
-/// Runs CBMC and reads its report. A proof with loop contracts runs the steps of
-/// `cbmc_contracts`.
+/// Runs the preprocessor and then CBMC, and reads CBMC's report. A proof with loop contracts runs
+/// the steps of `cbmc_contracts`.
 pub fn run(arena: Allocator, io: Io, options: Options) RunError!Outcome {
     if (options.contracts.len > 0 or options.function_contract != null) return cbmc_contracts.run(arena, io, options);
-    const result = try cbmc_process.run(arena, io, try argv(arena, options), .{
-        .timeout_seconds = options.timeout_seconds,
-        .memory_bytes = @as(u64, options.memory_mib) * memory.mib_bytes,
-        .output_len_max = output_len_max,
-    });
-    return outcome_of(arena, result, options);
+    var steps: cbmc_steps.Steps = .start(arena, io, options);
+    var preprocessed = options;
+    preprocessed.c_path = try preprocess.write(&steps, "") orelse return steps.failed();
+    const result = try steps.run(try argv(arena, preprocessed), false) orelse return steps.failed();
+    var outcome = try outcome_of(arena, result, options);
+    outcome.peak_bytes = steps.peak_bytes;
+    return outcome;
 }
 
 /// The outcome of a run of CBMC: its report, or why it gave none.
@@ -351,10 +351,10 @@ test "argv passes the unwind bound and the unwinding assertions together" {
     defer arena_state.deinit();
     const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .unwind = 7, .features = .{} });
     const joined = try std.mem.join(arena_state.allocator(), " ", arguments);
-    try testing.expectEqualStrings("cbmc p.c -I /lib --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --unwind 7 --unwinding-assertions --object-bits 16 --sat-solver minisat2", joined);
+    try testing.expectEqualStrings("cbmc p.c --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --unwind 7 --unwinding-assertions --object-bits 16 --sat-solver minisat2", joined);
 }
 
-test "argv on a goto program bounds the loop of CBMC's write set by its loop contracts, and leaves out the macros" {
+test "argv on a goto program bounds the loop of CBMC's write set by its loop contracts" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const contract: invariants.Contract = .{ .function = "f", .holds = "h", .goto_id = 0, .invariant = "", .assigns = "", .symbol_map = "", .targets = 4 };
@@ -399,14 +399,6 @@ test "argv runs Kissat as CBMC's external solver, from the program the options n
     try testing.expectEqualStrings("--external-sat-solver", arguments[arguments.len - 2]);
     try testing.expectEqualStrings("/opt/bin/kissat", arguments[arguments.len - 1]);
     for (arguments) |argument| try testing.expect(!std.mem.eql(u8, argument, "--sat-solver"));
-}
-
-test "argv passes each macro of a stub after -D" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .defines = &.{ "SAPO_STUB_a=b", "SAPO_STUB_c=d" }, .features = .{} });
-    const joined = try std.mem.join(arena_state.allocator(), " ", arguments[arguments.len - 4 ..]);
-    try testing.expectEqualStrings("-D SAPO_STUB_a=b -D SAPO_STUB_c=d", joined);
 }
 
 test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {
@@ -475,15 +467,18 @@ test "run stops a program that runs past its time, and names the time limit" {
     const arena = arena_state.allocator();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    // /bin/sh runs the file in place of the C as a script, which waits far past the limit.
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "hang.sh", .data = "exec sleep 30\n" });
+    // /bin/sh runs the preprocessed file in place of CBMC's C as a script, and reads each line
+    // that gcc writes as a comment. Only the preprocessor makes the macro a command, which waits
+    // far past the limit.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "hang.c", .data = "WAIT\n" });
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const started = Io.Timestamp.now(testing.io, .awake);
     const outcome = try run(arena, testing.io, .{
         .program = "/bin/sh",
-        .c_path = try std.fs.path.join(arena, &.{ root, "hang.sh" }),
+        .c_path = try std.fs.path.join(arena, &.{ root, "hang.c" }),
         .zig_lib = root,
         .entry = "sapo_proof_a",
+        .defines = &.{"WAIT=exec sleep 30"},
         .timeout_seconds = 1,
         .features = .{},
     });

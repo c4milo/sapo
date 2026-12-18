@@ -108,7 +108,7 @@ fails at the `std.debug.assert`.
      `.solver = .kissat` also needs [Kissat](https://github.com/arminbiere/kissat) on `PATH`.
    - A `cbmc` on `PATH` comes first. `cbmc --version` prints its version: sapo was written against
      6.11.0.
-   - CBMC runs `gcc` to read the C. On Linux, install gcc. On macOS, install Xcode's command line
+   - sapo runs `gcc -E` to read the C. On Linux, install gcc. On macOS, install Xcode's command line
      tools.
 2. Add sapo to `build.zig.zon`:
 

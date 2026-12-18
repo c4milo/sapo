@@ -11,9 +11,9 @@
 4. The driver rewrites the C: a property at each check call (§5), C in place of each `asm` (§6),
    and a `#line` before each line of a function it found (§4). It writes the result to
    `proofs.sapo.c`.
-5. For each proof, the driver runs CBMC on that file from the proof's entry point, `sapo_<name>`,
-   and reads CBMC's JSON (§7). A proof with loop invariants first goes through CBMC's
-   `goto-cc` and `goto-instrument` (§10).
+5. For each proof, the driver runs `gcc -E` on that file, then CBMC on the result from the
+   proof's entry point, `sapo_<name>`, and reads CBMC's JSON (§7). A proof with loop invariants
+   first goes through CBMC's `goto-cc` and `goto-instrument` (§10).
 6. The driver writes one verdict for each proof, and the failed properties at their Zig lines.
 
 ## 2. The proof build
@@ -134,8 +134,15 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 
 ## 7. CBMC
 
-- The driver runs `cbmc <file> -I <zig lib> --function sapo_<name> --arch <arch> --os linux
-  --json-ui --trace --drop-unused-functions --object-bits <bits> --sat-solver <solver>`. The
+- The driver runs `gcc -E -D__CPROVER__ -std=gnu11 <macros> -I<zig lib> <file>`, and writes the
+  result to `<file>.sapo_<name>.i` (decision 24). `<macros>` are `-D` and the macro of each stub,
+  then the macros that CBMC 6.11.0 defines for the architecture. For arm64, `-funsigned-char`
+  comes before `-std=gnu11`. These are the arguments that CBMC 6.11.0 gives gcc for `--os linux`,
+  in CBMC's order, but `-m64`, which a gcc for arm64 refuses. A CBMC update checks them again, and
+  the tests of `preprocess.zig` pin them.
+- The driver then runs `cbmc <file>.sapo_<name>.i --function sapo_<name> --arch <arch> --os linux
+  --json-ui --trace --drop-unused-functions --object-bits <bits> --sat-solver <solver>`. CBMC reads
+  a `.i` file with no preprocessor of its own. The
   solver is the proof's `.solver`, else `--solver`, else MiniSat (decision 13). For Kissat, the
   driver passes `--external-sat-solver <kissat>` in place of `--sat-solver`. The bits are the
   proof's `.object_bits`, else `--object-bits`, else 16, or 12 for a proof with loop invariants
@@ -147,8 +154,9 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   `goto-cc` and `goto-instrument` beside `cbmc`.
 - Before the first run, the driver starts each program that the selected proofs need, with
   `--version`: `cbmc`, `gcc`, `goto-cc` and `goto-instrument` for a proof with loop invariants or
-  a contract, and `kissat` for a proof whose solver is Kissat. CBMC and goto-cc run `gcc -E` from
-  PATH to read the C, because the driver passes `--os linux`. For a program that does not start,
+  a contract, and `kissat` for a proof whose solver is Kissat. The driver runs `gcc` from PATH,
+  and CBMC runs it too, to learn its version, because the driver passes `--os linux`. For a
+  program that does not start,
   or whose `--version` exits with a status other than 0, the driver says how to install it, runs
   no proof, and exits 2.
 - The driver runs up to `--jobs` CBMC processes at once, the number of CPUs by default, and
@@ -265,8 +273,8 @@ A loop invariant lets CBMC prove a loop for every count of passes (decision 21).
 A proof with loop invariants, or one that checks a contract (§9), runs five steps, under the
 proof's memory limit and its time limit:
 
-1. `cbmc --preprocess` writes the C after the preprocessor, for `--arch <arch> --os linux`. The
-   driver adds the C contract of a function at the end (§9).
+1. `gcc -E` writes the C after the preprocessor, as §7 says. The driver adds the C contract of a
+   function at the end (§9).
 2. `goto-cc --target=<architecture>-linux-gnu --function sapo_<proof>` compiles it to a goto
    program. CBMC takes the architecture of a goto program from the program, and goto-cc takes the
    host's unless `--target` names another.
