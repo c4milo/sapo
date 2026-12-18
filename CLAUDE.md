@@ -124,7 +124,9 @@ does not compile counts as neither.
   `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on
   sapo, to check where its build takes CBMC from. `.github/workflows/bundle_check.yml` runs it on
   the three machines. `.github/workflows/examples.yml` runs `zig build test examples` on the three
-  machines.
+  machines. `tools/preprocessor_compare.py` runs the proofs of `examples/` with three C
+  preprocessors and writes what differs (decision 24). `.github/workflows/preprocessor_compare.yml`
+  runs it on the three machines.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.
@@ -146,6 +148,10 @@ does not compile counts as neither.
   release, start the workflow `bundle` with the tag `bundle-cbmc-<version>-kissat-<version>`, then
   pin each bundle in `build.zig.zon` with the hash that `zig fetch <archive>` prints. The workflow
   refuses a tag whose release holds a file, so a new bundle needs a new tag.
+- Preprocessor compare: `tools/preprocessor_compare.py <out-dir>` runs each `sapo verify` command
+  of `zig build examples` with the host's gcc, with a gcc that drops `-m64`, and with a gcc that
+  runs `zig cc`. It writes `<out-dir>/report.md`. It needs python3, gcc and zig. A person starts
+  the workflow `preprocessor compare` to run it on the three machines.
 - Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
   `cbmc` on PATH, which the build must take, and with no `cbmc` or `kissat` on PATH, where the
   build must fetch the bundle of the host. It needs gcc, and the network the first time. The
