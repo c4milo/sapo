@@ -15,6 +15,7 @@ const invariants = @import("invariants.zig");
 const Locator = @import("locate.zig").Locator;
 const main_runs = @import("main_runs.zig");
 const main_arguments = @import("main_arguments.zig");
+const main_programs = @import("main_programs.zig");
 const memory_slots = @import("memory_slots.zig");
 const Runs = main_runs.Runs;
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
@@ -179,6 +180,7 @@ fn run_proofs(
     const arena = context.arena;
     const cwd = try std.process.currentPathAlloc(context.io, arena);
     const selected = try select(arena, proofs, arguments.proofs);
+    if (!try check_programs(context, arguments, rewritten_path, selected)) return exit_unusable;
     const limits = try main_runs.memory_limits(context, arguments, selected) orelse return exit_unusable;
     var slots = memory_slots.Slots.open(context.io, arguments.memory_slots, limits.total_mib) catch |failure| {
         try context.errors.print("sapo: cannot open the memory slots at {s}: {s}\n", .{ arguments.memory_slots, @errorName(failure) });
@@ -205,6 +207,15 @@ fn run_proofs(
     }
     try context.out.print("sapo: {d} of {d} proofs gave the result they expect\n", .{ passed, selected.len });
     return if (passed == selected.len) exit_success else exit_failed;
+}
+
+/// Whether each program that the selected proofs need starts. The driver writes how to install
+/// each one that does not.
+fn check_programs(context: *const Context, arguments: Arguments, rewritten_path: []const u8, selected: []const manifest.Proof) !bool {
+    const options = try context.arena.alloc(cbmc.Options, selected.len);
+    for (selected, options) |proof, *one| one.* = try cbmc_options(context.arena, arguments, context.features, rewritten_path, proof);
+    var buffer: [main_programs.programs_max]main_programs.Program = undefined;
+    return main_programs.check(context.arena, context.io, context.errors, main_programs.needed(options, &buffer));
 }
 
 /// The proofs to run: those that `wanted` names, or each one when it names none.
@@ -285,6 +296,7 @@ test {
     _ = @import("loops.zig");
     _ = @import("main_runs.zig");
     _ = main_arguments;
+    _ = main_programs;
     _ = @import("purity.zig");
     _ = @import("memory.zig");
     _ = @import("memory_slots.zig");
@@ -307,6 +319,38 @@ test "cbmc_options takes the solver of the proof first, then the solver of the a
     const left = try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false });
     try testing.expectEqual(.kissat, left.solver);
     try testing.expectEqualStrings("/opt/kissat", left.kissat);
+}
+
+test "run stops before the first proof when a program that the proofs need does not start" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const c_text =
+        \\#define root_sapo_manifest__1 sapo_manifest
+        \\#define root_sapo_architecture__2 sapo_architecture
+        \\struct arr_9_u8_1 const root_sapo_manifest__1 = {"proof_a unwind=null should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=\n"};
+        \\struct arr_6_u8_1 const root_sapo_architecture__2 = {"x86_64"};
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proofs.c", .data = c_text });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var out_buffer: [256]u8 = undefined;
+    var errors_buffer: [512]u8 = undefined;
+    var out: Io.Writer = .fixed(&out_buffer);
+    var errors: Io.Writer = .fixed(&errors_buffer);
+    const context: Context = .{ .arena = arena, .io = testing.io, .out = &out, .errors = &errors, .features = .{} };
+    const status = try run(&context, &.{
+        "verify",
+        try std.mem.concat(arena, u8, &.{ "--c=", root, "/proofs.c" }),
+        "--zig-lib=/lib",
+        try std.mem.concat(arena, u8, &.{ "--memory-slots=", root, "/slots" }),
+        "--cbmc=/no/such/cbmc",
+    });
+    try testing.expectEqual(exit_unusable, status);
+    try testing.expectEqualStrings("sapo: cannot run /no/such/cbmc (FileNotFound). " ++ main_programs.cbmc_hint ++ "\n", errors.buffered());
+    try testing.expectEqual(0, out.buffered().len);
 }
 
 test "read_architecture reads the architecture of the C, and refuses one that sapo does not prove" {

@@ -272,7 +272,7 @@ place of `error`.
 | --- | --- |
 | 0 | Each proof gives the result it expects. |
 | 1 | A proof does not give the result it expects. |
-| 2 | sapo cannot run: an argument, the C of the proofs, or a `holds` that writes memory stops it. |
+| 2 | sapo cannot run: an argument, the C of the proofs, a `holds` that writes memory, or a program that does not start stops it. The report says how to install the program. |
 
 The check names:
 

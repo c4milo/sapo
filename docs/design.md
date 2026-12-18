@@ -141,6 +141,10 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   proof's `.object_bits`, else `--object-bits`, else 16, or 12 for a proof with loop invariants
   (decision 10). A proof with loop invariants runs the steps of §10. `<arch>` is `x86_64` or
   `arm64`, from the architecture that the C names in `sapo_architecture` (decision 7).
+- Before the first run, the driver starts each program that the selected proofs need, with
+  `--version`: `cbmc`, `goto-cc` and `goto-instrument` for a proof with loop invariants or a
+  contract, and `kissat` for a proof whose solver is Kissat. For a program that does not start,
+  it says how to install it, runs no proof, and exits 2.
 - The driver runs up to `--jobs` CBMC processes at once, the number of CPUs by default, and
   writes the report in the order of the proof file (decision 12).
 - A proof with `.unwind = n` adds `--unwind n --unwinding-assertions`. An unwinding assertion that
