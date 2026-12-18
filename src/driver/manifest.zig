@@ -56,7 +56,7 @@ pub const Error = error{ ManifestMissing, ManifestMalformed } || Allocator.Error
 
 /// The proofs that the manifest in `c_text` lists, in the order the proof file declares them.
 pub fn parse(arena: Allocator, c_text: []const u8) Error![]Proof {
-    const literal = try manifest_literal(c_text);
+    const literal = try exported_literal(c_text, "sapo_manifest");
     const text = try unescape(arena, literal);
     var proofs: std.ArrayList(Proof) = .empty;
     var entries = std.mem.splitScalar(u8, text, '\n');
@@ -67,14 +67,22 @@ pub fn parse(arena: Allocator, c_text: []const u8) Error![]Proof {
     return proofs.items;
 }
 
-/// The body of the string literal that the C defines `sapo_manifest` with. The C names it by its
-/// internal name, and `#define <internal> sapo_manifest` gives that name.
-fn manifest_literal(c_text: []const u8) Error![]const u8 {
+/// The architecture that the C was built for: the Zig name of the target's CPU architecture,
+/// which the proof root exports as `sapo_architecture` (decision 7).
+pub fn architecture(arena: Allocator, c_text: []const u8) Error![]const u8 {
+    return unescape(arena, try exported_literal(c_text, "sapo_architecture"));
+}
+
+/// The body of the string literal that the C defines the exported constant `symbol` with. The C
+/// names it by its internal name, and `#define <internal> <symbol>` gives that name.
+fn exported_literal(c_text: []const u8, symbol: []const u8) Error![]const u8 {
     var internal: ?[]const u8 = null;
     var lines = std.mem.splitScalar(u8, c_text, '\n');
     while (lines.next()) |line| {
-        if (!std.mem.startsWith(u8, line, "#define ") or !std.mem.endsWith(u8, line, " sapo_manifest")) continue;
-        internal = line["#define ".len .. line.len - " sapo_manifest".len];
+        if (!std.mem.startsWith(u8, line, "#define ") or !std.mem.endsWith(u8, line, symbol)) continue;
+        const name_end = line.len - symbol.len;
+        if (name_end <= "#define ".len or line[name_end - 1] != ' ') continue;
+        internal = line["#define ".len .. name_end - 1];
         break;
     }
     const name = internal orelse return error.ManifestMissing;
@@ -291,6 +299,21 @@ test "parse refuses more loop invariants, or more names, than a proof may have" 
     const names = ("a," ** (names_max - 1)) ++ "a";
     try testing.expectEqual(names_max, (try parse_names(arena, names)).len);
     try testing.expectError(error.ManifestMalformed, parse_names(arena, names ++ ",a"));
+}
+
+test "architecture reads the name that sapo_architecture holds, and no other constant's" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const c_text =
+        \\#define root_sapo_manifest__215 sapo_manifest
+        \\#define root_not_sapo_architecture__3 not_sapo_architecture
+        \\#define root_sapo_architecture__216 sapo_architecture
+        \\struct arr_7_u8_2 const root_not_sapo_architecture__3 = {"riscv64"};
+        \\struct arr_7_u8_1 const root_sapo_architecture__216 = {"aarch64"};
+        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a\n"};
+    ;
+    try testing.expectEqualStrings("aarch64", try architecture(arena_state.allocator(), c_text));
+    try testing.expectError(error.ManifestMissing, architecture(arena_state.allocator(), "#define a sapo_manifest\n"));
 }
 
 test "parse reports a C file with no manifest" {

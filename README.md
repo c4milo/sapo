@@ -529,6 +529,7 @@ fill it with `any`.
 | `.root_source_file` | required | The proof file. |
 | `.imports` | none | The modules that the proof file imports. Each names no target. |
 | `.proofs` | each proof | The names of the proofs to prove. |
+| `.architecture` | `.x86_64` | The architecture that the build compiles the proofs for, and that CBMC models: `.x86_64` or `.aarch64`. |
 | `.cbmc` | `"cbmc"` | The CBMC program: a name on `PATH`, or a path. |
 | `.kissat` | `"kissat"` | The Kissat program, which CBMC runs for each proof whose solver is Kissat. |
 | `.solver` | MiniSat | The solver of each proof whose options choose none. |
@@ -545,9 +546,13 @@ fill it with `any`.
 ### What PROVED means
 
 PROVED means that no input makes a check fail. That holds for each loop inside its bound, in the
-code that Zig compiles for x86-64, where runtime safety is on. In particular:
+code that Zig compiles for the architecture of `.architecture`, where runtime safety is on. In
+particular:
 
-- The C is built for x86-64. Code for another architecture is not checked.
+- The C is built for x86-64, or for aarch64 when `.architecture = .aarch64`. Code for another
+  architecture is not checked. For code that differs by architecture, call `add_proofs` once for
+  each one. [`examples/architecture.zig`](examples/architecture.zig) holds a proof whose result
+  depends on it: a `c_char` is signed on x86-64 and unsigned on aarch64.
 - Code under `@setRuntimeSafety(false)` has no checks, so it has no properties.
 - Inline assembly other than a barrier makes a proof fail where the proof reaches it.
 - A proof runs on one thread. sapo does not check code that runs on several threads.

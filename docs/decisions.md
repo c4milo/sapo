@@ -76,6 +76,21 @@ The build compiles for `x86_64-freestanding-none`, and CBMC runs with `--arch x8
 - `freestanding` needs no libc headers, and CBMC models no system call the proof could reach.
 - A module's code for another architecture is not checked (design §11).
 
+Amended 2026-12-18 by the owner, through the question prompt: a build can target aarch64 too.
+`.architecture` of `add_proofs` names `x86_64`, the default, or `aarch64`. The build compiles the
+proofs for `<architecture>-freestanding-none`, and the proof root exports the name as
+`sapo_architecture`. The driver reads it from the C, and gives CBMC `--arch x86_64` or
+`--arch arm64`, and goto-cc `--target=<architecture>-linux-gnu`.
+
+- The driver reads the architecture from the C, so the C and CBMC cannot disagree. A flag of its
+  own could name another architecture than the build's.
+- goto-cc ignores `--arch`, and CBMC takes the architecture of a goto program from the program.
+  Without `--target`, goto-cc gave a goto program of the host's architecture. So on an Apple
+  silicon Mac, a proof with loop invariants modeled the `char` of arm64 for x86-64 C.
+- Of CBMC's settings for the two, only the sign of `char` differs. Zig writes a `c_char` as a C
+  `char`, so a proof over one depends on it: `examples/architecture.zig`.
+- Code that differs by architecture needs a run of `add_proofs` for each one.
+
 ## 8. A message in the name of a symbol (2026-12-16)
 
 `sapo.assert(c, "message")` calls an extern `sapo_assert_<message in hexadecimal>`, and the driver

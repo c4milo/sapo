@@ -1,7 +1,8 @@
 //! The root of a proof build: the build compiles it to C with the module `proofs`, the user's
 //! proof file, and the module `sapo`. It installs sapo's panic handler, exports each proof as
-//! `sapo_<proof>`, and exports the manifest the driver reads.
+//! `sapo_<proof>`, and exports the manifest and the architecture that the driver reads.
 
+const builtin = @import("builtin");
 const sapo = @import("sapo");
 const proofs = @import("proofs");
 
@@ -12,6 +13,11 @@ pub const sapo_proof_root = true;
 
 const manifest_text = sapo.manifest(proofs);
 export const sapo_manifest: [manifest_text.len]u8 = manifest_text[0..manifest_text.len].*;
+
+/// The architecture the build compiles the proofs for. The driver gives CBMC the same one
+/// (decision 7).
+const architecture_text = @tagName(builtin.cpu.arch);
+export const sapo_architecture: [architecture_text.len]u8 = architecture_text[0..architecture_text.len].*;
 
 comptime {
     sapo.export_proofs(proofs);

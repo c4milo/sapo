@@ -63,6 +63,8 @@ pub const Arguments = struct {
     /// The MiB of memory that the runs of CBMC may hold at once. Null takes half of the machine's
     /// memory (decision 19).
     memory_total_mib: ?u32 = null,
+    /// The architecture of the C. No option sets it: the driver reads it from the C (decision 7).
+    architecture: cbmc.Architecture = .x86_64,
 };
 
 pub const ArgumentError = error{

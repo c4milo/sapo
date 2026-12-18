@@ -2,9 +2,10 @@
 //! 22). CBMC puts a contract only on a goto program, so the run has these steps:
 //!
 //! 1. `cbmc --preprocess` writes the C after the preprocessor, with the macros that CBMC itself
-//!    gives the C for `--arch x86_64 --os linux`.
-//! 2. `goto-cc -m64` compiles that C to a goto program. `-m64` gives `long double` the 16 bytes
-//!    that `--arch x86_64` gives it.
+//!    gives the C for the architecture of the proof build, as `--arch x86_64 --os linux`.
+//! 2. `goto-cc --target=<architecture>-linux-gnu` compiles that C to a goto program. The target
+//!    gives the goto program that architecture: `char` is signed on x86-64 and unsigned on
+//!    aarch64. CBMC reads the architecture from a goto program, not from its own `--arch`.
 //! 3. `goto-instrument --function-inline` inlines each call that a function `holds` makes, one
 //!    function `holds` in each step. DFCC gives a function that the proof calls a parameter for its write
 //!    set, and the call of `holds` in a contract cannot pass one. Without this step, a call
@@ -104,7 +105,7 @@ pub fn run(arena: Allocator, io: Io, options: cbmc.Options) cbmc.RunError!cbmc.O
     const declaration = if (options.function_contract) |contract| contract.declaration else "";
     const c_text = try std.mem.concat(arena, u8, &.{ without_banner(preprocessed.stdout), "\n", declaration });
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = preprocessed_path, .data = c_text });
-    _ = try steps.run(&.{ options.goto_cc, "-m64", "--function", options.entry, preprocessed_path, "-o", goto_path }, true) orelse
+    _ = try steps.run(&compile_argv(options, preprocessed_path, goto_path), true) orelse
         return steps.failed();
     const contracted_path = try steps.inline_holds(goto_path, inlined_path) orelse return steps.failed();
     if (options.contracts.len > 0) {
@@ -147,12 +148,17 @@ fn instrument_argv(
     return arguments.items;
 }
 
+/// The command that compiles the preprocessed C at `in_path` to a goto program at `out_path`.
+fn compile_argv(options: cbmc.Options, in_path: []const u8, out_path: []const u8) [7][]const u8 {
+    return .{ options.goto_cc, options.architecture.goto_cc_target(), "--function", options.entry, in_path, "-o", out_path };
+}
+
 /// The command that writes the C after the preprocessor, with the macros of each stub.
 fn preprocess_argv(arena: Allocator, options: cbmc.Options) Allocator.Error![]const []const u8 {
     var arguments: std.ArrayList([]const u8) = .empty;
     try arguments.appendSlice(arena, &.{
-        options.program,   options.c_path, "-I",                  options.zig_lib, "--arch",
-        cbmc.architecture, "--os",         cbmc.operating_system, "--preprocess",
+        options.program,                  options.c_path, "-I",                  options.zig_lib, "--arch",
+        options.architecture.cbmc_name(), "--os",         cbmc.operating_system, "--preprocess",
     });
     for (options.defines) |define| try arguments.appendSlice(arena, &.{ "-D", define });
     return arguments.items;
@@ -363,8 +369,22 @@ test "preprocess_argv asks CBMC for the C after the preprocessor, with each stub
         .zig_lib = "/lib",
         .entry = "sapo_proof_a",
         .defines = &.{"SAPO_STUB_f__1=g__2"},
+        .architecture = .aarch64,
         .features = undefined,
     });
+    try testing.expectEqualStrings("--arch", arguments[4]);
+    try testing.expectEqualStrings("arm64", arguments[5]);
     try testing.expectEqualStrings("--preprocess", arguments[8]);
     try testing.expectEqualStrings("SAPO_STUB_f__1=g__2", arguments[arguments.len - 1]);
+}
+
+test "compile_argv gives goto-cc the architecture of the C, not the host's" {
+    const options: cbmc.Options = .{ .c_path = "w/p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .goto_cc = "/b/goto-cc", .features = undefined };
+    const x86_64 = compile_argv(options, "w/p.i", "w/p.goto");
+    try testing.expectEqualStrings("--target=x86_64-linux-gnu", x86_64[1]);
+    var aarch64_options = options;
+    aarch64_options.architecture = .aarch64;
+    const aarch64 = compile_argv(aarch64_options, "w/p.i", "w/p.goto");
+    try testing.expectEqualStrings("--target=aarch64-linux-gnu", aarch64[1]);
+    try testing.expectEqualStrings("/b/goto-cc", aarch64[0]);
 }

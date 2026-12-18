@@ -100,9 +100,10 @@ does not compile counts as neither.
   memory of a run, `memory_slots.zig` locks the slots of memory that every driver shares,
   `report.zig` writes the report, and `replay.zig` writes the test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
-  contracts, `examples/loop_invariant.zig` shows loop invariants, and `examples/private.zig` shows
-  proofs of private functions in `pub const proofs`. `zig build examples` runs them, and each
-  must give the result it expects. It also runs each replay test that `build.zig` names, which
+  contracts, `examples/loop_invariant.zig` shows loop invariants, `examples/private.zig` shows
+  proofs of private functions in `pub const proofs`, and `examples/architecture.zig` shows a
+  proof whose result depends on the architecture. `zig build examples` runs them for x86-64 and
+  for aarch64, and each must give the result it expects. It also runs each replay test that `build.zig` names, which
   must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
   `binary_search.zig`, `ring_buffer.zig`, `constant_time.zig` and `state_machine.zig` in
@@ -122,6 +123,7 @@ does not compile counts as neither.
 - Test: `zig build test` runs the lint, the unit tests and `zig fmt --check`.
 - Lint: `zig build lint` scores the cognitive complexity of each function, and counts the lines
   of each file.
-- Examples: `zig build examples` runs the proofs of `examples/` under CBMC. It needs `cbmc` on
-  PATH; CBMC 6.11.0 is the version sapo was written against.
+- Examples: `zig build examples` runs the proofs of `examples/` under CBMC, for each
+  architecture. It needs `cbmc` and `kissat` on PATH; CBMC 6.11.0 is the version sapo was written
+  against.
 - Format: `zig fmt build.zig src examples tools`.

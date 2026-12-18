@@ -28,6 +28,9 @@ pub const ProofOptions = struct {
     imports: []const std.Build.Module.Import = &.{},
     /// The proofs to prove; empty proves each proof of the file.
     proofs: []const []const u8 = &.{},
+    /// The architecture the build compiles the proofs for, which CBMC models too (decision 7). Code
+    /// that differs by architecture needs a run of `add_proofs` for each one.
+    architecture: Architecture = .x86_64,
     /// The CBMC program, a name on PATH or a path.
     cbmc: []const u8 = "cbmc",
     /// The Kissat program, a name on PATH or a path. CBMC runs it for each proof whose solver is
@@ -51,6 +54,9 @@ pub const ProofOptions = struct {
 
 /// The SAT solvers of `--solver`, as `sapo.Solver` names them.
 pub const Solver = enum { minisat, cadical, kissat };
+
+/// The architectures that sapo builds proofs for, by their Zig names.
+pub const Architecture = enum { x86_64, aarch64 };
 
 /// The parts of sapo that `add_proofs` uses: from sapo's own build, or from a dependency on it.
 const Parts = struct {
@@ -104,7 +110,11 @@ fn with_sapo(b: *std.Build, imports: []const std.Build.Module.Import, module: *s
 }
 
 fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Build.Step.Run {
-    const c_target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .freestanding, .abi = .none, .ofmt = .c });
+    const cpu_arch: std.Target.Cpu.Arch = switch (options.architecture) {
+        .x86_64 => .x86_64,
+        .aarch64 => .aarch64,
+    };
+    const c_target = b.resolveTargetQuery(.{ .cpu_arch = cpu_arch, .os_tag = .freestanding, .abi = .none, .ofmt = .c });
     const proofs = b.createModule(.{
         .root_source_file = options.root_source_file,
         .imports = with_sapo(b, options.imports, parts.module),
@@ -269,36 +279,9 @@ pub fn build(b: *std.Build) void {
     const format = b.addFmt(.{ .paths = &(.{"build.zig"} ++ source_directories), .check = true });
     test_step.dependOn(&format.step);
 
-    const examples_step = b.step("examples", "Prove the example proofs under CBMC (needs cbmc on PATH)");
+    const examples_step = b.step("examples", "Prove the example proofs under CBMC, for each architecture");
     const parts: Parts = .{ .module = module, .proof_root = b.path("src/root.zig"), .driver = driver };
-    for ([_][]const u8{ "examples/basic.zig", "examples/assembly.zig", "examples/replay.zig" }) |example| {
-        const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example) });
-        examples_step.dependOn(&run.step);
-    }
-    add_task_examples(b, parts, examples_step);
-    // The report must put a failed clause of a contract outside sapo's contract code, and a write
-    // that modifies does not name at its Zig line.
-    const contract = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/contract.zig") });
-    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:39: note: [requires] the arguments meet the requires of the contract\n" });
-    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:111: note: [ensures] the result meets the ensures of the contract\n" });
-    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:188: note: [modifies] the code writes memory that modifies does not name\n" });
-    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:245: note: [modifies] the code writes memory that modifies does not name\n" });
-    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:187: note: [contract] the proof calls the function under its contract more than once; check one call in each proof\n" });
-    contract.addCheck(.{ .expect_stdout_match = "sapo: 18 of 18 proofs gave the result they expect\n" });
-    examples_step.dependOn(&contract.step);
-    // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
-    const loop_invariant = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/loop_invariant.zig") });
-    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n" });
-    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:14: note: [invariant] a pass of the loop breaks the loop invariant\n" });
-    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:91: note: [modifies] the code writes memory that modifies does not name\n" });
-    loop_invariant.addCheck(.{ .expect_stdout_match = "sapo: 7 of 7 proofs gave the result they expect\n" });
-    examples_step.dependOn(&loop_invariant.step);
-    // A proof in the struct `proofs` reaches a private function, and the report names its line.
-    const private = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/private.zig") });
-    private.addCheck(.{ .expect_stdout_match = "examples/private.zig:17:14: note: [integer_overflow] integer overflow\n" });
-    private.addCheck(.{ .expect_stdout_match = "    in sum_narrow at examples/private.zig:17\n" });
-    private.addCheck(.{ .expect_stdout_match = "sapo: 2 of 2 proofs gave the result they expect\n" });
-    examples_step.dependOn(&private.step);
+    for (std.enums.values(Architecture)) |architecture| add_example_proofs(b, parts, examples_step, architecture);
     // Each replay must stop at the failure that its proof found. A test runs with no build
     // protocol, so its panic reaches stderr.
     const replays = [_]struct { file: []const u8, test_name: []const u8, panic: []const u8 }{
@@ -317,10 +300,54 @@ pub fn build(b: *std.Build) void {
     }
 }
 
+/// Adds a run of the proofs of each example, built for `architecture`, to `examples_step`, with
+/// the checks of each run.
+fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Step, architecture: Architecture) void {
+    for ([_][]const u8{ "examples/basic.zig", "examples/replay.zig" }) |example| {
+        const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example), .architecture = architecture });
+        examples_step.dependOn(&run.step);
+    }
+    // The build compiles the proofs for the architecture: each one fails at its own instruction.
+    const assembly = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/assembly.zig"), .architecture = architecture });
+    assembly.addCheck(.{ .expect_stdout_match = switch (architecture) {
+        .x86_64 => "examples/assembly.zig:27:5: note: [assembly] inline assembly that sapo cannot model\n",
+        .aarch64 => "examples/assembly.zig:35:5: note: [assembly] inline assembly that sapo cannot model\n",
+    } });
+    examples_step.dependOn(&assembly.step);
+    // CBMC must model the `char` of the architecture that the proofs build for.
+    const target = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/architecture.zig"), .architecture = architecture });
+    target.addCheck(.{ .expect_stdout_match = "sapo: 2 of 2 proofs gave the result they expect\n" });
+    examples_step.dependOn(&target.step);
+    add_task_examples(b, parts, examples_step, architecture);
+    // The report must put a failed clause of a contract outside sapo's contract code, and a write
+    // that modifies does not name at its Zig line.
+    const contract = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/contract.zig"), .architecture = architecture });
+    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:39: note: [requires] the arguments meet the requires of the contract\n" });
+    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:111: note: [ensures] the result meets the ensures of the contract\n" });
+    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:188: note: [modifies] the code writes memory that modifies does not name\n" });
+    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:245: note: [modifies] the code writes memory that modifies does not name\n" });
+    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:187: note: [contract] the proof calls the function under its contract more than once; check one call in each proof\n" });
+    contract.addCheck(.{ .expect_stdout_match = "sapo: 18 of 18 proofs gave the result they expect\n" });
+    examples_step.dependOn(&contract.step);
+    // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
+    const loop_invariant = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/loop_invariant.zig"), .architecture = architecture });
+    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n" });
+    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:14: note: [invariant] a pass of the loop breaks the loop invariant\n" });
+    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:91: note: [modifies] the code writes memory that modifies does not name\n" });
+    loop_invariant.addCheck(.{ .expect_stdout_match = "sapo: 7 of 7 proofs gave the result they expect\n" });
+    examples_step.dependOn(&loop_invariant.step);
+    // A proof in the struct `proofs` reaches a private function, and the report names its line.
+    const private = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/private.zig"), .architecture = architecture });
+    private.addCheck(.{ .expect_stdout_match = "examples/private.zig:17:14: note: [integer_overflow] integer overflow\n" });
+    private.addCheck(.{ .expect_stdout_match = "    in sum_narrow at examples/private.zig:17\n" });
+    private.addCheck(.{ .expect_stdout_match = "sapo: 2 of 2 proofs gave the result they expect\n" });
+    examples_step.dependOn(&private.step);
+}
+
 /// Adds a run of the proofs of each file of `task_examples` to `examples_step`, with its checks.
-fn add_task_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.Step) void {
+fn add_task_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.Step, architecture: Architecture) void {
     for (task_examples) |example| {
-        const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file) });
+        const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .architecture = architecture });
         for (example.failures) |failure| run.addCheck(.{ .expect_stdout_match = failure });
         const summary = b.fmt("sapo: {d} of {d} proofs gave the result they expect\n", .{ example.proofs, example.proofs });
         run.addCheck(.{ .expect_stdout_match = summary });

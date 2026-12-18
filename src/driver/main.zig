@@ -70,9 +70,11 @@ pub fn run(context: *const Context, given: []const []const u8) !u8 {
     return verify(context, arguments);
 }
 
-fn verify(context: *const Context, arguments: Arguments) !u8 {
-    const c_text = try read_c(context, arguments) orelse return exit_unusable;
-    const proofs = try read_proofs(context, arguments, c_text) orelse return exit_unusable;
+fn verify(context: *const Context, given: Arguments) !u8 {
+    const c_text = try read_c(context, given) orelse return exit_unusable;
+    const proofs = try read_proofs(context, given, c_text) orelse return exit_unusable;
+    var arguments = given;
+    arguments.architecture = try read_architecture(context, given, c_text) orelse return exit_unusable;
     var locator = try locator_of(context, arguments);
     const rewritten_path = try write_rewritten(context, arguments, &locator, c_text, proofs) orelse
         return exit_unusable;
@@ -104,6 +106,21 @@ fn read_proofs(context: *const Context, arguments: Arguments, c_text: []const u8
         return null;
     }
     return proofs;
+}
+
+/// The architecture that the C was built for, or null when the C names none that sapo proves.
+fn read_architecture(context: *const Context, arguments: Arguments, c_text: []const u8) !?cbmc.Architecture {
+    const name = manifest.architecture(context.arena, c_text) catch |failure| switch (failure) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            try context.errors.print("sapo: {s} names no architecture ({s}); build it from sapo's proof root\n", .{ arguments.c_path, @errorName(failure) });
+            return null;
+        },
+    };
+    return std.meta.stringToEnum(cbmc.Architecture, name) orelse {
+        try context.errors.print("sapo: the proofs are built for {s}; sapo proves C built for x86_64 or aarch64\n", .{name});
+        return null;
+    };
 }
 
 /// A locator over the directory of each module and over the standard library.
@@ -217,6 +234,7 @@ pub fn cbmc_options(
         .program = arguments.cbmc_program,
         .c_path = c_path,
         .zig_lib = arguments.zig_lib,
+        .architecture = arguments.architecture,
         .entry = try std.mem.concat(arena, u8, &.{ "sapo_", proof.name }),
         .unwind = proof.unwind,
         .object_bits = cbmc.object_bits_of(proof.object_bits, arguments.object_bits, proof.contracts.len > 0 or proof.function_contract != null),
@@ -280,14 +298,32 @@ test "cbmc_options takes the solver of the proof first, then the solver of the a
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const arguments: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib", .solver = .kissat, .kissat_program = "/opt/kissat" };
+    const arguments: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib", .solver = .kissat, .kissat_program = "/opt/kissat", .architecture = .aarch64 };
     const chosen = try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_a", .unwind = 4, .should_fail = false, .solver = .cadical });
     try testing.expectEqual(.cadical, chosen.solver);
+    try testing.expectEqual(.aarch64, chosen.architecture);
     try testing.expectEqualStrings("sapo_proof_a", chosen.entry);
     try testing.expectEqual(4, chosen.unwind.?);
     const left = try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false });
     try testing.expectEqual(.kissat, left.solver);
     try testing.expectEqualStrings("/opt/kissat", left.kissat);
+}
+
+test "read_architecture reads the architecture of the C, and refuses one that sapo does not prove" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    var out_buffer: [64]u8 = undefined;
+    var errors_buffer: [512]u8 = undefined;
+    var out: Io.Writer = .fixed(&out_buffer);
+    var errors: Io.Writer = .fixed(&errors_buffer);
+    const context: Context = .{ .arena = arena_state.allocator(), .io = testing.io, .out = &out, .errors = &errors, .features = .{} };
+    const arguments: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib" };
+    const aarch64 = "#define a__1 sapo_architecture\nstruct arr_7_u8_1 const a__1 = {\"aarch64\"};\n";
+    try testing.expectEqual(.aarch64, (try read_architecture(&context, arguments, aarch64)).?);
+    const riscv64 = "#define a__1 sapo_architecture\nstruct arr_7_u8_1 const a__1 = {\"riscv64\"};\n";
+    try testing.expectEqual(null, try read_architecture(&context, arguments, riscv64));
+    try testing.expectEqualStrings("sapo: the proofs are built for riscv64; sapo proves C built for x86_64 or aarch64\n", errors.buffered());
+    try testing.expectEqual(null, try read_architecture(&context, arguments, "int x;\n"));
 }
 
 test "cbmc_options takes the memory limit of the proof first, then of the arguments, then the default" {

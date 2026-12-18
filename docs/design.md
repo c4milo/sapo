@@ -3,7 +3,7 @@
 ## 1. What a run does
 
 1. The build compiles the proof file to C with Zig's C backend, for `x86_64-freestanding-none` in
-   Debug (decision 7). The root of that build is `src/root.zig`, and the proof file is its module
+   Debug, or for `aarch64-freestanding-none` when `.architecture` names it (decision 7). The root of that build is `src/root.zig`, and the proof file is its module
    `proofs`.
 2. The driver reads the manifest of the proofs from the C (§2).
 3. The driver indexes the `.zig` files of each module root, and of Zig's `std`, to find the Zig
@@ -134,12 +134,13 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 
 ## 7. CBMC
 
-- The driver runs `cbmc <file> -I <zig lib> --function sapo_<name> --arch x86_64 --os linux
+- The driver runs `cbmc <file> -I <zig lib> --function sapo_<name> --arch <arch> --os linux
   --json-ui --trace --drop-unused-functions --object-bits <bits> --sat-solver <solver>`. The
   solver is the proof's `.solver`, else `--solver`, else MiniSat (decision 13). For Kissat, the
   driver passes `--external-sat-solver <kissat>` in place of `--sat-solver`. The bits are the
   proof's `.object_bits`, else `--object-bits`, else 16, or 12 for a proof with loop invariants
-  (decision 10). A proof with loop invariants runs the steps of §10.
+  (decision 10). A proof with loop invariants runs the steps of §10. `<arch>` is `x86_64` or
+  `arm64`, from the architecture that the C names in `sapo_architecture` (decision 7).
 - The driver runs up to `--jobs` CBMC processes at once, the number of CPUs by default, and
   writes the report in the order of the proof file (decision 12).
 - A proof with `.unwind = n` adds `--unwind n --unwinding-assertions`. An unwinding assertion that
@@ -254,9 +255,11 @@ A loop invariant lets CBMC prove a loop for every count of passes (decision 21).
 A proof with loop invariants, or one that checks a contract (§9), runs five steps, under the
 proof's memory limit and its time limit:
 
-1. `cbmc --preprocess` writes the C after the preprocessor, for `--arch x86_64 --os linux`. The
+1. `cbmc --preprocess` writes the C after the preprocessor, for `--arch <arch> --os linux`. The
    driver adds the C contract of a function at the end (§9).
-2. `goto-cc -m64 --function sapo_<proof>` compiles it to a goto program.
+2. `goto-cc --target=<architecture>-linux-gnu --function sapo_<proof>` compiles it to a goto
+   program. CBMC takes the architecture of a goto program from the program, and goto-cc takes the
+   host's unless `--target` names another.
 3. `goto-instrument --function-inline <holds>` inlines each call that `holds` makes, once for each
    function `holds` of a loop invariant. CBMC's DFCC gives each function that the proof calls a
    parameter for its write set. The call of `holds` in a contract cannot pass one, so a call from
@@ -283,7 +286,7 @@ checks prints no replay.
 ## 11. What sapo does not check
 
 - Code under `@setRuntimeSafety(false)`: Zig writes no check there, so there is no property.
-- The paths that a module takes on a target other than x86-64.
+- The paths that a module takes on an architecture other than the one `.architecture` names.
 - Inline assembly other than a barrier: a proof that reaches it fails (§6).
 - More loop passes than `.unwind` allows: the unwinding assertion fails instead.
 - Threads, and a proof with an argument.

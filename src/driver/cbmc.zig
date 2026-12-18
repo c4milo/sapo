@@ -14,10 +14,32 @@ const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
 /// The most bytes of CBMC's output the driver reads. A trace of a large proof is long.
 pub const output_len_max = 1024 * 1024 * 1024;
-/// The architecture CBMC models, which the proof build targets too (decision 7).
-pub const architecture = "x86_64";
 /// The operating system CBMC models.
 pub const operating_system = "linux";
+
+/// The architectures that a proof build targets, by their Zig names. CBMC models the same one
+/// (decision 7).
+pub const Architecture = enum {
+    x86_64,
+    aarch64,
+
+    /// The name that CBMC's `--arch` takes.
+    pub fn cbmc_name(architecture: Architecture) []const u8 {
+        return switch (architecture) {
+            .x86_64 => "x86_64",
+            .aarch64 => "arm64",
+        };
+    }
+
+    /// The `--target` of goto-cc, which gives the goto program the same architecture. Without it,
+    /// goto-cc takes the host's.
+    pub fn goto_cc_target(architecture: Architecture) []const u8 {
+        return switch (architecture) {
+            .x86_64 => "--target=x86_64-linux-gnu",
+            .aarch64 => "--target=aarch64-linux-gnu",
+        };
+    }
+};
 
 pub const Options = struct {
     /// The CBMC program, a name on PATH or a path.
@@ -25,6 +47,8 @@ pub const Options = struct {
     c_path: []const u8,
     /// The directory that holds `zig.h`, which the C includes.
     zig_lib: []const u8,
+    /// The architecture the C was built for, which CBMC models.
+    architecture: Architecture = .x86_64,
     /// The C function CBMC starts at: `sapo_<proof>`.
     entry: []const u8,
     unwind: ?u32 = null,
@@ -113,7 +137,7 @@ pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const 
         try arguments.appendSlice(arena, &.{ options.program, options.c_path, "-I", options.zig_lib, "--function", options.entry });
     }
     try arguments.appendSlice(arena, &.{
-        "--arch",  architecture,              "--os", operating_system, "--json-ui",
+        "--arch",  options.architecture.cbmc_name(), "--os", operating_system, "--json-ui",
         "--trace", "--drop-unused-functions",
     });
     if (options.unwind) |unwind| {
@@ -350,6 +374,14 @@ test "argv on a goto program bounds the loop of CBMC's write set by its loop con
     try testing.expectEqualStrings("cbmc p.goto --arch x86_64 --os linux --json-ui --trace --drop-unused-functions " ++
         "--unwindset __CPROVER_contracts_write_set_check_assigns_clause_inclusion.0:7 --unwinding-assertions " ++
         "--object-bits 16 --sat-solver minisat2", joined);
+}
+
+test "argv names the architecture of the C as CBMC's --arch takes it" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .architecture = .aarch64, .features = .{} });
+    const joined = try std.mem.join(arena_state.allocator(), " ", arguments);
+    try testing.expect(std.mem.indexOf(u8, joined, " --arch arm64 --os linux ") != null);
 }
 
 test "argv names the solver as CBMC's --sat-solver takes it" {
