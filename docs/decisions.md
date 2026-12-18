@@ -873,3 +873,90 @@ The alternatives refused:
   took 36.67 s in place of 0.77 s, and each other proof took up to 3.8 times as long.
 - Coverage of each block, with lines that are partly reached. The branch of each check that
   holds would make most lines partly reached.
+
+## 31. Automatic proofs of a module's public functions (2026-12-18)
+
+**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+
+A user writes each proof of sapo by hand. Kani's `autoharness` writes a harness for each function
+whose arguments it can make, and checks that no input makes the function panic. sapo can do the
+same when Zig compiles the proofs: `@typeInfo` gives the public declarations of a module and the
+type of each parameter of a function.
+
+The proposal:
+
+- A proof file declares `pub const <name> = sapo.automatic(<module>, .{...});`. The proof build
+  then makes one proof for each public function of the module that it can call, named
+  `automatic_<function>`.
+- The proof calls the function once, with any value for each parameter, and drops the result. It
+  fails where a check of the function can fail. An error that the function returns is a result.
+- sapo makes a parameter of each of these types:
+  - a type that `sapo.any` gives a value of;
+  - a pointer `*T` or `*const T` to such a value;
+  - a slice `[]T` or `[]const T` of such values, of any length up to `.slice_len_max`;
+  - `std.mem.Allocator`, which takes `sapo.allocator`. The proof frees a slice that the function
+    returns, since the caller owns it.
+- sapo skips a generic function, a function with a `comptime` parameter, a variadic function, a
+  function that returns `noreturn` or a `type`, and a function with a parameter of another type.
+  The report lists each function that it skips, with the reason.
+- A name that holds the function of an earlier name, such as a deprecated alias, takes no proof.
+- The options are `.unwind`, `.slice_len_max`, `.exclude`, a list of names, and the other options
+  of a proof.
+- An input names its argument, as `argument 2 of findIgnoreCasePosLinear`. `@typeInfo` gives no
+  parameter names. A replay test calls `<name>.proof("<function>")`.
+
+On 2026-12-18, a spike built the proposal in a scratch tree and ran it on two modules of Zig
+0.16.0's standard library, on x86-64 Linux, with CBMC 6.11.0 and MiniSat. It took `.unwind = 8`
+and `.slice_len_max = 4`. Each time is the sum of one run of each proof, on a machine that other
+work shares.
+
+| Module | Functions | Proofs | PROVED | FAILED | NOT DECIDED | Time |
+| --- | --- | --- | --- | --- | --- | --- |
+| `std.ascii` | 32 | 27 | 22 | 5 | 0 | 22 s |
+| `std.unicode` | 50 | 41 | 15 | 16 | 10 | 370 s |
+
+The 21 failures:
+
+- 4 come from 3 panics of Zig 0.16.0's standard library. `calcWtf16LeLen` fails as
+  `calcUtf16LeLen` does. A native test gives each panic again:
+  - `std.ascii.findIgnoreCasePosLinear("a", 0, "abcd")` overflows at
+    `haystack.len - needle.len`.
+  - `std.unicode.calcUtf16LeLen("\xc4")` slices past the end of a cut sequence.
+  - `std.unicode.wtf8ToWtf16Le(&out, "\x47\xe0\x96\x96")` stops at a `catch unreachable`:
+    `wtf8ValidateSlice` takes the overlong form `e0 96 96`, and `wtf8Decode` refuses it.
+- 13 are preconditions that the function states in its documentation or in a
+  `std.debug.assert`, such as `output.len >= ascii_string.len` of `std.ascii.lowerString`. A user
+  excludes such a function, or writes its proof with the matching `sapo.assume`.
+- 4 are leaks of the slice that a function returns to its caller, such as
+  `std.ascii.allocLowerString`. The spike did not free a returned slice, and the proposal does.
+
+The column Functions counts each public function, and the column Proofs each function that took
+a proof. The 10 proofs that CBMC did not decide are conversions between UTF-8 and UTF-16, which
+passed the memory limit of 4096 MiB. Three proofs of `std.ascii` named an alias of an earlier
+function, and the C backend wrote no symbol for them. The spike then gave each function one proof.
+The walk of `std.unicode` passed Zig's quota of 1000 backward branches at compile time, so the
+walk raises it. In the spike, the report gave each input at a line of the C, and not at a Zig
+line.
+
+The spike also found two faults of sapo, which main fixes. The C backend writes a manifest of 4096
+bytes or more as a list of characters (design §3). CBMC misreads a digit after an octal escape
+(design §7), so the proof of `std.unicode.utf8ValidateSlice` failed on a check that holds.
+
+The rulings asked:
+
+1. Where a user asks for the proofs. Proposed: a declaration of a proof file,
+   `sapo.automatic(module, options)`, beside the proofs that the user writes. The alternative is
+   a field of `add_proofs`, `.automatic = &.{module}`, with no proof file.
+2. Which functions. Proposed: the public functions of the module. The alternative also proves the
+   public functions of each public struct type that the module declares, such as a method that
+   takes `*Self`. That method then gets a `Self` with any value in each field, which can break
+   the type's own invariants.
+3. What a failure does. Proposed: an automatic proof that fails, fails the run, as each other
+   proof does. The user excludes the function or writes its proof. The alternative prints each
+   failure as a note, and the run exits 0.
+4. The default bounds. Proposed: `.unwind = 8` and `.slice_len_max = 4`. The alternative takes no
+   `.unwind`, as a proof that a user writes does, and the time limit stops a loop that does not
+   end.
+
+The alternative refused: a program that writes the Zig of each proof into the tree. Its proofs
+go out of date when the module changes. The walk at compile time makes them again at each build.
