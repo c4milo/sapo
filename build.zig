@@ -16,6 +16,7 @@
 //! ```
 
 const std = @import("std");
+const checks = @import("build/checks.zig");
 
 /// What `add_proofs` proves, and how.
 pub const ProofOptions = struct {
@@ -248,101 +249,12 @@ test "kissat_source takes the options first, then the bundle when CBMC comes fro
     try std.testing.expectEqual(Source.path, kissat_source(null, .options));
 }
 
-/// The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one.
-const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
-    .{ .name = "memory_zero", .error_text = "sapo: proof proof_a sets .memory_mib to 0; give it the MiB that CBMC may hold, or null" },
-    .{ .name = "proofs_and_file", .error_text = "sapo: the proof file declares proof_a outside pub const proofs; keep each proof of the file in the struct" },
-    .{ .name = "proofs_not_struct", .error_text = "sapo: pub const proofs of the proof file must be a struct of proofs" },
-    .{ .name = "proofs_not_struct_type", .error_text = "sapo: pub const proofs of the proof file must be a struct of proofs" },
-    .{ .name = "stub_twice", .error_text = "sapo: proof proof_a stubs one function twice" },
-    .{ .name = "contract_unchecked", .error_text = "sapo: proof proof_a stubs a contract that no proof of the file checks; give the proof that calls its check the option .contract" },
-    .{ .name = "spec_empty", .error_text = "sapo.Contract: the spec declares no clause; declare pub fn requires, ensures, modifies or old" },
-    .{ .name = "spec_other", .error_text = "sapo.Contract: the spec declares require; a spec declares only requires, ensures, modifies and old" },
-    .{ .name = "stub_inline", .error_text = "sapo: a stub replaces a function with Zig's calling convention" },
-    .{ .name = "object_bits_zero", .error_text = "sapo: proof proof_a sets .object_bits to 0; CBMC takes 1 to 63" },
-    .{ .name = "invariants_many", .error_text = "sapo: proof proof_a has more than 16 loop invariants" },
-    .{ .name = "invariant_values", .error_text = "sapo: the holds of a loop invariant takes 2 values, and .values names 3" },
-    .{ .name = "invariant_not_bool", .error_text = "sapo: the holds of a loop invariant gives a bool" },
-    .{ .name = "invariant_name", .error_text = "sapo: .values of a loop invariant names 'the index', which is not a Zig identifier" },
-    .{ .name = "invariant_name_twice", .error_text = "sapo: .values of a loop invariant names index twice" },
-    .{ .name = "invariant_modifies_many", .error_text = "sapo: .modifies of a loop invariant names more than 16 values" },
-    .{ .name = "contract_old_without_ensures", .error_text = "sapo.Contract: old gives a value to ensures, and the spec declares no ensures" },
-    .{ .name = "contract_old_type", .error_text = "sapo.Contract: ensures takes the value of old after the result, a u32" },
-    .{ .name = "contract_place_const", .error_text = "sapo.Contract: a place of modifies is a mutable pointer or slice, not a *const u32" },
-    .{ .name = "contract_places_not_tuple", .error_text = "sapo.Contract: modifies gives a tuple of pointers and slices, not a *u32" },
-    .{ .name = "contract_places_many", .error_text = "sapo.Contract: modifies gives more than 16 places" },
-    .{ .name = "contract_clause_parameters", .error_text = "sapo.Contract: modifies of the spec has 0 parameters, and must have 1" },
-    .{ .name = "contract_requires_not_bool", .error_text = "sapo.Contract: requires of the spec gives a bool" },
-};
-
 /// CLAUDE.md, Conventions: the cognitive-complexity threshold. Never raised: a function over it is
 /// split.
 const cognitive_complexity_max = "15";
 
 /// Each directory that `zig build lint` scores and `zig build test` formats, with build.zig.
-const source_directories = [_][]const u8{ "src", "examples", "tools" };
-
-/// An example file: the count of its proofs, and the line that the report writes for each failure
-/// that a proof with `.should_fail` expects, so that a proof that fails at another check fails the
-/// step.
-const CheckedExample = struct { file: []const u8, proofs: u32, failures: []const []const u8 };
-
-/// The examples of common tasks, as the README's table lists them.
-const task_examples = [_]CheckedExample{
-    .{ .file = "examples/bounds.zig", .proofs = 6, .failures = &.{
-        "examples/bounds.zig:14:19: note: [integer_overflow] integer overflow\n",
-        "examples/bounds.zig:68:16: note: [assert] the check agrees with the wide sum\n",
-        "examples/bounds.zig:116:16: note: [assert] the total holds each record\n",
-    } },
-    .{ .file = "examples/align.zig", .proofs = 4, .failures = &.{
-        "examples/align.zig:21:21: note: [integer_overflow] integer overflow\n",
-        "examples/align.zig:27:21: note: [assert] assertion failed\n",
-    } },
-    .{ .file = "examples/parse_integer.zig", .proofs = 3, .failures = &.{"examples/parse_integer.zig:88:16: note: [assert] the parser agrees with the reference\n"} },
-    .{ .file = "examples/varint.zig", .proofs = 3, .failures = &.{"examples/varint.zig:92:16: note: [assert] the value has no longer form\n"} },
-    .{ .file = "examples/binary_search.zig", .proofs = 2, .failures = &.{"examples/binary_search.zig:34: note: [unwind] a loop here can run more times than the proof's .unwind allows\n"} },
-    .{ .file = "examples/ring_buffer.zig", .proofs = 2, .failures = &.{"examples/ring_buffer.zig:76:24: note: [assert] the ring refuses a push when the model does\n"} },
-    .{ .file = "examples/constant_time.zig", .proofs = 2, .failures = &.{"examples/constant_time.zig:55:16: note: [assert] the comparison agrees with std.mem.eql\n"} },
-    .{ .file = "examples/state_machine.zig", .proofs = 2, .failures = &.{"examples/state_machine.zig:64:24: note: [assert] data comes only after the handshake\n"} },
-};
-
-/// The examples of sapo's features.
-const feature_examples = [_]CheckedExample{
-    // The report must put a failed clause of a contract outside sapo's contract code, and a write
-    // that modifies does not name at its Zig line.
-    .{ .file = "examples/contract.zig", .proofs = 18, .failures = &.{
-        "examples/contract.zig:39: note: [requires] the arguments meet the requires of the contract\n",
-        "examples/contract.zig:111: note: [ensures] the result meets the ensures of the contract\n",
-        "examples/contract.zig:188: note: [modifies] the code writes memory that modifies does not name\n",
-        "examples/contract.zig:245: note: [modifies] the code writes memory that modifies does not name\n",
-        "examples/contract.zig:187: note: [contract] the proof calls the function under its contract more than once; check one call in each proof\n",
-    } },
-    // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
-    .{ .file = "examples/loop_invariant.zig", .proofs = 7, .failures = &.{
-        "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n",
-        "examples/loop_invariant.zig:14: note: [invariant] a pass of the loop breaks the loop invariant\n",
-        "examples/loop_invariant.zig:91: note: [modifies] the code writes memory that modifies does not name\n",
-    } },
-    // A proof in the struct `proofs` reaches a private function, and the report names its line.
-    .{ .file = "examples/private.zig", .proofs = 2, .failures = &.{
-        "examples/private.zig:17:14: note: [integer_overflow] integer overflow\n",
-        "    in sum_narrow at examples/private.zig:17\n",
-    } },
-    // A proof that allocates reaches the builtins of zig.h for an address (decision 27). A copy
-    // between two objects passes Zig's check of an overlap, and one inside an object fails it
-    // (decision 28).
-    .{ .file = "examples/memory.zig", .proofs = 7, .failures = &.{"examples/memory.zig:71:35: note: [memcpy_alias] @memcpy arguments alias\n"} },
-    // A check of sapo.allocator and each of its inputs take the caller's line (decision 26).
-    .{ .file = "examples/allocator.zig", .proofs = 6, .failures = &.{
-        "examples/allocator.zig:19:19: note: [cover] the second append can fail: SATISFIED\n",
-        "examples/allocator.zig:29: note: [pointer_dereference] dereference failure: deallocated dynamic object in *t0\n",
-        "examples/allocator.zig:38: note: [assert] free gives the length that alloc gave\n",
-        "examples/allocator.zig:47: note: [precondition_instance] double free\n",
-        "examples/allocator.zig:70: note: [leak] the proof ends with memory that it allocated and did not free\n",
-        "    input bool = FALSE at examples/allocator.zig:56\n",
-        "    input bool = TRUE at examples/allocator.zig:57\n",
-    } },
-};
+const source_directories = [_][]const u8{ "build", "src", "examples", "tools" };
 
 pub fn build(b: *std.Build) void {
     const module = b.addModule("sapo", .{ .root_source_file = b.path("src/sapo.zig") });
@@ -381,7 +293,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "stdx", .module = stdx }},
     }) });
     test_step.dependOn(&b.addRunArtifact(driver_tests).step);
-    for (refused_cases) |case| {
+    for (checks.refused_cases) |case| {
         const options = b.addOptions();
         options.addOption([]const u8, "case", case.name);
         const refused = b.addObject(.{ .name = b.fmt("refused_{s}", .{case.name}), .root_module = b.createModule(.{
@@ -447,12 +359,12 @@ fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Ste
     const target = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/architecture.zig"), .architecture = architecture });
     target.addCheck(.{ .expect_stdout_match = "sapo: 2 of 2 proofs gave the result they expect\n" });
     examples_step.dependOn(&target.step);
-    add_checked_examples(b, parts, examples_step, architecture, &task_examples);
-    add_checked_examples(b, parts, examples_step, architecture, &feature_examples);
+    add_checked_examples(b, parts, examples_step, architecture, &checks.task_examples);
+    add_checked_examples(b, parts, examples_step, architecture, &checks.feature_examples);
 }
 
 /// Adds a run of the proofs of each file of `examples` to `examples_step`, with its checks.
-fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.Step, architecture: Architecture, examples: []const CheckedExample) void {
+fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.Step, architecture: Architecture, examples: []const checks.CheckedExample) void {
     for (examples) |example| {
         const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .architecture = architecture });
         for (example.failures) |failure| run.addCheck(.{ .expect_stdout_match = failure });

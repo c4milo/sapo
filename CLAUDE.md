@@ -115,9 +115,11 @@ does not compile counts as neither.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
   `binary_search.zig`, `ring_buffer.zig`, `constant_time.zig` and `state_machine.zig` in
   `examples/`. Each holds a function, a slip in it, a proof of the function and a proof with
-  `should_fail` that finds the slip. `task_examples` in `build.zig` names the line of each failure
-  and the count of each file's proofs, so a change to an example's lines changes that table. The
-  README's table lists them, and each of its Zig blocks quotes an example as it is.
+  `should_fail` that finds the slip. `task_examples` in `build/checks.zig` names the line of each
+  failure and the count of each file's proofs, so a change to an example's lines changes that table.
+  The README's table lists them, and each of its Zig blocks quotes an example as it is.
+- `build/checks.zig`: the tables of sapo's own checks, which only sapo's own build reads: the
+  error of each refused proof file, and the report lines of each example.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `tools/cbmc_bundle.sh` builds the bundle of CBMC and Kissat for the machine that runs it
