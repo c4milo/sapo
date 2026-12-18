@@ -769,3 +769,72 @@ failure again, so it told the reader nothing new. The verdict does not change.
 The alternative refused: NOT DECIDED for each proof with an undecided check, and a limit in
 decision 26 that a proof of a use after free cannot pass. The failure that CBMC reports is a
 counterexample with its inputs, as each other failure is.
+
+## 30. Line coverage of a proof (2026-12-18)
+
+**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+
+A proof that passes can check less than its author thinks. An `assume` can remove the inputs that
+reach a branch, and a loop bound can stop a loop before a line. Kani has a `--coverage` option
+for this. sapo shows nothing of it today.
+
+The proposal:
+
+- When the caller asks for coverage, the driver runs CBMC a second time for each proof, with
+  `--cover location`. CBMC gives a goal to each basic block of the C, and it names the Zig lines
+  of each block from the `#line` that the driver writes before each statement.
+- A line is reached when some block that holds it is reached. A line is not reached when blocks
+  hold it and CBMC reaches none of them. A line that no block holds, such as a comment or an
+  `} else |_| {`, is neither.
+- The report gives the lines of each `.zig` file outside Zig's standard library and outside sapo.
+- Coverage does not change a verdict or the exit status.
+
+In this mode, CBMC turns each assertion into an assumption. So a line is reached when some input
+reaches it with each check before it holding. A line after a check that fails for each input is
+not reached. sapo writes a cover as `__CPROVER_assert(!(c), ...)`, which this mode turns into
+`assume(!c)`. That cuts each path where the cover's condition holds, so in a run of coverage the
+driver writes a cover as `(void)(c);`, which keeps the cover's line in its block. CBMC also
+refuses `--unwinding-assertions` in this mode, so a line past a loop bound is not reached.
+
+On 2026-12-18, a spike ran the location mode on the `.i` files of seven proofs, on x86-64 Linux,
+with CBMC 6.11.0 and MiniSat. Each time is of one run, on a machine that other work shares.
+
+| Proof | Plain run | Run of coverage | Lines of the proof's file not reached |
+| --- | --- | --- | --- |
+| `proof_ring_acts_as_the_model` | 0.43 s | 0.43 s | none, once the covers were taken out |
+| `proof_lower_bound_matches_a_linear_scan` | 0.70 s | 0.59 s | none |
+| `proof_decode_gives_back_the_encoded_value` | 0.59 s | 0.53 s | 41, an `unreachable`, and 59, a `return null` |
+| `proof_decode_accepts_one_form_of_each_value` | 4.56 s | 4.49 s | 41, the `unreachable` |
+| `proof_connection_keeps_its_order` | 0.25 s | 0.27 s | none |
+| `proof_append_moves_the_list` | 0.87 s | 0.84 s | none, once the cover was taken out |
+| `proof_copy_pair_fixed_frees_each_copy` | 0.61 s | 0.61 s | none |
+
+With the covers in place, the ring proof did not reach lines 82, 83 and 87, and the append proof did
+not reach line 20. Each of those lines is at a cover or after one. The run of coverage also worked
+on the goto program of a proof with contracts, `proof_fill_contract`, in 0.27 s.
+
+Most blocks that CBMC does not reach are the branches of checks that hold, such as the branch of
+an overflow. Each such branch shares its line with a block that runs, so it does not make a line
+not reached.
+
+The rulings asked:
+
+1. How a caller asks for coverage. Proposed: a field `.coverage` of the options of `add_proofs`,
+   and the driver's argument `--coverage`. A dependent's build can then give it a flag such as
+   `-Dcoverage`. The alternative is a field of `sapo.Options`, for one proof.
+2. What the report writes. Proposed: after each proof, one line for each file, such as
+   `proofs.zig: 36 of 39 lines reached`, and then each line that is not reached as
+   `proofs.zig:82: note: [coverage] no input reaches this line`. A note never fails a run. The
+   alternative also writes an LCOV file, which editors and coverage services read.
+3. Which files the report gives. Proposed: each `.zig` file outside Zig's standard library and
+   outside sapo. The alternatives are the proof's file alone, or each file, Zig's included.
+4. What a line of a function that a contract replaces shows. Proposed: not reached, as CBMC
+   gives it. That function's body does not run in that proof.
+
+The alternatives refused:
+
+- A cover of the driver's own before each statement, in the plain run. Its checks stay
+  assertions, so a line after a failed check can still be reached. But the binary search proof
+  took 36.67 s in place of 0.77 s, and each other proof took up to 3.8 times as long.
+- Coverage of each block, with lines that are partly reached. The branch of each check that
+  holds would make most lines partly reached.
