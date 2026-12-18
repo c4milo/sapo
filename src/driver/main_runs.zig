@@ -373,9 +373,11 @@ test "Runs runs up to jobs programs at once, and gives each result by its index"
     defer slots.close(testing.io);
     var runs: Runs = try .init(arena, testing.io, count, count, &slots);
     const started = Io.Timestamp.now(testing.io, .awake);
-    for (0..count) |_| {
+    for (0..count) |index| {
         try testing.expect(try runs.take_memory(cbmc.memory_mib_default));
-        runs.start(.{ .program = "/bin/sh", .c_path = script, .zig_lib = root, .entry = "sapo_proof_a", .features = .{} });
+        // Each run writes the preprocessed file of its own proof, as the proofs of one C file do.
+        const entry = try std.fmt.allocPrint(arena, "sapo_proof_{d}", .{index});
+        runs.start(.{ .program = "/bin/sh", .c_path = script, .zig_lib = root, .entry = entry, .features = .{} });
     }
     for (0..count) |index| {
         const proved = try runs.finish(index);
