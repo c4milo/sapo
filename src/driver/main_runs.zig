@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
+const coverage = @import("coverage.zig");
 const main = @import("main.zig");
 const manifest = @import("manifest.zig");
 const memory = @import("memory.zig");
@@ -26,10 +27,12 @@ pub const memory_wait_tries_max = memory_wait_seconds_max * std.time.ms_per_s / 
 /// The tries of a wait in a test: a test that waits longer has lost a slot.
 const test_wait_tries_max = 50;
 
-/// What one run of CBMC gave, and the seconds it took.
+/// What one run of CBMC gave, and the seconds it took. A proof whose options ask for coverage
+/// also has the lines that a second run gave (decision 30).
 pub const Proved = struct {
     outcome: cbmc.Outcome,
     seconds: f64,
+    coverage: ?coverage.Coverage = null,
 };
 
 /// The runs of CBMC, at most `jobs` at once (decision 12). Each run holds the slots of its memory
@@ -139,7 +142,11 @@ fn prove(arena_state: *std.heap.ArenaAllocator, io: Io, options: cbmc.Options) c
     const started = Io.Timestamp.now(io, .awake);
     const outcome = try cbmc.run(arena_state.allocator(), io, options);
     const elapsed = started.durationTo(Io.Timestamp.now(io, .awake));
-    return .{ .outcome = outcome, .seconds = @as(f64, @floatFromInt(elapsed.nanoseconds)) / std.time.ns_per_s };
+    const seconds = @as(f64, @floatFromInt(elapsed.nanoseconds)) / std.time.ns_per_s;
+    // The run of coverage holds the same slots, so the runs keep their total of memory.
+    if (!options.coverage or outcome.program_path.len == 0) return .{ .outcome = outcome, .seconds = seconds };
+    const lines = try coverage.run(arena_state.allocator(), io, options, outcome.program_path);
+    return .{ .outcome = outcome, .seconds = seconds, .coverage = lines };
 }
 
 /// Starts the runs that may go on beside run `index`: at most `jobs` from `index` on, while the

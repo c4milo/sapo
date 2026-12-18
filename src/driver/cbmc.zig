@@ -69,8 +69,7 @@ pub const Options = struct {
     /// The Kissat program, a name on PATH or a path. CBMC runs it for a proof whose solver is
     /// Kissat (decision 13).
     kissat: []const u8 = "kissat",
-    /// The macros that the preprocessor defines before it reads the C, as `-D` takes them: one for
-    /// each stub.
+    /// The macros that the preprocessor defines, as `-D` takes them: one for each stub.
     defines: []const []const u8 = &.{},
     /// The CPU features that the driver read when it started, for stdx's json decoder.
     features: CpuFeatures,
@@ -85,6 +84,8 @@ pub const Options = struct {
     goto_instrument: []const u8 = "goto-instrument",
     /// The goto program that CBMC reads in place of the C. `cbmc_contracts` sets it.
     goto_path: ?[]const u8 = null,
+    /// Whether a second run of CBMC gives the lines that the proof reaches (decision 30).
+    coverage: bool = false,
 };
 
 /// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC 6.11.0 links
@@ -203,6 +204,8 @@ pub const Outcome = struct {
     complete: bool,
     /// The largest memory that the system gave for the run of CBMC, in bytes (decision 19).
     peak_bytes: u64 = 0,
+    /// The C or the goto program that CBMC read, which a run of coverage reads (decision 30).
+    program_path: []const u8 = "",
 };
 
 /// Runs the preprocessor and then CBMC, and reads CBMC's report. A proof with loop contracts runs
@@ -215,6 +218,7 @@ pub fn run(arena: Allocator, io: Io, options: Options) RunError!Outcome {
     const result = try steps.run(try argv(arena, preprocessed), false) orelse return steps.failed();
     var outcome = try outcome_of(arena, result, options);
     outcome.peak_bytes = steps.peak_bytes;
+    outcome.program_path = preprocessed.c_path;
     return outcome;
 }
 
@@ -267,7 +271,7 @@ fn parse_result(arena: Allocator, result: json.Value, properties: *std.ArrayList
 }
 
 /// The text of a message whose type is ERROR, or null for another message.
-fn error_of(message: json.Value) ?[]const u8 {
+pub fn error_of(message: json.Value) ?[]const u8 {
     const kind = string_of(message, "messageType") orelse return null;
     if (!std.mem.eql(u8, kind, "ERROR")) return null;
     return string_of(message, "messageText") orelse "";

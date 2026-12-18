@@ -9,6 +9,7 @@ const cbmc_contracts = @import("cbmc_contracts.zig");
 const contract_check = @import("contract_check.zig");
 const manifest = @import("manifest.zig");
 const report = @import("report.zig");
+const report_coverage = @import("report_coverage.zig");
 const rewrite = @import("rewrite.zig");
 const stubs = @import("stubs.zig");
 const invariants = @import("invariants.zig");
@@ -211,25 +212,48 @@ fn run_proofs(
     };
     defer slots.close(context.io);
     var runs: Runs = try .init(arena, context.io, selected.len, jobs_of(arguments), &slots);
+    const passed = try report_runs(context, limits.arguments, locator, cwd, &runs, rewritten_path, selected) orelse
+        return exit_unusable;
+    try context.out.print("sapo: {d} of {d} proofs gave the result they expect\n", .{ passed, selected.len });
+    return if (passed == selected.len) exit_success else exit_failed;
+}
+
+/// Runs each selected proof, writes its report, and then writes the LCOV file of the coverage.
+/// Returns the count of the proofs that gave the result they expect, or null when the driver
+/// cannot go on, after it wrote why.
+fn report_runs(
+    context: *const Context,
+    arguments: Arguments,
+    locator: *Locator,
+    cwd: []const u8,
+    runs: *Runs,
+    rewritten_path: []const u8,
+    selected: []const manifest.Proof,
+) !?usize {
     var passed: usize = 0;
+    const scope: report_coverage.Scope = .{ .library = locator.library, .sapo = report_coverage.sapo_directory(arguments.modules) };
+    var covered: std.ArrayList(report_coverage.Proof) = .empty;
     for (selected, 0..) |proof, index| {
-        main_runs.start_runs(context, &runs, limits.arguments, rewritten_path, selected, index) catch |failure| {
+        main_runs.start_runs(context, runs, arguments, rewritten_path, selected, index) catch |failure| {
             runs.cancel(index);
             if (failure != error.MemoryWaitTooLong) try context.errors.print("sapo: cannot lock the memory of a run: {s}\n", .{@errorName(failure)});
-            return exit_unusable;
+            return null;
         };
         const proved = runs.finish(index) catch |failure| {
             runs.cancel(index + 1);
             try context.errors.print("sapo: cannot run {s}: {s}\n", .{ arguments.cbmc_program, @errorName(failure) });
-            return exit_unusable;
+            return null;
         };
-        const verdict = try report.write_proof(context.out, arena, locator, cwd, proof, proved.outcome, proved.seconds);
+        const verdict = try report.write_proof(context.out, context.arena, locator, cwd, proof, proved.outcome, proved.seconds);
+        if (proved.coverage) |lines| try report_coverage.keep_proof(context.arena, context.out, scope, cwd, proof.name, lines, &covered);
         runs.release(index);
         if (verdict.passes()) passed += 1;
         try context.out.flush();
     }
-    try context.out.print("sapo: {d} of {d} proofs gave the result they expect\n", .{ passed, selected.len });
-    return if (passed == selected.len) exit_success else exit_failed;
+    if (arguments.coverage_path) |path| {
+        if (!try report_coverage.write_lcov_file(context.arena, context.io, context.out, context.errors, path, covered.items)) return null;
+    }
+    return passed;
 }
 
 /// Whether each program that the selected proofs need starts. The driver writes how to install
@@ -284,6 +308,7 @@ pub fn cbmc_options(
         .function_contract = proof.function_contract,
         .goto_cc = try cbmc_contracts.suite_program(arena, arguments.cbmc_program, "goto-cc"),
         .goto_instrument = try cbmc_contracts.suite_program(arena, arguments.cbmc_program, "goto-instrument"),
+        .coverage = arguments.coverage_path != null,
     };
 }
 
@@ -330,6 +355,8 @@ test {
     _ = @import("replay.zig");
     _ = @import("report_verdict.zig");
     _ = @import("report_place.zig");
+    _ = @import("coverage.zig");
+    _ = report_coverage;
 }
 
 const testing = std.testing;

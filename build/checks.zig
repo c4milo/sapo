@@ -32,7 +32,13 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
 /// An example file: the count of its proofs, and the line that the report writes for each failure
 /// that a proof with `.should_fail` expects, so that a proof that fails at another check fails the
 /// step.
-pub const CheckedExample = struct { file: []const u8, proofs: u32, failures: []const []const u8 };
+pub const CheckedExample = struct {
+    file: []const u8,
+    proofs: u32,
+    failures: []const []const u8,
+    /// The lines of coverage that the report writes. A file with some runs with `.coverage`.
+    coverage: []const []const u8 = &.{},
+};
 
 /// The examples of common tasks, as the README's table lists them.
 pub const task_examples = [_]CheckedExample{
@@ -88,5 +94,14 @@ pub const feature_examples = [_]CheckedExample{
         "examples/allocator.zig:70: note: [leak] the proof ends with memory that it allocated and did not free\n",
         "    input bool = FALSE at examples/allocator.zig:56\n",
         "    input bool = TRUE at examples/allocator.zig:57\n",
+    } },
+    // The report names the line that an assume keeps each input from, and the body that a
+    // contract's stub replaces. A proof that checks a contract runs the steps of a goto program
+    // (decision 30).
+    .{ .file = "examples/coverage.zig", .proofs = 4, .failures = &.{}, .coverage = &.{
+        "examples/coverage.zig: 9 of 10 lines reached\nexamples/coverage.zig:14: note: [coverage] no input reaches this line\nsapo: proof_class_of_each_byte: PROVED in ",
+        "examples/coverage.zig: 9 of 9 lines reached\nsapo: proof_digit_value_contract: PROVED in ",
+        "examples/coverage.zig: 6 of 6 lines reached\nsapo: proof_digit_value_with_its_contract: PROVED in ",
+        "examples/coverage.zig: 7 of 8 lines reached\nexamples/coverage.zig:33: note: [coverage] no input reaches this line\nsapo: wrote the coverage to ",
     } },
 };

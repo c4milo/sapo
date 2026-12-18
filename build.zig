@@ -53,6 +53,10 @@ pub const ProofOptions = struct {
     /// The MiB of memory that the runs of CBMC may hold at once; null keeps the driver's, half of
     /// the machine's memory.
     memory_total_mib: ?u32 = null,
+    /// Whether the report also gives the lines that each proof reaches (decision 30). It takes a
+    /// second run of CBMC for each proof. The driver writes the lines to an LCOV file,
+    /// `zig-out/coverage/<proof file>.<architecture>.lcov`.
+    coverage: bool = false,
 };
 
 /// The SAT solvers of `--solver`, as `sapo.Solver` names them.
@@ -161,6 +165,10 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     if (options.jobs) |jobs| run.addArg(b.fmt("--jobs={d}", .{jobs}));
     if (options.memory_mib) |mib| run.addArg(b.fmt("--memory={d}", .{mib}));
     if (options.memory_total_mib) |mib| run.addArg(b.fmt("--memory-total={d}", .{mib}));
+    if (options.coverage) {
+        const lcov = b.fmt("coverage/{s}.{t}.lcov", .{ std.fs.path.stem(options.root_source_file.getDisplayName()), options.architecture });
+        run.addArg(b.fmt("--coverage={s}", .{b.getInstallPath(.prefix, lcov)}));
+    }
     _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo");
     return run;
 }
@@ -366,8 +374,9 @@ fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Ste
 /// Adds a run of the proofs of each file of `examples` to `examples_step`, with its checks.
 fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.Step, architecture: Architecture, examples: []const checks.CheckedExample) void {
     for (examples) |example| {
-        const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .architecture = architecture });
+        const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .architecture = architecture, .coverage = example.coverage.len > 0 });
         for (example.failures) |failure| run.addCheck(.{ .expect_stdout_match = failure });
+        for (example.coverage) |line| run.addCheck(.{ .expect_stdout_match = line });
         const summary = b.fmt("sapo: {d} of {d} proofs gave the result they expect\n", .{ example.proofs, example.proofs });
         run.addCheck(.{ .expect_stdout_match = summary });
         examples_step.dependOn(&run.step);

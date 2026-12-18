@@ -25,6 +25,7 @@ with `!`.
 - [Proofs of private functions](#proofs-of-private-functions)
 - [Stubs and contracts](#stubs-and-contracts)
 - [Loop invariants](#loop-invariants)
+- [Line coverage](#line-coverage)
 - [Reference](#reference)
 - [What a proof does not cover](#what-a-proof-does-not-cover)
 - [sapo, Lean and TLA+](#sapo-lean-and-tla)
@@ -310,6 +311,9 @@ The check names:
   loop invariant.
 - Each other name is a check of CBMC's own, such as `pointer_dereference`.
 
+A note `[coverage]` is no check: it names a line that no input reaches, when the build asks for
+[line coverage](#line-coverage).
+
 ## Replay a failure
 
 When a proof fails and its options do not set `.should_fail`, its report ends with a test:
@@ -497,6 +501,59 @@ A failed invariant prints `[invariant]` at the line of the loop. A proof with lo
 contract takes 12 object bits by default, because CBMC's checks of `modifies` cost about twice as
 much with each bit. Set `.object_bits` when a proof needs more than 4096 objects.
 
+## Line coverage
+
+A proof that passes can check less than it seems. An assume can remove each input that reaches a
+branch, and a loop bound can stop a loop before a line. Line coverage shows each line that no input
+reaches. Set `.coverage = true` in the options of `add_proofs`.
+
+In this proof the assume removes each byte that is not a digit or a letter
+([`examples/coverage.zig`](examples/coverage.zig)):
+
+```zig
+/// The class of an ASCII byte.
+fn class_of(byte: u8) Class {
+    if (std.ascii.isDigit(byte)) return .digit;
+    if (std.ascii.isAlphabetic(byte)) return .letter;
+    return .other;
+}
+
+/// The proof passes, but its assume removes each byte that is not a digit or a letter. So no
+/// input reaches the line that returns `.other`, and the report names that line.
+pub fn proof_class_of_an_alphanumeric_byte() void {
+    const byte = sapo.any(u8);
+    sapo.assume(std.ascii.isAlphanumeric(byte));
+    sapo.assert(class_of(byte) != .other, "a digit or a letter has a class");
+}
+```
+
+The proof passes, and the report names the line that it does not check:
+
+```text
+sapo: proof_class_of_an_alphanumeric_byte: PROVED in 0.22 s, 1 check, 36 MiB
+examples/coverage.zig: 9 of 10 lines reached
+examples/coverage.zig:14: note: [coverage] no input reaches this line
+```
+
+- After the result line of each proof, the report gives one line for each file, and then a note
+  for each line that no input reaches. A note never fails a run. Coverage changes no verdict and
+  no exit status.
+- The report gives each `.zig` file outside Zig's standard library and outside sapo.
+- A line is reached when an input reaches it, with each check before it holding. A line after a
+  check that fails for each input is not reached, and neither is a line past a loop's `.unwind`.
+- A line that holds no code, such as a comment, is not counted. Neither is a line that holds only
+  a `sapo.cover`.
+- When a proof replaces a function with a stub, no input reaches the function's body in that
+  proof. `proof_digit_value_with_its_contract` in the example shows it.
+- The build also writes the coverage in LCOV, which `genhtml` and the coverage views of editors
+  read. For `src/codec_proofs.zig` on x86-64, the file is
+  `zig-out/coverage/codec_proofs.x86_64.lcov`. It holds one record for each proof and each file,
+  with the proof's name as the test name.
+
+sapo runs CBMC a second time on each proof, in CBMC's mode of coverage, `--cover location`. On
+seven proofs of `examples/`, the second run took about the time of the first
+([decision 30](docs/decisions.md#30-line-coverage-of-a-proof-2026-12-18)).
+
 ## Reference
 
 ### The library
@@ -559,6 +616,7 @@ fill it with `any`.
 | `.jobs` | the count of CPUs | The proofs that CBMC proves at once. |
 | `.memory_mib` | 4096 | The MiB that one run of CBMC may hold, for each proof whose options set none. |
 | `.memory_total_mib` | half of the machine's memory | The MiB that the runs of CBMC may hold at once. |
+| `.coverage` | `false` | Runs CBMC a second time on each proof, and reports each line that no input reaches. See [Line coverage](#line-coverage). |
 
 `add_replays` reads `.root_source_file` and `.imports` alone.
 
@@ -584,7 +642,7 @@ particular:
 - Inline assembly other than a barrier makes a proof fail where the proof reaches it.
 - A proof runs on one thread. sapo does not check code that runs on several threads.
 - A proof that passes because its assumptions remove each input checks nothing. A `sapo.cover`
-  shows it.
+  shows it, and [line coverage](#line-coverage) shows each line that no input reaches.
 
 [`docs/design.md`](docs/design.md) §11 lists each case.
 

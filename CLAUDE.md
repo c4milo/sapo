@@ -102,14 +102,16 @@ does not compile counts as neither.
   JSON from the tree that `cbmc_json.zig` builds, `cbmc_trace.zig` reads the trace of a failure, `cbmc_contracts.zig` runs the steps of a
   proof with contracts, `cbmc_process.zig` stops a run at its time and memory limits,
   `memory.zig` reads the memory of a run, `memory_slots.zig` locks the slots of memory that every
-  driver shares, `report.zig` writes the report, `report_verdict.zig` gives each proof its
+  driver shares, `coverage.zig` runs CBMC's mode of coverage on a proof, `report_coverage.zig`
+  writes the lines that a proof reaches and the LCOV file, `report.zig` writes the report, `report_verdict.zig` gives each proof its
   verdict, `report_place.zig` gives the place of each failed check, and `replay.zig` writes the
   test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
   contracts, `examples/loop_invariant.zig` shows loop invariants, `examples/private.zig` shows
   proofs of private functions in `pub const proofs`, `examples/architecture.zig` shows a proof
   whose result depends on the architecture, `examples/memory.zig` shows proofs over an
-  allocator of `std`, and `examples/allocator.zig` shows proofs over `sapo.allocator`. `zig build
+  allocator of `std`, `examples/allocator.zig` shows proofs over `sapo.allocator`, and
+  `examples/coverage.zig` shows line coverage. `zig build
   examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It
   also runs each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

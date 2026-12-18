@@ -772,7 +772,42 @@ counterexample with its inputs, as each other failure is.
 
 ## 30. Line coverage of a proof (2026-12-18)
 
-**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+**Ruled** on 2026-12-18. The owner took the proposed answer of rulings 1, 3 and 4 at its end, and
+for ruling 2 the alternative: the report lines and an LCOV file too. `src/driver/coverage.zig`
+runs CBMC's mode of coverage, and `src/driver/report_coverage.zig` writes the report and the file.
+[`examples/coverage.zig`](../examples/coverage.zig) shows each ruling.
+
+What the build does:
+
+- `add_proofs` with `.coverage = true` gives the driver `--coverage=<file>`, with the file
+  `zig-out/coverage/<proof file>.<architecture>.lcov`.
+- After each proof's run, the driver runs CBMC a second time, with `--cover location`, on the
+  preprocessed C or on the goto program that the first run read. The second run takes the
+  proof's limits of time and memory again, in the same slots of memory.
+- The second run leaves out `--trace` and `--memory-leak-check`. CBMC refuses
+  `--unwinding-assertions` in this mode, so the run leaves it out too, and a line past a loop
+  bound is not reached.
+- Coverage does not change a verdict or the exit status. When the second run gives no goals, the
+  report says so in one line, and the run goes on.
+- The LCOV file holds one record for each proof and each file, with the proof's name as its test
+  name.
+
+The proposal wrote a cover as `(void)(c);` in a run of coverage. The driver passes
+`--no-assertions` in its place, which drops each assertion and so each cover. A line that holds
+only a cover then holds no instruction, and is neither reached nor not reached. Each check of
+sapo still holds, since the driver writes an assumption after each assertion. The C of the two
+runs is then the same file.
+
+A proof that replaces a function with its contract's stub does not run the function's body
+(ruling 4), so the report gives each line of that body as not reached. A proof that checks the
+contract runs the body.
+
+Each line of the report and each record of the file is of a `.zig` file outside Zig's standard
+library and outside sapo (ruling 3). sapo's files are the files under the directory of the
+module `sapo`'s root, `sapo.zig`. Zig's files are the files under `std` in the library directory
+of the Zig that built the proofs.
+
+The proposal follows.
 
 A proof that passes can check less than its author thinks. An `assume` can remove the inputs that
 reach a branch, and a loop bound can stop a loop before a line. Kani has a `--coverage` option

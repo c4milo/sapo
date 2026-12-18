@@ -37,6 +37,8 @@ pub const usage =
     \\  --solver=<name>     the SAT solver of a proof that chooses none: minisat, cadical or
     \\                      kissat (minisat)
     \\  --jobs=<n>          the proofs CBMC proves at once (the number of CPUs)
+    \\  --coverage=<file>   also give the lines that each proof reaches, and write them to this
+    \\                      LCOV file: a second run of CBMC for each proof
     \\
     \\exit status: 0 when each proof gives the result it expects, 1 when one does not, 2 when
     \\the driver cannot run.
@@ -56,6 +58,8 @@ pub const Arguments = struct {
     /// The Zig program, whose `zig cc` is the preprocessor of each step (decision 25).
     zig_program: []const u8 = "zig",
     work: ?[]const u8 = null,
+    /// The LCOV file of the lines that the proofs reach, or null for no coverage (decision 30).
+    coverage_path: ?[]const u8 = null,
     /// Null when the arguments give none: each proof then takes the default of its kind.
     object_bits: ?u32 = null,
     timeout_seconds: u32 = cbmc.timeout_seconds_default,
@@ -122,6 +126,8 @@ fn parse_path(arguments: *Arguments, argument: []const u8) ArgumentError!void {
         arguments.zig_program = value;
     } else if (value_of(argument, "--work=")) |value| {
         arguments.work = value;
+    } else if (value_of(argument, "--coverage=")) |value| {
+        arguments.coverage_path = value;
     } else return parse_setting(arguments, argument);
 }
 
@@ -203,6 +209,9 @@ test "parse_arguments refuses arguments without the C, Zig's lib or the memory s
     const plain = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" });
     try testing.expectEqualStrings("kissat", plain.kissat_program);
     try testing.expectEqualStrings("zig", plain.zig_program);
+    try testing.expectEqual(null, plain.coverage_path);
+    const covered = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--coverage=out/p.lcov" });
+    try testing.expectEqualStrings("out/p.lcov", covered.coverage_path.?);
     try testing.expectError(error.ExpectedVerify, parse_arguments(arena, &.{ "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" }));
     try testing.expectError(error.MissingC, parse_arguments(arena, &.{ "verify", "--zig-lib=/lib", "--memory-slots=/slots" }));
     try testing.expectError(error.MissingZigLib, parse_arguments(arena, &.{ "verify", "--c=p.c", "--memory-slots=/slots" }));

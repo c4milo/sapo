@@ -257,7 +257,7 @@ fn hexadecimal(binary: []const u8) ?u64 {
     return std.fmt.parseInt(u64, binary, 2) catch null;
 }
 
-fn shortened(cwd: []const u8, path: []const u8) []const u8 {
+pub fn shortened(cwd: []const u8, path: []const u8) []const u8 {
     if (cwd.len == 0 or !std.mem.startsWith(u8, path, cwd)) return path;
     const rest = path[cwd.len..];
     if (rest.len == 0 or rest[0] != std.fs.path.sep) return path;

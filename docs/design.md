@@ -224,6 +224,21 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   fails, at any column. After a read that fails, such as a read of freed memory, CBMC gives the
   other checks of the read, and each check of the value read, no status. The verdict does not
   change.
+- With `--coverage=<file>`, the driver runs CBMC a second time after each proof, on the `.i`
+  file, or for a proof with contracts or loop invariants on `<base>.contracts.goto` (decision 30).
+  The command is the proof's, without `--trace`, `--memory-leak-check` and
+  `--unwinding-assertions`, and with `--cover location --no-assertions`. CBMC 6.11.0 refuses
+  `--unwinding-assertions` in this mode: it exits 1 and its JSON does not parse.
+- In that mode, CBMC 6.11.0 turns each assertion into an assumption, and gives a goal to each
+  basic block. Its JSON holds `goals`, and each goal holds `status`, `satisfied` or `failed`, and
+  `basicBlockLines`. That maps each file to the functions of the block in it, and each function
+  to its lines, as `47,48` or `16-18`. The lines come from the `#line` before each statement (§4).
+- `--no-assertions` drops each assertion, so a cover, `__CPROVER_assert(!(c), ...)`, does not
+  become an assumption that cuts each path where `c` holds. A check of sapo still holds, since the
+  driver writes `__CPROVER_assume` after each assertion (§5).
+- A line is reached when some block that holds it is satisfied. Most blocks that are not satisfied
+  are the branch of a check that holds, and each such branch shares its line with a block that
+  runs. The report gives each `.zig` file outside `std` and outside the directory of `sapo.zig`.
 
 ## 8. Replay
 
