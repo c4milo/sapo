@@ -56,18 +56,21 @@ esac
 
 
 def verify_commands():
-    """The sapo verify commands of zig build examples, which it also runs once."""
+    """The sapo verify commands of zig build examples, which it also runs once. The build can fail,
+    as it does on a host whose gcc refuses -m64: the commands it printed are still each one."""
     result = subprocess.run(
         ["zig", "build", "examples", "--verbose"],
         cwd=ROOT,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
     commands = []
     for line in result.stderr.splitlines():
         if " verify " in line and line.startswith("./") and line not in commands:
             commands.append(line)
+    if not commands:
+        sys.exit(f"zig build examples printed no sapo verify command:\n{result.stderr[-4000:]}")
     return commands
 
 
