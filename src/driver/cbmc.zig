@@ -36,6 +36,9 @@ pub const Options = struct {
     memory_mib: u32 = memory_mib_default,
     /// The SAT solver CBMC runs.
     solver: Solver = solver_default,
+    /// The Kissat program, a name on PATH or a path. CBMC runs it for a proof whose solver is
+    /// Kissat (decision 13).
+    kissat: []const u8 = "kissat",
     /// The macros CBMC defines before it reads the C, as `-D` takes them: one for each stub.
     defines: []const []const u8 = &.{},
     /// The CPU features that the driver read when it started, for stdx's json decoder.
@@ -53,22 +56,19 @@ pub const Options = struct {
     goto_path: ?[]const u8 = null,
 };
 
-/// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC knows Kissat
-/// only when its build includes Kissat; Homebrew's CBMC 6.11.0 does not.
-pub const Solver = enum {
-    minisat,
-    cadical,
-    kissat,
+/// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC 6.11.0 links
+/// MiniSat and CaDiCaL, and runs Kissat as a program of its own (decision 13).
+pub const Solver = enum { minisat, cadical, kissat };
 
-    /// The name CBMC's `--sat-solver` takes.
-    pub fn cbmc_name(solver: Solver) []const u8 {
-        return switch (solver) {
-            .minisat => "minisat2",
-            .cadical => "cadical",
-            .kissat => "kissat",
-        };
-    }
-};
+/// The arguments that give CBMC the proof's solver. CBMC writes the formula of an external solver
+/// to a file in DIMACS form, runs the program on it, and reads the values back for the trace.
+fn solver_arguments(options: Options) [2][]const u8 {
+    return switch (options.solver) {
+        .minisat => .{ "--sat-solver", "minisat2" },
+        .cadical => .{ "--sat-solver", "cadical" },
+        .kissat => .{ "--external-sat-solver", options.kissat },
+    };
+}
 
 /// The solver of a proof that chooses none: CBMC's own default, MiniSat. On the proofs of stdx's
 /// `utf8` module it ran faster than CaDiCaL (decision 13).
@@ -124,7 +124,7 @@ pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const 
     }
     if (options.unwind != null or options.goto_path != null) try arguments.append(arena, "--unwinding-assertions");
     try arguments.appendSlice(arena, &.{ "--object-bits", try std.fmt.allocPrint(arena, "{d}", .{options.object_bits}) });
-    try arguments.appendSlice(arena, &.{ "--sat-solver", options.solver.cbmc_name() });
+    try arguments.appendSlice(arena, &solver_arguments(options));
     // The step that preprocesses the C of a goto program already applied the macros.
     if (options.goto_path == null) {
         for (options.defines) |define| try arguments.appendSlice(arena, &.{ "-D", define });
@@ -358,6 +358,15 @@ test "argv names the solver as CBMC's --sat-solver takes it" {
     const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .solver = .cadical, .features = .{} });
     try testing.expectEqualStrings("--sat-solver", arguments[arguments.len - 2]);
     try testing.expectEqualStrings("cadical", arguments[arguments.len - 1]);
+}
+
+test "argv runs Kissat as CBMC's external solver, from the program the options name" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .solver = .kissat, .kissat = "/opt/bin/kissat", .features = .{} });
+    try testing.expectEqualStrings("--external-sat-solver", arguments[arguments.len - 2]);
+    try testing.expectEqualStrings("/opt/bin/kissat", arguments[arguments.len - 1]);
+    for (arguments) |argument| try testing.expect(!std.mem.eql(u8, argument, "--sat-solver"));
 }
 
 test "argv passes each macro of a stub after -D" {

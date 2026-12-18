@@ -99,7 +99,8 @@ fails at the `std.debug.assert`.
 ## Install
 
 1. Install CBMC from [its releases](https://github.com/diffblue/cbmc/releases) or from your package
-   manager, and put `cbmc` on `PATH`. `cbmc --version` prints the version.
+   manager, and put `cbmc` on `PATH`. `cbmc --version` prints the version. A proof that chooses
+   `.solver = .kissat` also needs [Kissat](https://github.com/arminbiere/kissat) on `PATH`.
 2. Add sapo to `build.zig.zon`:
 
    ```sh
@@ -514,7 +515,7 @@ fill it with `any`.
 | --- | --- | --- |
 | `.unwind` | none: CBMC unrolls each loop until it ends | The most passes of each loop. A loop that can run more fails at `[unwind]`. |
 | `.should_fail` | `false` | The proof must fail. It then prints `note` in place of `error`. |
-| `.solver` | the `.solver` of `add_proofs`, else MiniSat | The SAT solver. CBMC runs Kissat only when its build includes Kissat. |
+| `.solver` | the `.solver` of `add_proofs`, else MiniSat | The SAT solver. CBMC links MiniSat and CaDiCaL, and runs Kissat as a program of its own. |
 | `.memory_mib` | the `.memory_mib` of `add_proofs`, else 4096 | The MiB of memory that CBMC may hold on the proof. |
 | `.stubs` | none | The functions that the proof replaces. |
 | `.contract` | none | The contract that the proof checks, as `<contract>.checked`. |
@@ -529,6 +530,7 @@ fill it with `any`.
 | `.imports` | none | The modules that the proof file imports. Each names no target. |
 | `.proofs` | each proof | The names of the proofs to prove. |
 | `.cbmc` | `"cbmc"` | The CBMC program: a name on `PATH`, or a path. |
+| `.kissat` | `"kissat"` | The Kissat program, which CBMC runs for each proof whose solver is Kissat. |
 | `.solver` | MiniSat | The solver of each proof whose options choose none. |
 | `.object_bits` | 16, or 12 for a proof with loop invariants or a contract | The object bits of each proof whose options set none. |
 | `.timeout_seconds` | 600 | The seconds that CBMC may run on one proof. 0 sets no limit. |

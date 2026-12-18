@@ -6,6 +6,9 @@
 //!   The footprint counts the pages that macOS compressed, which the resident size leaves out.
 //! - Linux: `/proc/<pid>/status` gives the resident size, now as `VmRSS` and at its peak as
 //!   `VmHWM`.
+//!
+//! A run is CBMC and the processes that it starts: the C preprocessor, and Kissat, which CBMC runs
+//! as a program of its own (decision 13). The memory of a run counts each of them.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -21,6 +24,25 @@ const status_len_max = 4096;
 /// The bytes of a `/proc/<pid>/status` path: the prefix, the digits of a pid and the suffix.
 const status_path_len_max = 32;
 
+/// The most child processes of a run that the driver counts and stops. CBMC runs one program at a
+/// time: the C preprocessor, or an external SAT solver.
+pub const children_max = 16;
+
+/// The bytes of `/proc/<pid>/task/<pid>/children` that the driver reads: room for the digits and
+/// the space of `children_max` pids, with room to spare.
+const children_text_len_max = 512;
+
+/// The bytes of `/proc/<pid>/stat` that the driver reads to find the parent of a process. The
+/// parent is the fourth field, after the name, which Linux holds to 15 bytes.
+const stat_len_max = 256;
+
+/// The most entries of `/proc` that the driver reads when it looks for the children of a process
+/// without the `children` file: Linux's largest `pid_max`, 2^22, and room for the other entries.
+const proc_entries_max = 1 << 23;
+
+/// The process id type of the system, which `std.process.Child` holds.
+pub const Id = std.process.Child.Id;
+
 /// The memory of a process now and at its peak, in bytes.
 pub const Usage = struct {
     current_bytes: u64,
@@ -29,12 +51,123 @@ pub const Usage = struct {
 
 /// Reads the memory of process `pid`. Null when the process is gone, or when the system does not
 /// say.
-pub fn read(io: Io, pid: std.process.Child.Id) ?Usage {
+pub fn read(io: Io, pid: Id) ?Usage {
     return switch (builtin.os.tag) {
         .macos => read_macos(pid),
         .linux => read_linux(io, pid),
         else => @compileError("sapo reads the memory of a CBMC run on macOS and Linux alone"),
     };
+}
+
+/// Reads the memory of a run: process `pid` and each of its children. `current_bytes` is the sum
+/// of their memory now. `peak_bytes` is the larger of that sum and the peak of `pid` alone, since
+/// the peaks of two processes need not come at one time. Null when `pid` is gone.
+pub fn read_run(io: Io, pid: Id) ?Usage {
+    var usage = read(io, pid) orelse return null;
+    var buffer: [children_max]Id = undefined;
+    for (children(io, pid, &buffer)) |child| {
+        const child_usage = read(io, child) orelse continue;
+        usage.current_bytes += child_usage.current_bytes;
+    }
+    usage.peak_bytes = @max(usage.peak_bytes, usage.current_bytes);
+    return usage;
+}
+
+/// The child processes of `pid`, at most `buffer.len` of them, in `buffer`.
+pub fn children(io: Io, pid: Id, buffer: []Id) []Id {
+    return switch (builtin.os.tag) {
+        .macos => children_macos(pid, buffer),
+        .linux => children_linux(io, pid, buffer),
+        else => @compileError("sapo reads the children of a CBMC run on macOS and Linux alone"),
+    };
+}
+
+extern "c" fn proc_listchildpids(ppid: c_int, buffer: ?*anyopaque, buffer_size: c_int) c_int;
+
+fn children_macos(pid: Id, buffer: []Id) []Id {
+    var pids: [children_max]c_int = @splat(0);
+    if (proc_listchildpids(pid, &pids, @sizeOf(@TypeOf(pids))) < 0) return buffer[0..0];
+    // The driver reads each entry that is not 0, and does not rely on the count the call gives.
+    var count: usize = 0;
+    for (pids) |child| {
+        if (child <= 0) continue;
+        if (count == buffer.len) break;
+        buffer[count] = child;
+        count += 1;
+    }
+    return buffer[0..count];
+}
+
+/// Reads `/proc/<pid>/task/<pid>/children`, which lists the children of a thread. CBMC starts its
+/// programs from its first thread, whose id is the pid. A kernel built without the file has
+/// `children_scan` read the parent of each process.
+fn children_linux(io: Io, pid: Id, buffer: []Id) []Id {
+    var path_buffer: [status_path_len_max * 2]u8 = undefined;
+    const path = std.fmt.bufPrint(&path_buffer, "/proc/{d}/task/{d}/children", .{ pid, pid }) catch unreachable;
+    return children_listed(io, path, pid, buffer);
+}
+
+/// The children of `pid` that the `children` file at `path` lists, or that `children_scan` finds
+/// when there is no such file.
+fn children_listed(io: Io, path: []const u8, pid: Id, buffer: []Id) []Id {
+    var text_buffer: [children_text_len_max]u8 = undefined;
+    const text = Io.Dir.cwd().readFile(io, path, &text_buffer) catch |failure| switch (failure) {
+        error.FileNotFound => return children_scan(io, pid, buffer),
+        else => return buffer[0..0],
+    };
+    return parse_children(text, buffer);
+}
+
+/// The pids of the text of a `children` file, each followed by a space. A pid that the read cut
+/// has no space after it, and the driver leaves it out.
+pub fn parse_children(text: []const u8, buffer: []Id) []Id {
+    var count: usize = 0;
+    var start: usize = 0;
+    for (text, 0..) |byte, index| {
+        if (byte != ' ') continue;
+        if (count == buffer.len) break;
+        if (std.fmt.parseInt(Id, text[start..index], 10)) |child| {
+            buffer[count] = child;
+            count += 1;
+        } else |_| {}
+        start = index + 1;
+    }
+    return buffer[0..count];
+}
+
+/// The children of `pid`, from the parent that `/proc/<n>/stat` names for each process `n`.
+pub fn children_scan(io: Io, pid: Id, buffer: []Id) []Id {
+    var proc = Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true }) catch return buffer[0..0];
+    defer proc.close(io);
+    var iterator = proc.iterate();
+    var count: usize = 0;
+    for (0..proc_entries_max) |_| {
+        const entry = (iterator.next(io) catch break) orelse break;
+        if (count == buffer.len) break;
+        const process = std.fmt.parseInt(Id, entry.name, 10) catch continue;
+        if (parent_of(io, process) != pid) continue;
+        buffer[count] = process;
+        count += 1;
+    }
+    return buffer[0..count];
+}
+
+/// The parent of process `pid`, from `/proc/<pid>/stat`, or null when the process is gone.
+fn parent_of(io: Io, pid: Id) ?Id {
+    var path_buffer: [status_path_len_max]u8 = undefined;
+    const path = std.fmt.bufPrint(&path_buffer, "/proc/{d}/stat", .{pid}) catch unreachable;
+    var buffer: [stat_len_max]u8 = undefined;
+    const text = Io.Dir.cwd().readFile(io, path, &buffer) catch return null;
+    return parse_stat_parent(text);
+}
+
+/// The parent of the text of `/proc/<pid>/stat`: `<pid> (<name>) <state> <parent> ...`. The name
+/// can hold spaces and parentheses, so the fields start after its last `)`.
+pub fn parse_stat_parent(text: []const u8) ?Id {
+    const name_end = std.mem.lastIndexOfScalar(u8, text, ')') orelse return null;
+    var fields = std.mem.tokenizeScalar(u8, text[name_end + 1 ..], ' ');
+    _ = fields.next() orelse return null;
+    return std.fmt.parseInt(Id, fields.next() orelse return null, 10) catch null;
 }
 
 /// The flavor of `proc_pid_rusage` whose struct holds the peak footprint, `RUSAGE_INFO_V4`.
@@ -82,13 +215,13 @@ const RusageInfoV4 = extern struct {
 
 extern "c" fn proc_pid_rusage(pid: c_int, flavor: c_int, buffer: *RusageInfoV4) c_int;
 
-fn read_macos(pid: std.process.Child.Id) ?Usage {
+fn read_macos(pid: Id) ?Usage {
     var info: RusageInfoV4 = undefined;
     if (proc_pid_rusage(pid, rusage_info_v4, &info) != 0) return null;
     return .{ .current_bytes = info.phys_footprint, .peak_bytes = info.lifetime_max_phys_footprint };
 }
 
-fn read_linux(io: Io, pid: std.process.Child.Id) ?Usage {
+fn read_linux(io: Io, pid: Id) ?Usage {
     var path_buffer: [status_path_len_max]u8 = undefined;
     const path = std.fmt.bufPrint(&path_buffer, "/proc/{d}/status", .{pid}) catch unreachable;
     var buffer: [status_len_max]u8 = undefined;
@@ -145,9 +278,36 @@ test "read gives the memory of this process, and the peak is at least the memory
     try testing.expect(usage.peak_bytes >= usage.current_bytes);
 }
 
-fn current_pid() std.process.Child.Id {
+fn current_pid() Id {
     return switch (builtin.os.tag) {
         .linux => std.os.linux.getpid(),
         else => std.c.getpid(),
     };
+}
+
+test "parse_children reads each pid that a space ends, and leaves out a pid the read cut" {
+    var buffer: [children_max]Id = undefined;
+    const found = parse_children("812 9013 77", &buffer);
+    try testing.expectEqualSlices(Id, &.{ 812, 9013 }, found);
+    try testing.expectEqual(0, parse_children("", &buffer).len);
+    var small: [1]Id = undefined;
+    try testing.expectEqualSlices(Id, &.{812}, parse_children("812 9013 ", &small));
+}
+
+test "parse_stat_parent reads the field after the state, past a name with spaces and parentheses" {
+    try testing.expectEqual(@as(?Id, 41), parse_stat_parent("97 (cbmc) S 41 97 41 0 -1 4194304"));
+    try testing.expectEqual(@as(?Id, 5), parse_stat_parent("98 (a) b (c) R 5 98 5"));
+    try testing.expectEqual(@as(?Id, null), parse_stat_parent("98 (a"));
+}
+
+test "children and children_scan list a child of this process" {
+    var child = try std.process.spawn(testing.io, .{ .argv = &.{ "sleep", "10" }, .stdin = .ignore, .stdout = .ignore, .stderr = .ignore });
+    defer child.kill(testing.io);
+    var buffer: [children_max]Id = undefined;
+    try testing.expect(std.mem.indexOfScalar(Id, children(testing.io, current_pid(), &buffer), child.id.?) != null);
+    if (builtin.os.tag != .linux) return;
+    try testing.expect(std.mem.indexOfScalar(Id, children_scan(testing.io, current_pid(), &buffer), child.id.?) != null);
+    // A kernel without the children file: the driver reads the parent of each process.
+    const listed = children_listed(testing.io, "/proc/no-such-process/children", current_pid(), &buffer);
+    try testing.expect(std.mem.indexOfScalar(Id, listed, child.id.?) != null);
 }

@@ -5,6 +5,9 @@
 //! memory of the run, and adds the output that it holds from the run. It stops the run when that
 //! sum passes the memory limit, or when the time passes the time limit. A run can pass its memory
 //! limit by what CBMC allocates in one slice.
+//!
+//! The memory of a run counts the programs that CBMC starts, such as Kissat (decision 13). A run
+//! that the driver stops ends with each of them, so no solver goes on past a limit.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -63,18 +66,26 @@ pub fn run(arena: Allocator, io: Io, argv: []const []const u8, limits: Limits) E
     reader.init(arena, io, buffer.toStreams(), &.{ child.stdout.?, child.stderr.? });
     defer reader.deinit();
 
+    const pid = child.id.?;
+    errdefer stop(io, pid);
     const started = Io.Timestamp.now(io, .awake);
     var peak_bytes: u64 = 0;
     while (true) {
         const ended = try wait_slice(&reader, limits.output_len_max);
         // The status of a process that exited still holds its peak on macOS, so read it once more.
-        if (memory.read(io, child.id.?)) |usage| {
+        if (memory.read_run(io, pid)) |usage| {
             const held_bytes = usage.current_bytes + output_len(&reader);
             peak_bytes = @max(peak_bytes, usage.peak_bytes, held_bytes);
-            if (held_bytes > limits.memory_bytes) return .{ .ending = .memory_passed, .peak_bytes = peak_bytes };
+            if (held_bytes > limits.memory_bytes) {
+                stop(io, pid);
+                return .{ .ending = .memory_passed, .peak_bytes = peak_bytes };
+            }
         }
         if (ended) break;
-        if (past_time_limit(io, started, limits.timeout_seconds)) return .{ .ending = .timed_out, .peak_bytes = peak_bytes };
+        if (past_time_limit(io, started, limits.timeout_seconds)) {
+            stop(io, pid);
+            return .{ .ending = .timed_out, .peak_bytes = peak_bytes };
+        }
     }
     try reader.checkAnyError();
     const term = try child.wait(io);
@@ -85,6 +96,16 @@ pub fn run(arena: Allocator, io: Io, argv: []const []const u8, limits: Limits) E
         .peak_bytes = peak_bytes,
         .succeeded = term == .exited and term.exited == 0,
     };
+}
+
+/// Stops a run: CBMC and each program that it started. SIGSTOP holds CBMC first, so that it starts
+/// no program between the read of its children and their end. The `kill` of `run` then waits for
+/// CBMC.
+fn stop(io: Io, pid: memory.Id) void {
+    std.posix.kill(pid, .STOP) catch return;
+    var buffer: [memory.children_max]memory.Id = undefined;
+    for (memory.children(io, pid, &buffer)) |child| std.posix.kill(child, .KILL) catch {};
+    std.posix.kill(pid, .KILL) catch {};
 }
 
 /// Waits up to `sample_ms` for output, and returns whether both streams ended.
@@ -174,6 +195,36 @@ test "run stops a run whose memory passes the limit" {
     });
     try testing.expectEqual(Ending.memory_passed, result.ending);
     try testing.expect(result.peak_bytes > 32 * memory.mib_bytes);
+}
+
+test "run counts the memory of a program that the run starts" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    // The first shell holds little memory. Its child holds 64 MiB of text, as Kissat holds its
+    // formula beside CBMC.
+    const result = try run_script(arena_state.allocator(), "sh -c 'x=$(head -c 67108864 /dev/zero | tr \"\\000\" a); sleep 30' & wait", .{
+        .timeout_seconds = 20,
+        .memory_bytes = 32 * memory.mib_bytes,
+        .output_len_max = 1024,
+    });
+    try testing.expectEqual(Ending.memory_passed, result.ending);
+    try testing.expect(result.peak_bytes > 32 * memory.mib_bytes);
+}
+
+test "run ends each program that a run started when it stops the run" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const late = try std.fs.path.join(arena, &.{ root, "late" });
+    // The child writes the file 2 s after it starts, unless the driver ends it at the time limit.
+    const script = try std.fmt.allocPrint(arena, "sh -c 'sleep 2; touch {s}' & wait", .{late});
+    const result = try run_script(arena, script, .{ .timeout_seconds = 1, .memory_bytes = roomy_bytes, .output_len_max = 1024 });
+    try testing.expectEqual(Ending.timed_out, result.ending);
+    try testing.io.sleep(.fromSeconds(3), .awake);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "late", .{}));
 }
 
 test "run counts the output that it holds toward the memory limit" {

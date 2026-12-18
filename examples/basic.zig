@@ -79,6 +79,8 @@ pub fn proof_sort_orders_any_array() void {
     }
 }
 
+pub const proof_sort_orders_any_array_options: sapo.Options = .{ .solver = .kissat };
+
 pub fn proof_enum_takes_only_named_values() void {
     const color = sapo.any(Color);
     const value = @intFromEnum(color);

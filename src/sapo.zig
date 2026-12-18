@@ -61,8 +61,8 @@ pub const Options = struct {
 /// The most object bits that CBMC takes on a 64-bit pointer.
 pub const object_bits_max = 63;
 
-/// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC knows Kissat
-/// only when its build includes Kissat.
+/// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC links MiniSat
+/// and CaDiCaL, and runs Kissat as a program of its own (decision 13).
 pub const Solver = enum { minisat, cadical, kissat };
 
 /// The prefix of a public declaration that is a proof.

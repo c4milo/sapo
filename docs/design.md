@@ -136,7 +136,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 
 - The driver runs `cbmc <file> -I <zig lib> --function sapo_<name> --arch x86_64 --os linux
   --json-ui --trace --drop-unused-functions --object-bits <bits> --sat-solver <solver>`. The
-  solver is the proof's `.solver`, else `--solver`, else MiniSat (decision 13). The bits are the
+  solver is the proof's `.solver`, else `--solver`, else MiniSat (decision 13). For Kissat, the
+  driver passes `--external-sat-solver <kissat>` in place of `--sat-solver`. The bits are the
   proof's `.object_bits`, else `--object-bits`, else 16, or 12 for a proof with loop invariants
   (decision 10). A proof with loop invariants runs the steps of §10.
 - The driver runs up to `--jobs` CBMC processes at once, the number of CPUs by default, and
@@ -153,8 +154,9 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   directory of Zig's global cache that every driver of the user shares (decision 20). So the
   total holds for the runs of all drivers together.
 - `cbmc_process.zig` waits for CBMC's output in slices of 100 ms. After each slice, `memory.zig`
-  reads the run's memory, and the driver adds the output it holds from the run. A run past its
-  limit stops, and the verdict is NOT DECIDED. Each result line gives the run's peak in MiB.
+  reads the run's memory, and the driver adds the output it holds from the run. The run's memory
+  counts each program that CBMC starts, such as Kissat. A run past its limit stops with each of
+  those programs, and the verdict is NOT DECIDED. Each result line gives the run's peak in MiB.
 - `--drop-unused-functions` removes the functions that the proof cannot call, so their properties
   are not in the report.
 - The driver reads CBMC's JSON with stdx's json decoder, into a tree of values with no recursion

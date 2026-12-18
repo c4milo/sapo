@@ -160,6 +160,19 @@ so two runs print the same lines but for the times.
   reports `unknown solver 'kissat'`, which the report shows.
 - Kani also takes any solver program, `bin=`. sapo leaves that out until a proof needs it.
 
+Amended 2026-12-18 by the owner, through the question prompt. No build of CBMC 6.11.0 links
+Kissat: its `--sat-solver` knows MiniSat, CaDiCaL, Glucose and a few older solvers, and answers
+`unknown solver 'kissat'` for Kissat. So `.kissat` failed on every CBMC. The driver now runs Kissat
+as CBMC's external solver: `--external-sat-solver <kissat>`, where `--kissat` names the program,
+`kissat` on PATH by default. CBMC writes the formula to a file in DIMACS form, runs the program on
+it, and reads the values back for the trace. A proof of a 32-bit product gave the same trace and
+the same JSON report under Kissat as under MiniSat.
+
+- Kissat is a process of its own beside CBMC. The memory of a run counts it, and a run that the
+  driver stops at a limit ends with Kissat, so the bounds of decision 19 hold (`memory.read_run`
+  and `cbmc_process.stop`).
+- A build of CBMC with Kissat linked in would need a patch of CBMC, which decision 1 refuses.
+
 ## 14. A failed proof prints a test that replays it (2026-12-17)
 
 The report of a proof that fails, against `should_fail`, ends with a Zig `test` that calls
@@ -309,6 +322,14 @@ What it leaves out:
 
 - A run can pass its limit by what CBMC allocates in 100 ms.
 - The memory of the driver itself, and of the Zig build that writes the C.
+
+Amended 2026-12-18, with decision 13. A run is CBMC and the programs that CBMC starts: the C
+preprocessor, and Kissat. The driver reads the memory of each one, and the run's memory is their
+sum. It finds them from `/proc/<pid>/task/<pid>/children` on Linux, or from the parent of each
+process in `/proc` where the kernel has no such file, and from `proc_listchildpids` on macOS. A
+run that passes a limit stops whole: SIGSTOP holds CBMC, so that it starts no other program, then
+SIGKILL ends each child and CBMC. The peak of a run is the larger of CBMC's own peak and the
+largest sum the driver read.
 
 ## 20. The drivers of one user share slots of memory (2026-12-17)
 
