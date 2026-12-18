@@ -479,7 +479,9 @@ The owner made four rulings, through the question prompt:
   CaDiCaL linked in, and Kissat 4.0.4.
 - The bundles are files of a release of sapo. `.github/workflows/bundle.yml` builds them with
   `tools/cbmc_bundle.sh` when a person starts it, and names the release
-  `bundle-cbmc-<version>-kissat-<version>`.
+  `bundle-cbmc-<version>-kissat-<version>`. It refuses a tag whose release holds a file: a run
+  again would replace a file whose hash `build.zig.zon` pins, and each fetch of it would fail.
+  So a new bundle needs a new tag.
 - `build.zig.zon` pins each bundle by its hash, as a lazy dependency. A build fetches the bundle
   of its host alone, and only when it uses it.
 - A `cbmc` on PATH comes first. `add_proofs` fetches the bundle only when PATH holds no `cbmc`

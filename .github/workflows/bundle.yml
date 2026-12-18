@@ -1,6 +1,7 @@
 # Decision 23: build the bundle of CBMC and Kissat that sapo's build fetches, one for each machine,
 # with tools/cbmc_bundle.sh, and put the three on the release that the input `tag` names. A person
-# starts it after a change to the script. build.zig.zon then pins each new bundle by its hash.
+# starts it after a change to the script. build.zig.zon then pins each new bundle by its hash, so a
+# file of a release never changes, and a new bundle needs a new tag.
 name: bundle
 
 on:
@@ -28,12 +29,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
     steps:
-      # A run again for the same tag keeps the release and its tag, replaces its files, and names
-      # the commit whose script built them.
+      # A run stops here when the release of its tag holds a file, before a build starts. A run
+      # again for a release with no files, after a run that failed, keeps the release and its tag,
+      # and names the commit whose script builds the files.
       - name: Create the release
         run: |
           notes="CBMC and Kissat for sapo's build, from tools/cbmc_bundle.sh at ${GITHUB_SHA}."
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+          if count="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.assets | length' 2> /dev/null)"; then
+            if [ "$count" != 0 ]; then
+              echo "::error::the release ${TAG} holds ${count} files, which build.zig.zon can pin. A new bundle needs a new tag."
+              exit 1
+            fi
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$notes"
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
@@ -90,8 +96,9 @@ jobs:
           tar -xJf "$ARCHIVE" -C "$RUNNER_TEMP/unpacked"
           bin="$(echo "$RUNNER_TEMP"/unpacked/*/bin)"
           PATH="$bin:$PATH" zig build test examples 2>&1 | tee "$RUNNER_TEMP/examples.log"
+      # Without --clobber, gh refuses a file that the release already holds.
       - name: Upload the bundle
-        run: gh release upload "$TAG" "$ARCHIVE" --repo "$GITHUB_REPOSITORY" --clobber
+        run: gh release upload "$TAG" "$ARCHIVE" --repo "$GITHUB_REPOSITORY"
       # The last lines of the failed step, as one annotation, which the API gives without the log.
       - name: Report the end of the log
         if: failure()

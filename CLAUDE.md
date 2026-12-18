@@ -141,7 +141,8 @@ does not compile counts as neither.
 - Bundle: `tools/cbmc_bundle.sh <work-dir> <output-dir>` builds the bundle for this machine. It
   needs git, cmake, ninja, make, patch, flex, bison 3 and xz, and zig on Linux. To make a
   release, start the workflow `bundle` with the tag `bundle-cbmc-<version>-kissat-<version>`, then
-  pin each bundle in `build.zig.zon` with the hash that `zig fetch <archive>` prints.
+  pin each bundle in `build.zig.zon` with the hash that `zig fetch <archive>` prints. The workflow
+  refuses a tag whose release holds a file, so a new bundle needs a new tag.
 - Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
   `cbmc` on PATH, which the build must take, and with no `cbmc` or `kissat` on PATH, where the
   build must fetch the bundle of the host. It needs gcc, and the network the first time. The
