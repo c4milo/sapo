@@ -121,8 +121,9 @@ pub const feature_examples = [_]CheckedExample{
             "    sapo.replay(bytes.proof(\"average\"), &.{",
             "sapo: automatic_duplicate: PROVED in ",
             // A leak names the function, and an input of the allocator the line of its caller.
+            // The solver chooses which later allocation fails, but each leak needs the first.
             "examples/automatic_bytes.zig:41: error: [leak] the proof ends with memory that it allocated and did not free\n",
-            "    input bool = TRUE at examples/automatic_bytes.zig:43\n",
+            "    input bool = FALSE at examples/automatic_bytes.zig:42\n",
         },
     },
     // The report names the line that an assume keeps each input from, and the body that a

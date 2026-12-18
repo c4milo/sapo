@@ -420,8 +420,8 @@ examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow
 - A failed automatic proof fails the run, as each other proof does. Exclude a function whose caller
   must meet a precondition, and write its proof with the `sapo.assume` that states it.
 - The replay test of a failure calls `bytes.proof("average")`.
-- The proof of `sealed` in the example finds a leak. Its first allocation succeeds, and the
-  second fails, as the two inputs of `sapo.allocator` at the lines of their calls show:
+- The proof of `sealed` in the example finds a leak. In this run, its first allocation succeeds
+  and the second fails, as the inputs of `sapo.allocator` at the lines of their calls show:
 
   ```text
   sapo: automatic_sealed: FAILED in 0.93 s, 384 checks, 76 MiB
