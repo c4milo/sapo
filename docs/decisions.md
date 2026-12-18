@@ -465,3 +465,54 @@ hidden call and return, and leaves out CBMC's own functions (design §10).
 The write-set unwind of design §10 counts the places of loop contracts alone. DFCC unwinds its
 own loops over the places of a function contract, and a mutation that left them out changed no
 verdict.
+
+## 23. sapo's build fetches CBMC and Kissat for the host (2026-12-18)
+
+Before, a user installed CBMC 6.11.0 and put `cbmc` on PATH, and Kissat too for a proof that chose
+it. CBMC has no release for macOS, and its releases for Linux are Debian packages. So a first
+proof took more steps than `zig fetch`.
+
+The owner made four rulings, through the question prompt:
+
+- sapo's CI builds a bundle for each of three machines: x86-64 Linux, arm64 Linux and arm64
+  macOS. A bundle holds `cbmc`, `goto-cc` and `goto-instrument` of CBMC 6.11.0, with MiniSat and
+  CaDiCaL linked in, and Kissat 4.0.4.
+- The bundles are files of a release of sapo. `.github/workflows/bundle.yml` builds them with
+  `tools/cbmc_bundle.sh` when a person starts it, and names the release
+  `bundle-cbmc-<version>-kissat-<version>`.
+- `build.zig.zon` pins each bundle by its hash, as a lazy dependency. A build fetches the bundle
+  of its host alone, and only when it uses it.
+- A `cbmc` on PATH comes first. `add_proofs` fetches the bundle only when PATH holds no `cbmc`
+  and the options name no `.cbmc`. The build then takes Kissat from the bundle too, unless the
+  options name `.kissat`.
+
+How the script builds a bundle:
+
+- It clones each source at its tag, and stops when the commit is not the one it pins. CBMC's
+  build downloads MiniSat and CaDiCaL, and checks the hash of each one.
+- On Linux it compiles with `zig cc` for glibc 2.28, and links libc++ into each program. So a
+  program needs glibc 2.28 or newer, and no C++ library of the host. A check refuses a program
+  that needs more.
+- On macOS it compiles with Xcode's clang for macOS 13.
+- Each compiler adds `-Wno-error` last. CBMC sets `-Werror`, and a newer compiler than its own
+  CI's gives new warnings.
+- Before it writes the archive, the script runs each program with `--version`, and CBMC proves a
+  small claim with each solver. The workflow then runs `zig build test examples` with the programs
+  of the bundle on PATH.
+
+A bundle holds no C preprocessor. CBMC runs `gcc -E` to read the C, so a Linux host needs gcc,
+and a macOS host needs Xcode's command line tools. The driver checks that `gcc` starts before the
+first proof (design §7).
+
+The alternatives refused:
+
+- CBMC's own releases. They hold a Debian package for each Linux machine and nothing for macOS,
+  and Zig cannot unpack a Debian package.
+- A build of CBMC from source in each user's build, with Zig's build system. CBMC is about 900
+  files of C++, with parsers that flex and bison write. The first build of each user would take
+  many minutes, and sapo would keep a second build of CBMC.
+- A bundle that comes before PATH. A user who installed CBMC would fetch a bundle that the build
+  does not use.
+- musl in place of glibc, for programs that need no C library of the host. musl's `malloc` is
+  slow for a program that allocates as much as CBMC does. sapo did not measure this.
+- Bundles for x86-64 macOS and for Windows. The owner chose the three machines above.

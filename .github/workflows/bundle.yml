@@ -1,0 +1,97 @@
+# Decision 23: build the bundle of CBMC and Kissat that sapo's build fetches, one for each machine,
+# with tools/cbmc_bundle.sh, and put the three on the release that the input `tag` names. A person
+# starts it after a change to the script. build.zig.zon then pins each new bundle by its hash.
+name: bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The tag of the release: bundle-cbmc-<version>-kissat-<version>"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      # A run again for the same tag keeps the release and replaces its files.
+      - name: Create the release
+        run: |
+          notes="CBMC and Kissat for sapo's build, from tools/cbmc_bundle.sh at ${GITHUB_SHA}."
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$TAG" --latest=false --notes "$notes"
+
+  build:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-26.04, ubuntu-26.04-arm, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Zig
+        run: tools/install_zig.sh "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+      - name: Install the build tools on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y bison cmake flex ninja-build
+      # macOS holds bison 2.3, and CBMC's parsers need bison 3.
+      - name: Install the build tools on macOS
+        if: runner.os == 'macOS'
+        run: |
+          brew install bison flex ninja
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
+      - name: Build the bundle
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          tools/cbmc_bundle.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/out" 2>&1 | tee "$log"
+          archive="$(tail -n 1 "$log")"
+          case "$archive" in
+            */"${TAG#bundle-}"-*.tar.xz) ;;
+            *)
+              echo "::error::the bundle ${archive} does not have the versions of the tag ${TAG}"
+              exit 1
+              ;;
+          esac
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+      # sapo's tests and examples run with the programs of the archive first on PATH. The runner
+      # holds no other CBMC.
+      - name: Prove sapo's examples with the bundle
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xJf "$ARCHIVE" -C "$RUNNER_TEMP/unpacked"
+          bin="$(echo "$RUNNER_TEMP"/unpacked/*/bin)"
+          PATH="$bin:$PATH" zig build test examples 2>&1 | tee "$RUNNER_TEMP/examples.log"
+      - name: Upload the bundle
+        run: gh release upload "$TAG" "$ARCHIVE" --repo "$GITHUB_REPOSITORY" --clobber
+      # The last lines of the failed step, as one annotation, which the API gives without the log.
+      - name: Report the end of the log
+        if: failure()
+        run: |
+          for log in "$RUNNER_TEMP/examples.log" "$RUNNER_TEMP/build.log"; do
+            if [ -f "$log" ]; then
+              message="$(tail -n 60 "$log" |
+                awk 'BEGIN { ORS = "%0A" } { gsub(/%/, "%25"); gsub(/\r/, ""); print }')"
+              echo "::error title=$(basename "$log")::${message}"
+              break
+            fi
+          done

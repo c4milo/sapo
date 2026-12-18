@@ -114,6 +114,9 @@ does not compile counts as neither.
   README's table lists them, and each of its Zig blocks quotes an example as it is.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
+- `tools/cbmc_bundle.sh` builds the bundle of CBMC and Kissat for the machine that runs it
+  (decision 23). `.github/workflows/bundle.yml` runs it on three machines and puts each bundle on
+  a release. `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.
@@ -128,3 +131,7 @@ does not compile counts as neither.
   architecture. It needs `cbmc` and `kissat` on PATH; CBMC 6.11.0 is the version sapo was written
   against.
 - Format: `zig fmt build.zig src examples tools`.
+- Bundle: `tools/cbmc_bundle.sh <work-dir> <output-dir>` builds the bundle for this machine. It
+  needs git, cmake, ninja, make, patch, flex, bison 3 and xz, and zig on Linux. To make a
+  release, start the workflow `bundle` with the tag `bundle-cbmc-<version>-kissat-<version>`, then
+  pin each bundle in `build.zig.zon` with the hash that `zig fetch <archive>` prints.
