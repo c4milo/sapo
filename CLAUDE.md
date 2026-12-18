@@ -106,9 +106,10 @@ does not compile counts as neither.
   failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
   contracts, `examples/loop_invariant.zig` shows loop invariants, `examples/private.zig` shows
-  proofs of private functions in `pub const proofs`, and `examples/architecture.zig` shows a
-  proof whose result depends on the architecture. `zig build examples` runs them for x86-64 and
-  for aarch64, and each must give the result it expects. It also runs each replay test that `build.zig` names, which
+  proofs of private functions in `pub const proofs`, `examples/architecture.zig` shows a proof
+  whose result depends on the architecture, and `examples/memory.zig` shows proofs over an
+  allocator of `std`. `zig build examples` runs them for x86-64 and for aarch64, and each must
+  give the result it expects. It also runs each replay test that `build.zig` names, which
   must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
   `binary_search.zig`, `ring_buffer.zig`, `constant_time.zig` and `state_machine.zig` in

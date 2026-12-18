@@ -10,8 +10,9 @@ const lines = @import("lines.zig");
 const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
 
-/// The bodies of the functions that sapo.zig declares `extern`. CBMC takes the value of a local
-/// that the code never sets as any value, so each `sapo_nondet_` function returns any value.
+/// The bodies of the functions that sapo.zig declares `extern`, and of the builtins of zig.h that
+/// CBMC has no body for. CBMC takes the value of a local that the code never sets as any value,
+/// so each `sapo_nondet_` function returns any value.
 pub const prelude =
     \\
     \\/* sapo: the bodies of the functions that sapo.zig declares extern. */
@@ -25,6 +26,17 @@ pub const prelude =
     \\  __CPROVER_assert(0, "unrewritten|0|a safety check failed that sapo did not turn into a property");
     \\  __CPROVER_assume(0);
     \\}
+++ address_builtins;
+
+/// The builtins that zig.h writes for `@returnAddress()` and `@frameAddress()`, which CBMC has no
+/// body for (design §3). Each address is 0, the value that zig.h writes for a C compiler without
+/// the builtins (decision 27).
+pub const address_builtins =
+    \\
+    \\/* sapo: the builtins of zig.h for @returnAddress() and @frameAddress() (decision 27). */
+    \\void *__builtin_return_address(unsigned int level) { (void)level; return 0; }
+    \\void *__builtin_extract_return_addr(void *address) { return address; }
+    \\void *__builtin_frame_address(unsigned int level) { (void)level; return 0; }
     \\
 ;
 
@@ -291,4 +303,12 @@ test "rewrite maps statements, turns checks into properties and adds the prelude
         \\
     , .{path});
     try testing.expectEqualStrings(expected, output.text[0 .. output.text.len - prelude.len]);
+}
+
+test "the prelude gives each builtin of an address a body" {
+    for ([_][]const u8{ "__builtin_return_address(", "__builtin_extract_return_addr(", "__builtin_frame_address(" }) |name| {
+        const at = std.mem.indexOf(u8, prelude, name) orelse return error.TestUnexpectedResult;
+        const line_end = std.mem.indexOfScalarPos(u8, prelude, at, '\n').?;
+        try testing.expect(std.mem.endsWith(u8, prelude[at..line_end], "}"));
+    }
 }

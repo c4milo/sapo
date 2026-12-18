@@ -442,6 +442,10 @@ fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Ste
     private.addCheck(.{ .expect_stdout_match = "    in sum_narrow at examples/private.zig:17\n" });
     private.addCheck(.{ .expect_stdout_match = "sapo: 2 of 2 proofs gave the result they expect\n" });
     examples_step.dependOn(&private.step);
+    // A proof that allocates reaches the builtins of zig.h for an address (decision 27).
+    const memory = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/memory.zig"), .architecture = architecture });
+    memory.addCheck(.{ .expect_stdout_match = "sapo: 3 of 3 proofs gave the result they expect\n" });
+    examples_step.dependOn(&memory.step);
 }
 
 /// Adds a run of the proofs of each file of `task_examples` to `examples_step`, with its checks.

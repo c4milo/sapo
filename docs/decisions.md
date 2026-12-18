@@ -652,6 +652,7 @@ proof with no allocator too:
    `__builtin_return_address`. CBMC has no body for it, so the proof fails at `[no-body]`. That
    is true of a `std.heap.FixedBufferAllocator` today. The driver can give
    `__builtin_return_address` and `__builtin_extract_return_addr` a body that returns 0.
+   Decision 27 does this.
 2. Zig's check that the two slices of a `@memcpy` do not overlap compares their pointers with
    `>=`. C gives no order to the pointers of two objects, so CBMC reports `same object violation`,
    and the check itself can fail. A proof that copies a length that it leaves free, between two
@@ -680,3 +681,27 @@ The alternatives refused:
   freestanding.
 - `std.testing.FailingAllocator` with an index of failure from `sapo.any`. It fails the one call
   at that index, not each subset of the calls, and it needs an allocator under it.
+
+## 27. A body for each builtin of zig.h that gives an address (2026-12-18)
+
+zig.h writes `@returnAddress()` as `__builtin_extract_return_addr(__builtin_return_address(0))`
+and `@frameAddress()` as `__builtin_frame_address(0)`, for a C compiler that has the builtins.
+`zig cc` has them (decision 25). CBMC 6.11.0 has no body for any of the three, so a proof that
+reached one failed at `[no-body]`. Each call of `std.mem.Allocator` reaches `@returnAddress()`.
+So each proof that allocated failed, also over a `std.heap.FixedBufferAllocator`.
+
+Now the prelude of the driver gives each builtin a body (design §5). Each address is 0, and
+`__builtin_extract_return_addr` gives its argument back. zig.h writes 0 for both addresses when
+a C compiler has no such builtin, so the C backend already gives these values. Zig's `std` passes
+a return address to an allocator or to a stack trace, and reads a frame address only to walk the
+stack.
+
+`examples/memory.zig` allocates with a `FixedBufferAllocator`, and requires each address to be 0.
+
+The alternatives refused:
+
+- Any address, from a local that the code does not set. A proof that reads an address would then
+  hold for each value. But no value of CBMC is the address of code, and a stack trace from one
+  reads memory that CBMC does not hold.
+- A `-D` flag that gives the macro `zig_return_address()` the value 0. zig.h defines the macro, so
+  its definition replaces the flag's.

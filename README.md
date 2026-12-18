@@ -261,6 +261,8 @@ fn run_against_the_model(comptime push_into: fn (*Ring, u8) error{Full}!void) vo
 - A precondition as an assertion: a function checks its precondition with `std.debug.assert`. A
   proof that passes any input fails there, and a proof with the matching `sapo.assume` passes
   ([`align.zig`](examples/align.zig)).
+- Code that allocates: give it a `std.heap.FixedBufferAllocator` over an array of the proof. Each
+  allocation then comes from that array ([`memory.zig`](examples/memory.zig)).
 
 ## Read the report
 
@@ -563,6 +565,8 @@ particular:
   each one. [`examples/architecture.zig`](examples/architecture.zig) holds a proof whose result
   depends on it: a `c_char` is signed on x86-64 and unsigned on aarch64.
 - Code under `@setRuntimeSafety(false)` has no checks, so it has no properties.
+- `@returnAddress()` and `@frameAddress()` give 0. A path that needs another address is not
+  checked.
 - Inline assembly other than a barrier makes a proof fail where the proof reaches it.
 - A proof runs on one thread. sapo does not check code that runs on several threads.
 - A proof that passes because its assumptions remove each input checks nothing. A `sapo.cover`

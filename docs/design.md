@@ -34,6 +34,8 @@
   start there.
 - `sapo.any(T)` calls the externs `sapo_nondet_<type>`. The driver adds a body for each to the C:
   it returns an uninitialized local, which CBMC takes as any value.
+- The driver also adds a body for each builtin of an address that CBMC lacks (§3). Each address
+  is 0, as zig.h writes for a C compiler without the builtins (decision 27).
 - `sapo.assert` and `sapo.cover` call an extern whose name holds the message in hexadecimal
   (decision 8). The driver writes the property in place of the call, with the message as its
   description. The clauses of a contract do the same with their own prefixes (§9).
@@ -70,6 +72,9 @@ each one. A Zig update must check each fact again.
 - A string literal is a line `static <type> __anon_<n> = {"<text>"};`.
 - An extern keeps its Zig name. An extern whose name starts with `__` takes the prefix `zig_e_`
   and an asm label that CBMC does not follow, so sapo's externs do not start with `__`.
+- `@returnAddress()` is `__builtin_extract_return_addr(__builtin_return_address(0))`, and
+  `@frameAddress()` is `__builtin_frame_address(0)`, because `zig cc` has the builtins. CBMC has
+  no body for the three builtins. `examples/memory.zig` pins this fact.
 - A vector is a struct with one field, `array`, so one vector assigns to another in C.
 - An `asm` is one line: `__asm`, ` volatile` when it is volatile, then `(<template>: <outputs>:
   <inputs>: <clobbers>);`, where the statement can end after any section.
