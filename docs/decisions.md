@@ -612,3 +612,71 @@ The alternatives refused:
   each host still needed gcc, and the C still took the macros of its host.
 - The host's gcc for the version probes and `zig cc` for the C. The probes then describe a compiler
   that does not read the C.
+
+## 26. `sapo.allocator`: an allocator whose each allocation can fail (2026-12-18)
+
+**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+
+Zig code takes its allocator as an argument, and each allocation can return `error.OutOfMemory`.
+A test reaches few of those paths, and a bug there is common. Kani models the heap of Rust and
+finds a use after free and a double free. sapo has no model of the heap.
+
+The proposal:
+
+- `sapo.allocator` is a `std.mem.Allocator`, as `std.testing.allocator` is.
+- Its `alloc` fails when `sapo.any(bool)` is true, so CBMC proves the proof for each subset of
+  the allocations that fail. The choice comes from `any`, so a replay makes the same choices.
+- Each allocation is an object of CBMC's own `malloc`, and `free` calls CBMC's `free`. CBMC then
+  finds a use after free and a double free. With `--memory-leak-check`, it finds a leak.
+- `free` checks that its length and its alignment are those that `alloc` gave, as Zig's
+  `DebugAllocator` does.
+- In a replay, `sapo.allocator` passes each call that does not fail to `std.testing.allocator`,
+  which finds a leak and a double free natively.
+
+On 2026-12-18, a spike held such an allocator in a proof file, with no change to sapo. It ran
+on x86-64 Linux with CBMC 6.11.0. The leak and the last two rows ran by hand, on the driver's
+`.i` files, with `--memory-leak-check` and a body for the two builtins of item 1 below.
+
+| Proof | Result |
+| --- | --- |
+| A read after `destroy` | `dereference failure: deallocated dynamic object`, at the Zig line of the read |
+| `destroy` twice | `double free`, at the line of the allocator's call of `free` |
+| An allocation with no `destroy` | `dynamically allocated memory never freed`, at `__CPROVER__start`, with no Zig line |
+| An address of an allocation, modulo 16, 4096 and 2^40 | 0 each time: CBMC gives each object an address that each of these alignments divides |
+| Three appends to a `std.ArrayList(u8)` | Fails at the `@memcpy` of `array_list.zig:1236`, as item 2 below tells |
+
+So the allocator needs two fixes of the driver first. Each one changes verdicts of today, for a
+proof with no allocator too:
+
+1. Each call of `std.mem.Allocator` reaches `@returnAddress()`, which zig.h writes as
+   `__builtin_return_address`. CBMC has no body for it, so the proof fails at `[no-body]`. That
+   is true of a `std.heap.FixedBufferAllocator` today. The driver can give
+   `__builtin_return_address` and `__builtin_extract_return_addr` a body that returns 0.
+2. Zig's check that the two slices of a `@memcpy` do not overlap compares their pointers with
+   `>=`. C gives no order to the pointers of two objects, so CBMC reports `same object violation`,
+   and the check itself can fail. A proof that copies a length that it leaves free, between two
+   arrays on the stack, fails today. The driver can rewrite the check so that two objects never
+   overlap, with `__CPROVER_same_object`, and compare the offsets of one object.
+
+The rulings asked:
+
+1. The name and the shape. Proposed: the constant `sapo.allocator`. The alternative is a function
+   that takes options, such as `sapo.allocator(.{ .fails = false })`.
+2. Whether each allocation can fail. Proposed: yes. A proof that needs memory then handles
+   `error.OutOfMemory` as its code does. The alternative is a second allocator that never fails.
+3. Whether a leak fails the proof. Proposed: yes, at the line of the proof, as `[leak]`.
+   `std.testing.allocator` fails a test that leaks.
+4. What `resize` and `remap` do. Proposed: each refuses, so the caller allocates and copies. A
+   path where a resize succeeds in place is then not proved. The alternative lets a resize to a
+   smaller length succeed when `sapo.any(bool)` is true.
+5. Where the report puts a double free. Proposed: at the line of the caller that frees, the first
+   frame of the trace outside `sapo.zig`.
+
+The alternatives refused:
+
+- An allocator over a fixed buffer, in Zig. A freed buffer stays valid memory for CBMC, so it
+  finds no use after free and no double free.
+- Zig's `DebugAllocator`. It asks the operating system for pages, and a proof build is
+  freestanding.
+- `std.testing.FailingAllocator` with an index of failure from `sapo.any`. It fails the one call
+  at that index, not each subset of the calls, and it needs an allocator under it.
