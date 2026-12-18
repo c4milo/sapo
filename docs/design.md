@@ -206,6 +206,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   of its bits, which are exact.
 - A proof's verdict is PROVED when each property holds, and FAILED when one fails. A proof with
   `should_fail` expects FAILED. A cover takes no part in the verdict.
+- A property that fails decides the verdict, also when CBMC gives another property no status.
+  When no property fails and CBMC gives one no status, the verdict is NOT DECIDED (decision 29).
 
 ## 8. Replay
 

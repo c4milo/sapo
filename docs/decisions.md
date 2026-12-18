@@ -733,3 +733,21 @@ The alternatives refused:
   comparison is one statement, and its rewrite also holds for a comparison of two `[*c]` pointers.
 - A rewrite of the comparisons of pointer locals alone. The check of a copy from a string literal
   casts the literal's address to a pointer type in the comparison itself.
+
+## 29. A check that fails decides a proof (2026-12-18)
+
+The owner ruled on 2026-12-18 that a proof with a check that fails is FAILED, also when CBMC
+leaves other checks undecided. Before, one undecided check made the proof NOT DECIDED.
+
+CBMC 6.11.0 leaves checks undecided after a read of freed memory. It reports the read as
+`dereference failure: deallocated dynamic object`. The other checks of that read, and each check
+of the value that the read gave, get the status UNKNOWN. A check later in the proof that does not
+read that value gets a status. So a proof of a use after free that sets `should_fail` was NOT
+DECIDED, and the run exited 1. The spike of decision 26 found it.
+
+The report still writes each undecided check of a failed proof, marked `(not decided)`. A proof
+whose checks hold or are undecided stays NOT DECIDED: an undecided check can hide a failure.
+
+The alternative refused: NOT DECIDED for each proof with an undecided check, and a limit in
+decision 26 that a proof of a use after free cannot pass. The failure that CBMC reports is a
+counterexample with its inputs, as each other failure is.

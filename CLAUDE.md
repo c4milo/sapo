@@ -102,8 +102,8 @@ does not compile counts as neither.
   JSON from the tree that `cbmc_json.zig` builds, `cbmc_trace.zig` reads the trace of a failure, `cbmc_contracts.zig` runs the steps of a
   proof with contracts, `cbmc_process.zig` stops a run at its time and memory limits,
   `memory.zig` reads the memory of a run, `memory_slots.zig` locks the slots of memory that every
-  driver shares, `report.zig` writes the report, and `replay.zig` writes the test that replays a
-  failure.
+  driver shares, `report.zig` writes the report, `report_verdict.zig` gives each proof its
+  verdict, and `replay.zig` writes the test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
   contracts, `examples/loop_invariant.zig` shows loop invariants, `examples/private.zig` shows
   proofs of private functions in `pub const proofs`, `examples/architecture.zig` shows a proof

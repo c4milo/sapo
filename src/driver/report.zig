@@ -10,6 +10,7 @@ const manifest = @import("manifest.zig");
 const checks = @import("checks.zig");
 const memory = @import("memory.zig");
 const replay = @import("replay.zig");
+const report_verdict = @import("report_verdict.zig");
 const Locator = @import("locate.zig").Locator;
 
 /// What the report says for CBMC's unwinding assertion: a loop ran past the proof's bound.
@@ -17,52 +18,9 @@ pub const unwind_message = "a loop here can run more times than the proof's .unw
 /// The deepest call chain that a failure prints.
 pub const calls_max = 32;
 
-pub const Verdict = enum {
-    /// No check fails, and the proof does not set `should_fail`.
-    proved,
-    /// A check fails, and the proof does not set `should_fail`.
-    failed,
-    /// A check fails, and the proof sets `should_fail`.
-    failed_as_expected,
-    /// No check fails, but the proof sets `should_fail`.
-    proved_unexpectedly,
-    /// CBMC gave no result, or a check it could not decide.
-    not_decided,
-
-    /// Whether the proof gave the result it expects.
-    pub fn passes(verdict: Verdict) bool {
-        return verdict == .proved or verdict == .failed_as_expected;
-    }
-
-    fn text(verdict: Verdict) []const u8 {
-        return switch (verdict) {
-            .proved => "PROVED",
-            .failed => "FAILED",
-            .failed_as_expected => "FAILED, as should_fail expects",
-            .proved_unexpectedly => "PROVED, but should_fail expects a failure",
-            .not_decided => "NOT DECIDED",
-        };
-    }
-};
-
-pub fn verdict_of(proof: manifest.Proof, outcome: cbmc.Outcome) Verdict {
-    if (!outcome.complete) return .not_decided;
-    var failed = false;
-    for (outcome.properties) |property| {
-        if (is_cover(property)) continue;
-        switch (property.status) {
-            .success => {},
-            .failure => failed = true,
-            .unknown, .other => return .not_decided,
-        }
-    }
-    if (failed) return if (proof.should_fail) .failed_as_expected else .failed;
-    return if (proof.should_fail) .proved_unexpectedly else .proved;
-}
-
-fn is_cover(property: cbmc.Property) bool {
-    return std.mem.eql(u8, property.check, checks.cover_check);
-}
+pub const Verdict = report_verdict.Verdict;
+const verdict_of = report_verdict.verdict_of;
+const is_cover = report_verdict.is_cover;
 
 /// Writes the result of one proof and returns its verdict. `cwd` shortens each path in the report.
 pub fn write_proof(
@@ -321,18 +279,6 @@ fn shortened(cwd: []const u8, path: []const u8) []const u8 {
 // Tests.
 
 const testing = std.testing;
-
-test "verdict_of counts a failed cover as found, not as a failure" {
-    const cover: cbmc.Property = .{ .id = "f.assertion.1", .check = "cover", .column = 3, .message = "m", .path = "a.zig", .line = 4, .function = "f", .status = .failure, .trace = &.{} };
-    const outcome: cbmc.Outcome = .{ .properties = &.{cover}, .errors = &.{}, .complete = true };
-    try testing.expectEqual(Verdict.proved, verdict_of(.{ .name = "proof_a", .unwind = null, .should_fail = false }, outcome));
-    try testing.expectEqual(Verdict.proved_unexpectedly, verdict_of(.{ .name = "proof_a", .unwind = null, .should_fail = true }, outcome));
-}
-
-test "verdict_of gives no verdict without a complete result" {
-    const outcome: cbmc.Outcome = .{ .properties = &.{}, .errors = &.{"parse error"}, .complete = false };
-    try testing.expectEqual(Verdict.not_decided, verdict_of(.{ .name = "proof_a", .unwind = null, .should_fail = false }, outcome));
-}
 
 test "literal, hexadecimal and shortened format a value and a path" {
     try testing.expectEqualStrings("2147483648", literal("2147483648u"));

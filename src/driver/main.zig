@@ -325,6 +325,7 @@ test {
     _ = @import("memory_slots.zig");
     _ = @import("cbmc_process.zig");
     _ = @import("replay.zig");
+    _ = @import("report_verdict.zig");
 }
 
 const testing = std.testing;
