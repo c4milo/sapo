@@ -220,6 +220,10 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   `should_fail` expects FAILED. A cover takes no part in the verdict.
 - A property that fails decides the verdict, also when CBMC gives another property no status.
   When no property fails and CBMC gives one no status, the verdict is NOT DECIDED (decision 29).
+- The report leaves out a property with no status at the path and the line of a property that
+  fails, at any column. After a read that fails, such as a read of freed memory, CBMC gives the
+  other checks of the read, and each check of the value read, no status. The verdict does not
+  change.
 
 ## 8. Replay
 

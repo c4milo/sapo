@@ -278,7 +278,7 @@ place of `error`.
 | Verdict | Meaning |
 | --- | --- |
 | `PROVED` | No input makes a check fail. |
-| `FAILED` | An input makes a check fail. CBMC may leave other checks undecided, each marked `(not decided)`. |
+| `FAILED` | An input makes a check fail. CBMC may leave other checks undecided, each marked `(not decided)`. The report leaves out an undecided check at the line of a check that fails. |
 | `FAILED, as should_fail expects` | The proof sets `.should_fail`, and an input makes a check fail. |
 | `PROVED, but should_fail expects a failure` | The proof sets `.should_fail`, and no input makes a check fail. |
 | `NOT DECIDED` | CBMC passed its time or memory limit, sapo could not read its result, or CBMC decided no check that fails and left one undecided. |

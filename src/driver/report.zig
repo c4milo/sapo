@@ -41,12 +41,14 @@ pub fn write_proof(
     // One replay for the proof: a native run stops at its first failure. A test cannot apply the
     // stubs of a proof, so a proof with stubs gets none (decision 15).
     var replay_written = verdict != .failed or proof.stubs > 0;
+    const failed = try failed_places(arena, locator, outcome.properties);
     for (outcome.properties) |property| {
         if (is_cover(property)) {
             try write_cover(out, cwd, property);
             continue;
         }
         if (property.status == .success) continue;
+        if (property.status != .failure and shares_line(try report_place.place_of(locator, property), failed)) continue;
         try write_failure(out, arena, locator, cwd, proof.should_fail, property);
         if (!replay_written) replay_written = try write_replay(out, arena, proof, property);
     }
@@ -54,6 +56,26 @@ pub fn write_proof(
         try out.print("    replay: none, since a test cannot apply the stubs of the proof\n", .{});
     }
     return verdict;
+}
+
+/// The places of the checks that fail. The report leaves out an undecided check at the line of
+/// one of them: CBMC leaves undecided the other checks of a read that fails, such as a read of
+/// freed memory, and each one names the line of the failure again.
+fn failed_places(arena: Allocator, locator: *Locator, properties: []const cbmc.Property) ![]const Place {
+    var places: std.ArrayList(Place) = .empty;
+    for (properties) |property| {
+        if (property.status != .failure or is_cover(property)) continue;
+        try places.append(arena, try report_place.place_of(locator, property));
+    }
+    return places.items;
+}
+
+/// Whether `place` is at the path and the line of one of `places`, at any column.
+fn shares_line(place: Place, places: []const Place) bool {
+    for (places) |other| {
+        if (other.line == place.line and std.mem.eql(u8, other.path, place.path)) return true;
+    }
+    return false;
 }
 
 /// Writes whether some input makes a cover's condition true.
@@ -357,6 +379,45 @@ test "write_inputs puts an input of sapo.allocator at the line of the allocator'
         \\    input bool = TRUE at p.zig:57
         \\
     , out.buffered());
+}
+
+test "write_proof leaves out an undecided check at the line of a check that fails" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var locator: Locator = try .init(arena, testing.io, &.{});
+    const failed: cbmc.Property = .{
+        .id = "p.pointer_dereference.1",
+        .check = "pointer_dereference",
+        .column = 0,
+        .message = "dereference failure: deallocated dynamic object in *t0",
+        .path = "/w/p.zig",
+        .line = 29,
+        .function = "p",
+        .status = .failure,
+        .trace = &.{},
+    };
+    var same_line = failed;
+    same_line.check = "assert";
+    same_line.column = 16;
+    same_line.message = "the item keeps its value";
+    same_line.status = .unknown;
+    var other_line = same_line;
+    other_line.line = 30;
+    var other_file = same_line;
+    other_file.path = "/w/q.zig";
+    var cover = failed;
+    cover.check = "cover";
+    cover.line = 30;
+    const properties: []const cbmc.Property = &.{ same_line, failed, other_line, other_file, cover };
+    const outcome: cbmc.Outcome = .{ .properties = properties, .errors = &.{}, .complete = true };
+    var buffer: [2048]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = true }, outcome, 0.5);
+    const text = out.buffered();
+    try testing.expectEqual(1, std.mem.count(u8, text, "p.zig:29"));
+    try testing.expectEqual(1, std.mem.count(u8, text, "p.zig:30:16: note: [assert] the item keeps its value (not decided)\n"));
+    try testing.expectEqual(1, std.mem.count(u8, text, "q.zig:29:16: note: [assert] the item keeps its value (not decided)\n"));
 }
 
 test "write_header names one check and more as checks, and gives the peak in MiB rounded up" {
