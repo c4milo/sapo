@@ -120,7 +120,8 @@ does not compile counts as neither.
   (decision 23). `.github/workflows/bundle.yml` runs it on three machines and puts each bundle on
   a release. `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
   `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on
-  sapo, to check where its build takes CBMC from.
+  sapo, to check where its build takes CBMC from. `.github/workflows/bundle_check.yml` runs it on
+  the three machines.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.
@@ -140,5 +141,7 @@ does not compile counts as neither.
   release, start the workflow `bundle` with the tag `bundle-cbmc-<version>-kissat-<version>`, then
   pin each bundle in `build.zig.zon` with the hash that `zig fetch <archive>` prints.
 - Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
-  `cbmc` on PATH, which the build must take, and with no `cbmc` on PATH, where the build must
-  fetch the bundle of the host. It needs gcc, and the network the first time.
+  `cbmc` on PATH, which the build must take, and with no `cbmc` or `kissat` on PATH, where the
+  build must fetch the bundle of the host. It needs gcc, and the network the first time. The
+  workflow `bundle check` runs it on each push to main and each pull request, on x86-64 Linux,
+  arm64 Linux and arm64 macOS.

@@ -500,7 +500,9 @@ How the script builds a bundle:
   small claim with each solver. The workflow then runs `zig build test examples` with the programs
   of the bundle on PATH.
 - `tools/bundle_check.sh` runs the proofs of a project that depends on sapo, with a `cbmc` on
-  PATH and with none. Each run must take CBMC from where this decision says.
+  PATH and with none. Each run must take CBMC from where this decision says. The workflow
+  `bundle check` runs it on the three machines, on each push to main and each pull request, with
+  no cache of packages, so each run downloads the bundle as a user's first build does.
 
 A bundle holds no C preprocessor. CBMC runs `gcc -E` to read the C, so a Linux host needs gcc,
 and a macOS host needs Xcode's command line tools. The driver checks that `gcc` starts before the
