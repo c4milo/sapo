@@ -145,8 +145,10 @@ pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const 
         try arguments.appendSlice(arena, &.{ options.program, options.c_path, "--function", options.entry });
     }
     try arguments.appendSlice(arena, &.{
-        "--arch",  options.architecture.cbmc_name(), "--os", operating_system, "--json-ui",
+        "--arch",  options.architecture.cbmc_name(), "--os",                operating_system, "--json-ui",
         "--trace", "--drop-unused-functions",
+        // A leak of sapo.allocator's memory fails the proof (decision 26).
+               "--memory-leak-check",
     });
     if (options.unwind) |unwind| {
         try arguments.appendSlice(arena, &.{ "--unwind", try std.fmt.allocPrint(arena, "{d}", .{unwind}) });
@@ -356,7 +358,7 @@ test "argv passes the unwind bound and the unwinding assertions together" {
     defer arena_state.deinit();
     const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .unwind = 7, .features = .{} });
     const joined = try std.mem.join(arena_state.allocator(), " ", arguments);
-    try testing.expectEqualStrings("cbmc p.c --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --unwind 7 --unwinding-assertions --object-bits 16 --sat-solver minisat2", joined);
+    try testing.expectEqualStrings("cbmc p.c --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --memory-leak-check --unwind 7 --unwinding-assertions --object-bits 16 --sat-solver minisat2", joined);
 }
 
 test "argv on a goto program bounds the loop of CBMC's write set by its loop contracts" {
@@ -376,7 +378,7 @@ test "argv on a goto program bounds the loop of CBMC's write set by its loop con
         .features = .{},
     });
     const joined = try std.mem.join(arena_state.allocator(), " ", arguments);
-    try testing.expectEqualStrings("cbmc p.goto --arch x86_64 --os linux --json-ui --trace --drop-unused-functions " ++
+    try testing.expectEqualStrings("cbmc p.goto --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --memory-leak-check " ++
         "--unwindset __CPROVER_contracts_write_set_check_assigns_clause_inclusion.0:7 --unwinding-assertions " ++
         "--object-bits 16 --sat-solver minisat2", joined);
 }

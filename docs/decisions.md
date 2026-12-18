@@ -623,6 +623,12 @@ so `alloc` asserts the alignment that its caller asks for. CBMC 6.11.0's `malloc
 by default, and a replay cannot make it fail. So the prelude assumes that it does not, and each
 failure of an allocation comes from `sapo.any`.
 
+CBMC runs each proof with `--memory-leak-check`, and the report names its check `[leak]`, at the
+line of the proof (ruling 3). For ruling 5, sapo reads "outside `sapo.zig`" as outside the
+allocator's file and Zig's standard library. `std.mem.Allocator` calls the allocator, so the
+first frame outside sapo alone is in `std` and names no line of the user's. The report puts each
+check that fails inside the allocator, the double free among them, at that caller.
+
 Zig code takes its allocator as an argument, and each allocation can return `error.OutOfMemory`.
 A test reaches few of those paths, and a bug there is common. Kani models the heap of Rust and
 finds a use after free and a double free. sapo has no model of the heap.

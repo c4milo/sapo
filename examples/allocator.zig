@@ -1,6 +1,6 @@
 //! Proofs over `sapo.allocator`, whose each allocation can fail (decision 26). CBMC proves each
-//! proof for each subset of the allocations that fail, and finds a read of freed memory. A proof
-//! with `should_fail` must fail.
+//! proof for each subset of the allocations that fail. It finds a read of freed memory, a double
+//! free and a leak. A proof with `should_fail` must fail.
 
 const std = @import("std");
 const sapo = @import("sapo");
@@ -39,3 +39,44 @@ pub fn proof_free_with_a_short_length() void {
 }
 
 pub const proof_free_with_a_short_length_options: sapo.Options = .{ .should_fail = true };
+
+/// A second `destroy` of one item. CBMC finds the double free, at the line of the second call.
+pub fn proof_destroy_twice() void {
+    const item = sapo.allocator.create(u8) catch return;
+    sapo.allocator.destroy(item);
+    sapo.allocator.destroy(item);
+}
+
+pub const proof_destroy_twice_options: sapo.Options = .{ .should_fail = true };
+
+const Pair = struct { first: []u8, second: []u8 };
+
+/// Copies two texts. The slip: when the second copy fails, nothing frees the first one.
+fn copy_pair(gpa: std.mem.Allocator, first: []const u8, second: []const u8) !Pair {
+    const first_copy = try gpa.dupe(u8, first);
+    const second_copy = try gpa.dupe(u8, second);
+    return .{ .first = first_copy, .second = second_copy };
+}
+
+/// Copies two texts, and frees the first copy when the second one fails.
+fn copy_pair_fixed(gpa: std.mem.Allocator, first: []const u8, second: []const u8) !Pair {
+    const first_copy = try gpa.dupe(u8, first);
+    errdefer gpa.free(first_copy);
+    const second_copy = try gpa.dupe(u8, second);
+    return .{ .first = first_copy, .second = second_copy };
+}
+
+/// The proof frees each copy that it gets. A leak fails the proof, at the line of the proof.
+pub fn proof_copy_pair_leaks() void {
+    const pair = copy_pair(sapo.allocator, "ab", "cd") catch return;
+    sapo.allocator.free(pair.first);
+    sapo.allocator.free(pair.second);
+}
+
+pub const proof_copy_pair_leaks_options: sapo.Options = .{ .should_fail = true };
+
+pub fn proof_copy_pair_fixed_frees_each_copy() void {
+    const pair = copy_pair_fixed(sapo.allocator, "ab", "cd") catch return;
+    sapo.allocator.free(pair.first);
+    sapo.allocator.free(pair.second);
+}

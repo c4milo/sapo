@@ -262,9 +262,11 @@ fn run_against_the_model(comptime push_into: fn (*Ring, u8) error{Full}!void) vo
   proof that passes any input fails there, and a proof with the matching `sapo.assume` passes
   ([`align.zig`](examples/align.zig)).
 - Code that allocates: give it `sapo.allocator`. Each allocation can fail, so the proof covers each
-  path where the code handles `error.OutOfMemory`. CBMC finds a read of memory after its free
-  ([`allocator.zig`](examples/allocator.zig)). A `std.heap.FixedBufferAllocator` over an array of
-  the proof gives memory from that array ([`memory.zig`](examples/memory.zig)).
+  path where the code handles `error.OutOfMemory`. CBMC finds a read of memory after its free, a
+  double free, and memory that the proof does not free. A path where a second allocation fails is
+  where a missing `errdefer` leaks ([`allocator.zig`](examples/allocator.zig)). A
+  `std.heap.FixedBufferAllocator` over an array of the proof gives memory from that array
+  ([`memory.zig`](examples/memory.zig)).
 
 ## Read the report
 
@@ -299,6 +301,9 @@ The check names:
 - `assert` is a failed `std.debug.assert` or `sapo.assert`, and `cover` is a `sapo.cover`.
 - `unwind` is a loop that can run more passes than `.unwind` allows.
 - `assembly` is inline assembly that sapo cannot model.
+- `leak` is memory of `sapo.allocator` that the proof did not free. The report puts it at the
+  line of the proof. It puts each other check that fails inside `sapo.allocator`, such as a
+  double free, at the innermost call outside sapo and Zig's standard library.
 - `requires`, `ensures`, `modifies` and `contract` come from a contract, and `invariant` from a
   loop invariant.
 - Each other name is a check of CBMC's own, such as `pointer_dereference`.
@@ -501,7 +506,7 @@ much with each bit. Set `.object_bits` when a proof needs more than 4096 objects
 | `sapo.assume(condition)` | Keeps only the inputs for which `condition` holds. |
 | `sapo.assert(condition, "message")` | A property with its own message, of at most 200 bytes. |
 | `sapo.cover(condition, "message")` | Reports whether an input reaches this line with `condition` true. |
-| `sapo.allocator` | A `std.mem.Allocator` whose each allocation can fail. CBMC finds a read of freed memory and a double free. |
+| `sapo.allocator` | A `std.mem.Allocator` whose each allocation can fail. CBMC finds a read of freed memory, a double free and a leak. |
 | `sapo.replay(proof, values)` | Runs a proof natively with the values of a failure. |
 | `sapo.stub(original, replacement)` | Makes a proof call `replacement` in place of `original`. |
 | `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old` and `ensures`. It gives `check`, `checked` and `stub`. |

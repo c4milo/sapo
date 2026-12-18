@@ -7,16 +7,19 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const manifest = @import("manifest.zig");
-const checks = @import("checks.zig");
 const memory = @import("memory.zig");
 const replay = @import("replay.zig");
 const report_verdict = @import("report_verdict.zig");
-const Locator = @import("locate.zig").Locator;
+const report_place = @import("report_place.zig");
+const Place = report_place.Place;
+const Call = report_place.Call;
+const calls_max = report_place.calls_max;
+const active_calls = report_place.active_calls;
+const locate = @import("locate.zig");
+const Locator = locate.Locator;
 
 /// What the report says for CBMC's unwinding assertion: a loop ran past the proof's bound.
 pub const unwind_message = "a loop here can run more times than the proof's .unwind allows";
-/// The deepest call chain that a failure prints.
-pub const calls_max = 32;
 
 pub const Verdict = report_verdict.Verdict;
 const verdict_of = report_verdict.verdict_of;
@@ -56,7 +59,7 @@ pub fn write_proof(
 /// Writes whether some input makes a cover's condition true.
 fn write_cover(out: *Io.Writer, cwd: []const u8, property: cbmc.Property) !void {
     const found = if (property.status == .failure) "SATISFIED" else "UNSATISFIABLE";
-    try write_place(out, cwd, place_of(property));
+    try write_place(out, cwd, report_place.own(property));
     try out.print(": note: [cover] {s}: {s}\n", .{ property.message, found });
 }
 
@@ -72,9 +75,11 @@ fn write_failure(
 ) !void {
     const level = if (should_fail) "note" else "error";
     const status = if (property.status == .failure) "" else " (not decided)";
-    const message = if (std.mem.eql(u8, property.check, "unwind")) unwind_message else property.message;
-    try write_place(out, cwd, place_of(property));
-    try out.print(": {s}: [{s}] {s}{s}\n", .{ level, property.check, message, status });
+    const leak = report_place.is_leak(property);
+    const check = if (leak) report_place.leak_check else property.check;
+    const message = if (leak) report_place.leak_message else if (std.mem.eql(u8, check, "unwind")) unwind_message else property.message;
+    try write_place(out, cwd, try report_place.place_of(locator, property));
+    try out.print(": {s}: [{s}] {s}{s}\n", .{ level, check, message, status });
     try write_inputs(out, arena, cwd, property.trace);
     try write_calls(out, locator, cwd, property);
 }
@@ -85,53 +90,6 @@ fn write_replay(out: *Io.Writer, arena: Allocator, proof: manifest.Proof, proper
     const values = try replay.values_of(arena, property.trace) orelse return false;
     try replay.write(out, proof.name, proof.namespace, values);
     return true;
-}
-
-/// Where the report puts a property: a path, a line, and a column, or 0 when it has none.
-const Place = struct {
-    path: []const u8,
-    line: u32,
-    column: u32,
-};
-
-/// The place of `property`. A clause of a contract fails inside sapo's contract code, so its place
-/// is the innermost call outside that code (decision 15). A failed `requires` then names the line
-/// of the function under contract, and a failed `ensures` names the call to `check`.
-fn place_of(property: cbmc.Property) Place {
-    const own: Place = .{ .path = property.path, .line = property.line, .column = property.column };
-    if (!std.mem.eql(u8, property.check, checks.requires_check) and
-        !std.mem.eql(u8, property.check, checks.ensures_check)) return own;
-    var buffer: [calls_max]Call = undefined;
-    const calls = active_calls(property.trace, &buffer);
-    var index = calls.len;
-    while (index > 0) {
-        index -= 1;
-        const call = calls[index];
-        if (std.mem.endsWith(u8, call.path, ".zig") and !std.mem.eql(u8, call.path, property.path)) {
-            return .{ .path = call.path, .line = call.line, .column = 0 };
-        }
-    }
-    return own;
-}
-
-/// A call that is under way where a trace fails: the function it entered, and where it was made.
-const Call = struct { function: []const u8, path: []const u8, line: u32 };
-
-/// The calls under way where `trace` fails, the outermost first, at most `calls_max` of them.
-fn active_calls(trace: []const cbmc.Step, buffer: *[calls_max]Call) []const Call {
-    var calls_len: usize = 0;
-    for (trace) |step| {
-        switch (step.kind) {
-            .call => {
-                if (calls_len < calls_max) buffer[calls_len] = .{ .function = step.function, .path = step.path, .line = step.line };
-                calls_len += 1;
-            },
-            .@"return" => calls_len -|= 1,
-            .failure => break,
-            .assignment => {},
-        }
-    }
-    return buffer[0..@min(calls_len, calls_max)];
 }
 
 /// The checks whose place is in Zig source: sapo's, and CBMC's own in code that maps to Zig.
@@ -336,6 +294,35 @@ test "write_inputs gives an integer from its bits where CBMC writes it as a C ex
     , out.buffered());
 }
 
+test "write_failure names CBMC's check of a leak [leak], at the line of the proof" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var locator: Locator = try .init(arena, testing.io, &.{});
+    const proof: locate.Function = .{ .name = "proof_a", .path = "/w/p.zig", .decl_line = 12, .last_line = 14, .source = undefined, .node = undefined };
+    try locator.functions.put(arena, "p_proof_a__1", proof);
+    const trace = [_]cbmc.Step{
+        .{ .kind = .call, .function = "p_proof_a__1", .path = "/w/proofs.sapo.c", .line = 633 },
+        .{ .kind = .@"return", .function = "p_proof_a__1", .path = "/w/p.zig", .line = 14 },
+        .{ .kind = .failure, .function = "", .path = "", .line = 0 },
+    };
+    const property: cbmc.Property = .{
+        .id = "__CPROVER__start.memory-leak.1",
+        .check = "memory-leak",
+        .column = 0,
+        .message = "dynamically allocated memory never freed in __CPROVER_memory_leak == NULL",
+        .path = "",
+        .line = 0,
+        .function = "__CPROVER__start",
+        .status = .failure,
+        .trace = &trace,
+    };
+    var buffer: [256]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try write_failure(&out, arena, &locator, "/w", false, property);
+    try testing.expectEqualStrings("p.zig:12: error: [leak] the proof ends with memory that it allocated and did not free\n", out.buffered());
+}
+
 test "write_header names one check and more as checks, and gives the peak in MiB rounded up" {
     var buffer: [128]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);
@@ -386,45 +373,4 @@ test "write_proof prints a replay for an unexpected failure alone, through its n
     out = .fixed(&buffer);
     _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false, .namespace = "proofs" }, outcome, 0.5);
     try testing.expectEqual(1, std.mem.count(u8, out.buffered(), "sapo.replay(proofs.proof_a, &.{ 0x7 });"));
-}
-
-test "place_of puts a clause of a contract at the innermost call outside the contract code" {
-    const trace = [_]cbmc.Step{
-        .{ .kind = .call, .function = "sapo_proof_a", .path = "", .line = 0 },
-        .{ .kind = .call, .function = "f_proof_a__1", .path = "/w/root.c", .line = 20 },
-        .{ .kind = .call, .function = "f_helper__2", .path = "/w/f.zig", .line = 30 },
-        .{ .kind = .@"return", .function = "f_helper__2", .path = "/w/f.zig", .line = 31 },
-        .{ .kind = .call, .function = "f_midpoint__3", .path = "/w/f.zig", .line = 91 },
-        .{ .kind = .call, .function = "sapo_contract_stand_in__4", .path = "/w/f.zig", .line = 39 },
-        .{ .kind = .call, .function = "sapo_contract_abstraction__5", .path = "/w/proofs.sapo.c", .line = 2170 },
-        .{ .kind = .failure, .function = "sapo_contract_abstraction__5", .path = "/w/proofs.sapo.c", .line = 2180 },
-    };
-    var property: cbmc.Property = .{
-        .id = "p.assertion.1",
-        .check = "requires",
-        .column = 0,
-        .message = "m",
-        .path = "/w/proofs.sapo.c",
-        .line = 2180,
-        .function = "sapo_contract_abstraction__5",
-        .status = .failure,
-        .trace = &trace,
-    };
-    try expect_place(.{ .path = "/w/f.zig", .line = 39, .column = 0 }, place_of(property));
-    property.check = "ensures";
-    property.path = "/w/sapo_contract.zig";
-    try expect_place(.{ .path = "/w/f.zig", .line = 39, .column = 0 }, place_of(property));
-    // With no call outside the file of the clause in a Zig file, the clause keeps its place.
-    property.path = "/w/f.zig";
-    try expect_place(.{ .path = "/w/f.zig", .line = 2180, .column = 0 }, place_of(property));
-    property.check = "assert";
-    property.path = "/w/proofs.sapo.c";
-    property.column = 4;
-    try expect_place(.{ .path = "/w/proofs.sapo.c", .line = 2180, .column = 4 }, place_of(property));
-}
-
-fn expect_place(expected: Place, actual: Place) !void {
-    try testing.expectEqualStrings(expected.path, actual.path);
-    try testing.expectEqual(expected.line, actual.line);
-    try testing.expectEqual(expected.column, actual.column);
 }

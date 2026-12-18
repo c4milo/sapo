@@ -148,8 +148,11 @@ fn read_architecture(context: *const Context, arguments: Arguments, c_text: []co
 fn locator_of(context: *const Context, arguments: Arguments) !Locator {
     var roots: std.ArrayList([]const u8) = .empty;
     for (arguments.modules) |module| try roots.append(context.arena, std.fs.path.dirname(module) orelse ".");
-    try roots.append(context.arena, try std.fs.path.join(context.arena, &.{ arguments.zig_lib, "std" }));
-    return .init(context.arena, context.io, roots.items);
+    const library = try std.fs.path.join(context.arena, &.{ arguments.zig_lib, "std" });
+    try roots.append(context.arena, library);
+    var locator: Locator = try .init(context.arena, context.io, roots.items);
+    locator.library = library;
+    return locator;
 }
 
 /// Writes the C that CBMC reads, and returns its path, or null when a stub is not in the C or a
@@ -326,6 +329,7 @@ test {
     _ = @import("cbmc_process.zig");
     _ = @import("replay.zig");
     _ = @import("report_verdict.zig");
+    _ = @import("report_place.zig");
 }
 
 const testing = std.testing;

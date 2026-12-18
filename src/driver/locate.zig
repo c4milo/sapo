@@ -83,6 +83,9 @@ pub const Locator = struct {
     files: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
     sources: std.StringHashMapUnmanaged(?*Source) = .empty,
     functions: std.StringHashMapUnmanaged(?Function) = .empty,
+    /// The directory of Zig's standard library. The report passes over its calls to find the
+    /// caller of `sapo.allocator` (decision 26).
+    library: []const u8 = "",
 
     /// Indexes the `.zig` files under each directory of `roots`: the directory of each module's
     /// root file.

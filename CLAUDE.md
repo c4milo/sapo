@@ -103,7 +103,8 @@ does not compile counts as neither.
   proof with contracts, `cbmc_process.zig` stops a run at its time and memory limits,
   `memory.zig` reads the memory of a run, `memory_slots.zig` locks the slots of memory that every
   driver shares, `report.zig` writes the report, `report_verdict.zig` gives each proof its
-  verdict, and `replay.zig` writes the test that replays a failure.
+  verdict, `report_place.zig` gives the place of each failed check, and `replay.zig` writes the
+  test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
   contracts, `examples/loop_invariant.zig` shows loop invariants, `examples/private.zig` shows
   proofs of private functions in `pub const proofs`, `examples/architecture.zig` shows a proof

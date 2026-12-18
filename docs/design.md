@@ -140,6 +140,10 @@ shows the inline function's line. Each check keeps its own property; only its po
   property for the comparison, as Zig has no safety check of one.
 - The description of a property is `<check>|<column>|<message>`. The report reads the check name
   and the column from it, and the line from CBMC, which reads it from the `#line`.
+- A property that fails inside `sapo.allocator` takes the line of the innermost call outside the
+  allocator and Zig's standard library: the line of the caller that frees. CBMC's check of a leak
+  has no line, and fails after the proof returns, so the report names it `[leak]` at the line of
+  the proof (decision 26).
 
 ## 6. Inline assembly
 
@@ -165,7 +169,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   for `--os linux`, in CBMC's order, but `-m64`. A CBMC update checks them again, and the tests of
   `preprocess.zig` pin them.
 - The driver then runs `cbmc <file>.sapo_<name>.i --function sapo_<name> --arch <arch> --os linux
-  --json-ui --trace --drop-unused-functions --object-bits <bits> --sat-solver <solver>`. CBMC reads
+  --json-ui --trace --drop-unused-functions --memory-leak-check --object-bits <bits> --sat-solver
+  <solver>`. CBMC reads
   a `.i` file with no preprocessor of its own. The
   solver is the proof's `.solver`, else `--solver`, else MiniSat (decision 13). For Kissat, the
   driver passes `--external-sat-solver <kissat>` in place of `--sat-solver`. The bits are the
