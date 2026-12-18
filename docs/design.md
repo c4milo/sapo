@@ -74,7 +74,10 @@ each one. A Zig update must check each fact again.
 - One declaration that two exports name has one `#define`, for the first. The second is
   `zig_extern ... <name> zig_export("<first>", "<name>");`, so the proof root gives each stub a
   declaration of its own.
-- The exported manifest is `struct arr_<...> const <C name> = {"<text>"};`.
+- The exported manifest is `struct arr_<...> const <C name> = {"<text>"};` when it holds fewer
+  than 4096 bytes. From 4096 bytes, the C backend writes it as a list of characters, each one
+  `'\x<hex>'` with one or two digits: `struct arr_<...> const <C name> = {{'\x70','\xa',...}};`.
+  A proof file of about 30 proofs passes 4096 bytes.
 - A string literal is a line `static <type> __anon_<n> = {"<text>"};`.
 - An extern keeps its Zig name. An extern whose name starts with `__` takes the prefix `zig_e_`
   and an asm label that CBMC does not follow, so sapo's externs do not start with `__`.

@@ -1,6 +1,6 @@
 //! Reads the proofs and their options from the C of a proof build. The proof root exports the
-//! manifest that `sapo.manifest` writes as `sapo_manifest`, and the C backend writes it as one
-//! string literal.
+//! manifest that `sapo.manifest` writes as `sapo_manifest`. The C backend writes an array of
+//! fewer than 4096 bytes as one string literal, and a longer one as a list of characters.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -56,8 +56,7 @@ pub const Error = error{ ManifestMissing, ManifestMalformed } || Allocator.Error
 
 /// The proofs that the manifest in `c_text` lists, in the order the proof file declares them.
 pub fn parse(arena: Allocator, c_text: []const u8) Error![]Proof {
-    const literal = try exported_literal(c_text, "sapo_manifest");
-    const text = try unescape(arena, literal);
+    const text = try exported_bytes(arena, c_text, "sapo_manifest");
     var proofs: std.ArrayList(Proof) = .empty;
     var entries = std.mem.splitScalar(u8, text, '\n');
     while (entries.next()) |entry| {
@@ -70,32 +69,61 @@ pub fn parse(arena: Allocator, c_text: []const u8) Error![]Proof {
 /// The architecture that the C was built for: the Zig name of the target's CPU architecture,
 /// which the proof root exports as `sapo_architecture` (decision 7).
 pub fn architecture(arena: Allocator, c_text: []const u8) Error![]const u8 {
-    return unescape(arena, try exported_literal(c_text, "sapo_architecture"));
+    return exported_bytes(arena, c_text, "sapo_architecture");
 }
 
-/// The body of the string literal that the C defines the exported constant `symbol` with. The C
-/// names it by its internal name, and `#define <internal> <symbol>` gives that name.
-fn exported_literal(c_text: []const u8, symbol: []const u8) Error![]const u8 {
-    var internal: ?[]const u8 = null;
+/// The bytes that the C defines the exported constant `symbol` with. The C names it by its
+/// internal name, and `#define <internal> <symbol>` gives that name. Zig 0.16.0's C backend
+/// writes an array of fewer than 4096 bytes as `{"<literal>"}`, and a longer one as
+/// `{{'\x61','\xa',...}}`.
+fn exported_bytes(arena: Allocator, c_text: []const u8, symbol: []const u8) Error![]const u8 {
+    const name = internal_name(c_text, symbol) orelse return error.ManifestMissing;
+    var lines = std.mem.splitScalar(u8, c_text, '\n');
+    while (lines.next()) |line| {
+        const at = std.mem.indexOf(u8, line, name) orelse continue;
+        if (try initializer_bytes(arena, line[at + name.len ..])) |bytes| return bytes;
+    }
+    return error.ManifestMissing;
+}
+
+/// The internal name that `#define <internal> <symbol>` gives the exported constant `symbol`.
+fn internal_name(c_text: []const u8, symbol: []const u8) ?[]const u8 {
     var lines = std.mem.splitScalar(u8, c_text, '\n');
     while (lines.next()) |line| {
         if (!std.mem.startsWith(u8, line, "#define ") or !std.mem.endsWith(u8, line, symbol)) continue;
         const name_end = line.len - symbol.len;
         if (name_end <= "#define ".len or line[name_end - 1] != ' ') continue;
-        internal = line["#define ".len .. name_end - 1];
-        break;
+        return line["#define ".len .. name_end - 1];
     }
-    const name = internal orelse return error.ManifestMissing;
-    lines = std.mem.splitScalar(u8, c_text, '\n');
-    while (lines.next()) |line| {
-        const at = std.mem.indexOf(u8, line, name) orelse continue;
-        const rest = line[at + name.len ..];
-        if (std.mem.startsWith(u8, rest, " = {\"") and std.mem.endsWith(u8, rest, "\"};")) {
-            return rest[" = {\"".len .. rest.len - "\"};".len];
-        }
-        if (std.mem.startsWith(u8, rest, " = {}")) return "";
+    return null;
+}
+
+/// The bytes of `rest`, the text after the internal name, when it is a definition in one of the
+/// three forms of the C backend: a string literal, a list of characters, or `{}`.
+fn initializer_bytes(arena: Allocator, rest: []const u8) Error!?[]const u8 {
+    if (std.mem.startsWith(u8, rest, " = {\"") and std.mem.endsWith(u8, rest, "\"};")) {
+        return try unescape(arena, rest[" = {\"".len .. rest.len - "\"};".len]);
     }
-    return error.ManifestMissing;
+    if (std.mem.startsWith(u8, rest, " = {{") and std.mem.endsWith(u8, rest, "}};")) {
+        return try characters(arena, rest[" = {{".len .. rest.len - "}};".len]);
+    }
+    if (std.mem.startsWith(u8, rest, " = {}")) return "";
+    return null;
+}
+
+/// The bytes of a list of C character constants, each `'\x<hex>'` with one or two digits, as
+/// the C backend writes them.
+fn characters(arena: Allocator, list: []const u8) Error![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var items = std.mem.splitScalar(u8, list, ',');
+    while (items.next()) |item| {
+        if (!std.mem.startsWith(u8, item, "'\\x") or !std.mem.endsWith(u8, item, "'")) return error.ManifestMalformed;
+        const digits = item["'\\x".len .. item.len - "'".len];
+        if (digits.len == 0 or digits.len > 2) return error.ManifestMalformed;
+        for (digits) |digit| if (!std.ascii.isHex(digit)) return error.ManifestMalformed;
+        try out.append(arena, std.fmt.parseInt(u8, digits, 16) catch unreachable);
+    }
+    return out.items;
 }
 
 /// The bytes of a C string literal's body. The manifest holds only the escapes `\n`, `\"` and
@@ -320,4 +348,34 @@ test "parse reports a C file with no manifest" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     try testing.expectError(error.ManifestMissing, parse(arena_state.allocator(), "int x;\n"));
+}
+
+test "parse reads a manifest that the C writes as a list of characters" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    // "proof_a unwind=3\nproof_b\n", as the C backend writes an array of 4096 bytes or more.
+    const c_text =
+        \\#define root_sapo_manifest__215 sapo_manifest
+        \\zig_extern struct arr_25_u8_2 const sapo_manifest;
+        \\struct arr_25_u8_2 const root_sapo_manifest__215 = {{'\x70','\x72','\x6f','\x6f','\x66','\x5f','\x61','\x20','\x75','\x6e','\x77','\x69','\x6e','\x64','\x3d','\x33','\xa','\x70','\x72','\x6f','\x6f','\x66','\x5f','\x62','\xa'}};
+    ;
+    const proofs = try parse(arena_state.allocator(), c_text);
+    try testing.expectEqual(2, proofs.len);
+    try testing.expectEqualStrings("proof_a", proofs[0].name);
+    try testing.expectEqual(3, proofs[0].unwind);
+    try testing.expectEqualStrings("proof_b", proofs[1].name);
+}
+
+test "characters refuses an item that is not a character constant of one or two hex digits" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try testing.expectEqualStrings("a\x00\xff", try characters(arena, "'\\x61','\\x0','\\xff'"));
+    try testing.expectError(error.ManifestMalformed, characters(arena, "'a'"));
+    try testing.expectError(error.ManifestMalformed, characters(arena, "'\\x'"));
+    try testing.expectError(error.ManifestMalformed, characters(arena, "'\\x100'"));
+    try testing.expectError(error.ManifestMalformed, characters(arena, "'\\xzz'"));
+    try testing.expectError(error.ManifestMalformed, characters(arena, "'\\x+1'"));
+    try testing.expectError(error.ManifestMalformed, characters(arena, "'\\x61'x"));
+    try testing.expectError(error.ManifestMalformed, characters(arena, "'\\x61x"));
 }
