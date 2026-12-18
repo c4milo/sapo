@@ -172,6 +172,13 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   `-funsigned-char` comes before `-std=gnu11`. These are the arguments that CBMC 6.11.0 gives gcc
   for `--os linux`, in CBMC's order, but `-m64`. A CBMC update checks them again, and the tests of
   `preprocess.zig` pin them.
+- CBMC 6.11.0 reads each digit after a backslash into an octal escape, 8 and 9 too, with no
+  limit of three digits. So it reads `"\0034"` as the one byte 28, where C11 §6.4.4.4 gives the two
+  bytes 3 and '4', and each later byte of the literal moves one place. Zig's C backend writes
+  such literals, as in the table of `std.unicode.utf8ValidateSlice`. So the driver writes each
+  digit after an octal escape in the `.i` file as an escape of its own, `"\003\064"`
+  (`literals.zig`). [`examples/std_unicode.zig`](../examples/std_unicode.zig) holds a proof that
+  fails without it.
 - The driver then runs `cbmc <file>.sapo_<name>.i --function sapo_<name> --arch <arch> --os linux
   --json-ui --trace --drop-unused-functions --memory-leak-check --object-bits <bits> --sat-solver
   <solver>`. CBMC reads

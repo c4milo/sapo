@@ -95,6 +95,9 @@ pub const feature_examples = [_]CheckedExample{
         "    input bool = FALSE at examples/allocator.zig:56\n",
         "    input bool = TRUE at examples/allocator.zig:57\n",
     } },
+    // A proof of std.unicode reads a table whose C literal holds a digit after an octal escape,
+    // which CBMC misreads unless the driver writes the digit as an escape (design §7).
+    .{ .file = "examples/std_unicode.zig", .proofs = 2, .failures = &.{"std/unicode.zig:1425:50: note: [index_out_of_bounds] index out of bounds\n"} },
     // The report names the line that an assume keeps each input from, and the body that a
     // contract's stub replaces. A proof that checks a contract runs the steps of a goto program
     // (decision 30).

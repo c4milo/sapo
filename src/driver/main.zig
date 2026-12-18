@@ -342,6 +342,7 @@ test {
     _ = @import("contract_check.zig");
     _ = @import("cbmc_trace.zig");
     _ = @import("lines.zig");
+    _ = @import("literals.zig");
     _ = @import("locate.zig");
     _ = @import("loops.zig");
     _ = @import("main_runs.zig");

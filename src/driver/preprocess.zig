@@ -14,6 +14,7 @@ const Allocator = std.mem.Allocator;
 const Environ = std.process.Environ;
 const cbmc = @import("cbmc.zig");
 const cbmc_steps = @import("cbmc_steps.zig");
+const literals = @import("literals.zig");
 
 /// The name of the program that CBMC 6.11.0 runs as its preprocessor for `--os linux`.
 pub const program_name = "gcc";
@@ -113,7 +114,9 @@ pub fn write(steps: *cbmc_steps.Steps, appended: []const u8) cbmc.RunError!?[]co
     const options = steps.options;
     const result = try steps.run(try argv(arena, options), true) orelse return null;
     const path = try std.fmt.allocPrint(arena, "{s}.{s}.i", .{ options.c_path, options.entry });
-    const text = if (appended.len == 0) result.stdout else try std.mem.concat(arena, u8, &.{ result.stdout, "\n", appended });
+    // CBMC misreads a digit after an octal escape, so the driver writes it as an escape (design §7).
+    const preprocessed = try literals.escape_digits(arena, result.stdout);
+    const text = if (appended.len == 0) preprocessed else try std.mem.concat(arena, u8, &.{ preprocessed, "\n", appended });
     try Io.Dir.cwd().writeFile(steps.io, .{ .sub_path = path, .data = text });
     return path;
 }

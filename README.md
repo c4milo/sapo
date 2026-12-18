@@ -269,6 +269,10 @@ fn run_against_the_model(comptime push_into: fn (*Ring, u8) error{Full}!void) vo
   where a missing `errdefer` leaks ([`allocator.zig`](examples/allocator.zig)). A
   `std.heap.FixedBufferAllocator` over an array of the proof gives memory from that array
   ([`memory.zig`](examples/memory.zig)).
+- Code of Zig's standard library: a proof calls a function of `std` as it calls the code of a
+  project. [`std_unicode.zig`](examples/std_unicode.zig) proves a property of
+  `std.unicode.utf8ValidateSlice`, and finds a text that makes Zig 0.16.0's
+  `std.unicode.calcUtf16LeLen` stop with an index out of bounds.
 
 ## Read the report
 

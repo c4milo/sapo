@@ -98,6 +98,7 @@ does not compile counts as neither.
   that `holds` writes only its own locals, `invariants.zig` makes the loop contracts and
   `invariants_json.zig` writes them, `contract_check.zig` writes the C contract of a function,
   `preprocess.zig` writes the `gcc` that runs `zig cc` and reads the C of a proof with it,
+  `literals.zig` writes each digit after an octal escape as an escape, which CBMC misreads,
   `cbmc_steps.zig` runs the steps of a proof within its limits, `cbmc.zig` runs CBMC and reads its
   JSON from the tree that `cbmc_json.zig` builds, `cbmc_trace.zig` reads the trace of a failure, `cbmc_contracts.zig` runs the steps of a
   proof with contracts, `cbmc_process.zig` stops a run at its time and memory limits,
@@ -110,8 +111,9 @@ does not compile counts as neither.
   contracts, `examples/loop_invariant.zig` shows loop invariants, `examples/private.zig` shows
   proofs of private functions in `pub const proofs`, `examples/architecture.zig` shows a proof
   whose result depends on the architecture, `examples/memory.zig` shows proofs over an
-  allocator of `std`, `examples/allocator.zig` shows proofs over `sapo.allocator`, and
-  `examples/coverage.zig` shows line coverage. `zig build
+  allocator of `std`, `examples/allocator.zig` shows proofs over `sapo.allocator`,
+  `examples/coverage.zig` shows line coverage, and `examples/std_unicode.zig` shows proofs of
+  `std`. `zig build
   examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It
   also runs each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
