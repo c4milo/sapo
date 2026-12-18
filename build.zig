@@ -282,10 +282,13 @@ const cognitive_complexity_max = "15";
 /// Each directory that `zig build lint` scores and `zig build test` formats, with build.zig.
 const source_directories = [_][]const u8{ "src", "examples", "tools" };
 
-/// The examples of common tasks, as the README's table lists them. Each names the line of each
-/// failure that a proof with `.should_fail` expects, so that a proof that fails at another check
-/// fails the step, and the count of the file's proofs.
-const task_examples = [_]struct { file: []const u8, proofs: u32, failures: []const []const u8 }{
+/// An example file: the count of its proofs, and the line that the report writes for each failure
+/// that a proof with `.should_fail` expects, so that a proof that fails at another check fails the
+/// step.
+const CheckedExample = struct { file: []const u8, proofs: u32, failures: []const []const u8 };
+
+/// The examples of common tasks, as the README's table lists them.
+const task_examples = [_]CheckedExample{
     .{ .file = "examples/bounds.zig", .proofs = 6, .failures = &.{
         "examples/bounds.zig:14:19: note: [integer_overflow] integer overflow\n",
         "examples/bounds.zig:68:16: note: [assert] the check agrees with the wide sum\n",
@@ -295,24 +298,40 @@ const task_examples = [_]struct { file: []const u8, proofs: u32, failures: []con
         "examples/align.zig:21:21: note: [integer_overflow] integer overflow\n",
         "examples/align.zig:27:21: note: [assert] assertion failed\n",
     } },
-    .{ .file = "examples/parse_integer.zig", .proofs = 3, .failures = &.{
-        "examples/parse_integer.zig:88:16: note: [assert] the parser agrees with the reference\n",
+    .{ .file = "examples/parse_integer.zig", .proofs = 3, .failures = &.{"examples/parse_integer.zig:88:16: note: [assert] the parser agrees with the reference\n"} },
+    .{ .file = "examples/varint.zig", .proofs = 3, .failures = &.{"examples/varint.zig:92:16: note: [assert] the value has no longer form\n"} },
+    .{ .file = "examples/binary_search.zig", .proofs = 2, .failures = &.{"examples/binary_search.zig:34: note: [unwind] a loop here can run more times than the proof's .unwind allows\n"} },
+    .{ .file = "examples/ring_buffer.zig", .proofs = 2, .failures = &.{"examples/ring_buffer.zig:76:24: note: [assert] the ring refuses a push when the model does\n"} },
+    .{ .file = "examples/constant_time.zig", .proofs = 2, .failures = &.{"examples/constant_time.zig:55:16: note: [assert] the comparison agrees with std.mem.eql\n"} },
+    .{ .file = "examples/state_machine.zig", .proofs = 2, .failures = &.{"examples/state_machine.zig:64:24: note: [assert] data comes only after the handshake\n"} },
+};
+
+/// The examples of sapo's features.
+const feature_examples = [_]CheckedExample{
+    // The report must put a failed clause of a contract outside sapo's contract code, and a write
+    // that modifies does not name at its Zig line.
+    .{ .file = "examples/contract.zig", .proofs = 18, .failures = &.{
+        "examples/contract.zig:39: note: [requires] the arguments meet the requires of the contract\n",
+        "examples/contract.zig:111: note: [ensures] the result meets the ensures of the contract\n",
+        "examples/contract.zig:188: note: [modifies] the code writes memory that modifies does not name\n",
+        "examples/contract.zig:245: note: [modifies] the code writes memory that modifies does not name\n",
+        "examples/contract.zig:187: note: [contract] the proof calls the function under its contract more than once; check one call in each proof\n",
     } },
-    .{ .file = "examples/varint.zig", .proofs = 3, .failures = &.{
-        "examples/varint.zig:92:16: note: [assert] the value has no longer form\n",
+    // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
+    .{ .file = "examples/loop_invariant.zig", .proofs = 7, .failures = &.{
+        "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n",
+        "examples/loop_invariant.zig:14: note: [invariant] a pass of the loop breaks the loop invariant\n",
+        "examples/loop_invariant.zig:91: note: [modifies] the code writes memory that modifies does not name\n",
     } },
-    .{ .file = "examples/binary_search.zig", .proofs = 2, .failures = &.{
-        "examples/binary_search.zig:34: note: [unwind] a loop here can run more times than the proof's .unwind allows\n",
+    // A proof in the struct `proofs` reaches a private function, and the report names its line.
+    .{ .file = "examples/private.zig", .proofs = 2, .failures = &.{
+        "examples/private.zig:17:14: note: [integer_overflow] integer overflow\n",
+        "    in sum_narrow at examples/private.zig:17\n",
     } },
-    .{ .file = "examples/ring_buffer.zig", .proofs = 2, .failures = &.{
-        "examples/ring_buffer.zig:76:24: note: [assert] the ring refuses a push when the model does\n",
-    } },
-    .{ .file = "examples/constant_time.zig", .proofs = 2, .failures = &.{
-        "examples/constant_time.zig:55:16: note: [assert] the comparison agrees with std.mem.eql\n",
-    } },
-    .{ .file = "examples/state_machine.zig", .proofs = 2, .failures = &.{
-        "examples/state_machine.zig:64:24: note: [assert] data comes only after the handshake\n",
-    } },
+    // A proof that allocates reaches the builtins of zig.h for an address (decision 27). A copy
+    // between two objects passes Zig's check of an overlap, and one inside an object fails it
+    // (decision 28).
+    .{ .file = "examples/memory.zig", .proofs = 7, .failures = &.{"examples/memory.zig:71:35: note: [memcpy_alias] @memcpy arguments alias\n"} },
 };
 
 pub fn build(b: *std.Build) void {
@@ -418,42 +437,13 @@ fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Ste
     const target = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/architecture.zig"), .architecture = architecture });
     target.addCheck(.{ .expect_stdout_match = "sapo: 2 of 2 proofs gave the result they expect\n" });
     examples_step.dependOn(&target.step);
-    add_task_examples(b, parts, examples_step, architecture);
-    // The report must put a failed clause of a contract outside sapo's contract code, and a write
-    // that modifies does not name at its Zig line.
-    const contract = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/contract.zig"), .architecture = architecture });
-    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:39: note: [requires] the arguments meet the requires of the contract\n" });
-    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:111: note: [ensures] the result meets the ensures of the contract\n" });
-    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:188: note: [modifies] the code writes memory that modifies does not name\n" });
-    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:245: note: [modifies] the code writes memory that modifies does not name\n" });
-    contract.addCheck(.{ .expect_stdout_match = "examples/contract.zig:187: note: [contract] the proof calls the function under its contract more than once; check one call in each proof\n" });
-    contract.addCheck(.{ .expect_stdout_match = "sapo: 18 of 18 proofs gave the result they expect\n" });
-    examples_step.dependOn(&contract.step);
-    // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
-    const loop_invariant = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/loop_invariant.zig"), .architecture = architecture });
-    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n" });
-    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:14: note: [invariant] a pass of the loop breaks the loop invariant\n" });
-    loop_invariant.addCheck(.{ .expect_stdout_match = "examples/loop_invariant.zig:91: note: [modifies] the code writes memory that modifies does not name\n" });
-    loop_invariant.addCheck(.{ .expect_stdout_match = "sapo: 7 of 7 proofs gave the result they expect\n" });
-    examples_step.dependOn(&loop_invariant.step);
-    // A proof in the struct `proofs` reaches a private function, and the report names its line.
-    const private = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/private.zig"), .architecture = architecture });
-    private.addCheck(.{ .expect_stdout_match = "examples/private.zig:17:14: note: [integer_overflow] integer overflow\n" });
-    private.addCheck(.{ .expect_stdout_match = "    in sum_narrow at examples/private.zig:17\n" });
-    private.addCheck(.{ .expect_stdout_match = "sapo: 2 of 2 proofs gave the result they expect\n" });
-    examples_step.dependOn(&private.step);
-    // A proof that allocates reaches the builtins of zig.h for an address (decision 27). A copy
-    // between two objects passes Zig's check of an overlap, and one inside an object fails it
-    // (decision 28).
-    const memory = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/memory.zig"), .architecture = architecture });
-    memory.addCheck(.{ .expect_stdout_match = "examples/memory.zig:71:35: note: [memcpy_alias] @memcpy arguments alias\n" });
-    memory.addCheck(.{ .expect_stdout_match = "sapo: 7 of 7 proofs gave the result they expect\n" });
-    examples_step.dependOn(&memory.step);
+    add_checked_examples(b, parts, examples_step, architecture, &task_examples);
+    add_checked_examples(b, parts, examples_step, architecture, &feature_examples);
 }
 
-/// Adds a run of the proofs of each file of `task_examples` to `examples_step`, with its checks.
-fn add_task_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.Step, architecture: Architecture) void {
-    for (task_examples) |example| {
+/// Adds a run of the proofs of each file of `examples` to `examples_step`, with its checks.
+fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.Step, architecture: Architecture, examples: []const CheckedExample) void {
+    for (examples) |example| {
         const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .architecture = architecture });
         for (example.failures) |failure| run.addCheck(.{ .expect_stdout_match = failure });
         const summary = b.fmt("sapo: {d} of {d} proofs gave the result they expect\n", .{ example.proofs, example.proofs });
