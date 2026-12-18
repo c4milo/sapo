@@ -80,6 +80,7 @@ const sapo_proofs = @import("sapo_proofs.zig");
 const sapo_contract = @import("sapo_contract.zig");
 const sapo_check = @import("sapo_check.zig");
 const sapo_invariant = @import("sapo_invariant.zig");
+const sapo_allocator = @import("sapo_allocator.zig");
 const proof_build = sapo_replay.proof_build;
 const replay_next = sapo_replay.replay_next;
 
@@ -96,6 +97,10 @@ pub const loop_invariant = sapo_invariant.loop_invariant;
 /// The most loop invariants of one proof.
 pub const loop_invariants_max = sapo_invariant.loop_invariants_max;
 pub const manifest = sapo_proofs.manifest;
+/// A `std.mem.Allocator` whose each allocation can fail, so a proof covers each path where an
+/// allocation returns `error.OutOfMemory`. CBMC finds a use after free and a double free of its
+/// memory. In a replay, its memory comes from `std.testing.allocator` (decision 26).
+pub const allocator = sapo_allocator.allocator;
 pub const export_proofs = sapo_proofs.export_proofs;
 
 extern fn sapo_nondet_bool() bool;
@@ -360,4 +365,5 @@ test {
     _ = sapo_contract;
     _ = sapo_check;
     _ = sapo_invariant;
+    _ = sapo_allocator;
 }

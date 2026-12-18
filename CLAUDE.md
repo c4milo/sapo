@@ -81,8 +81,8 @@ does not compile counts as neither.
 
 - `src/sapo.zig`: the library a proof imports. `sapo_replay.zig` replays a failure natively,
   `sapo_proofs.zig` writes the manifest and exports the proofs, `sapo_contract.zig` holds stubs and
-  contracts, `sapo_invariant.zig` holds loop invariants, and `sapo_check.zig` names the C symbol
-  of a check.
+  contracts, `sapo_invariant.zig` holds loop invariants, `sapo_check.zig` names the C symbol of a
+  check, and `sapo_allocator.zig` holds `sapo.allocator`.
 - `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
   compiles each one and expects the error that `build.zig` names.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
@@ -107,10 +107,10 @@ does not compile counts as neither.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
   contracts, `examples/loop_invariant.zig` shows loop invariants, `examples/private.zig` shows
   proofs of private functions in `pub const proofs`, `examples/architecture.zig` shows a proof
-  whose result depends on the architecture, and `examples/memory.zig` shows proofs over an
-  allocator of `std`. `zig build examples` runs them for x86-64 and for aarch64, and each must
-  give the result it expects. It also runs each replay test that `build.zig` names, which
-  must stop with the panic that it names.
+  whose result depends on the architecture, `examples/memory.zig` shows proofs over an
+  allocator of `std`, and `examples/allocator.zig` shows proofs over `sapo.allocator`. `zig build
+  examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It
+  also runs each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
   `binary_search.zig`, `ring_buffer.zig`, `constant_time.zig` and `state_machine.zig` in
   `examples/`. Each holds a function, a slip in it, a proof of the function and a proof with

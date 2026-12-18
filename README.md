@@ -261,8 +261,10 @@ fn run_against_the_model(comptime push_into: fn (*Ring, u8) error{Full}!void) vo
 - A precondition as an assertion: a function checks its precondition with `std.debug.assert`. A
   proof that passes any input fails there, and a proof with the matching `sapo.assume` passes
   ([`align.zig`](examples/align.zig)).
-- Code that allocates: give it a `std.heap.FixedBufferAllocator` over an array of the proof. Each
-  allocation then comes from that array ([`memory.zig`](examples/memory.zig)).
+- Code that allocates: give it `sapo.allocator`. Each allocation can fail, so the proof covers each
+  path where the code handles `error.OutOfMemory`. CBMC finds a read of memory after its free
+  ([`allocator.zig`](examples/allocator.zig)). A `std.heap.FixedBufferAllocator` over an array of
+  the proof gives memory from that array ([`memory.zig`](examples/memory.zig)).
 
 ## Read the report
 
@@ -499,6 +501,7 @@ much with each bit. Set `.object_bits` when a proof needs more than 4096 objects
 | `sapo.assume(condition)` | Keeps only the inputs for which `condition` holds. |
 | `sapo.assert(condition, "message")` | A property with its own message, of at most 200 bytes. |
 | `sapo.cover(condition, "message")` | Reports whether an input reaches this line with `condition` true. |
+| `sapo.allocator` | A `std.mem.Allocator` whose each allocation can fail. CBMC finds a read of freed memory and a double free. |
 | `sapo.replay(proof, values)` | Runs a proof natively with the values of a failure. |
 | `sapo.stub(original, replacement)` | Makes a proof call `replacement` in place of `original`. |
 | `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old` and `ensures`. It gives `check`, `checked` and `stub`. |
@@ -567,6 +570,8 @@ particular:
 - Code under `@setRuntimeSafety(false)` has no checks, so it has no properties.
 - `@returnAddress()` and `@frameAddress()` give 0. A path that needs another address is not
   checked.
+- `sapo.allocator` refuses each resize and each remap, so the caller allocates new memory and
+  copies. A path where memory grows or shrinks in place is not checked.
 - Two pointers compare by their addresses, as in Zig. CBMC puts each object at an address of its
   own, far from each other object, so a proof checks one layout of memory.
 - Inline assembly other than a barrier makes a proof fail where the proof reaches it.

@@ -615,7 +615,13 @@ The alternatives refused:
 
 ## 26. `sapo.allocator`: an allocator whose each allocation can fail (2026-12-18)
 
-**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+**Ruled** on 2026-12-18. The owner took the proposed answer of rulings 1 to 4 at its end. The
+owner did not rule on 5, and sapo follows its proposal. `src/sapo_allocator.zig` holds the
+allocator, and the driver's prelude gives its three externs a body. `free` checks the length
+alone: CBMC keeps no alignment of an object, and gives each object an address that 2^48 divides,
+so `alloc` asserts the alignment that its caller asks for. CBMC 6.11.0's `malloc` can return null
+by default, and a replay cannot make it fail. So the prelude assumes that it does not, and each
+failure of an allocation comes from `sapo.any`.
 
 Zig code takes its allocator as an argument, and each allocation can return `error.OutOfMemory`.
 A test reaches few of those paths, and a bug there is common. Kani models the heap of Rust and

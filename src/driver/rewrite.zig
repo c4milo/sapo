@@ -29,7 +29,7 @@ pub const prelude =
     \\  __CPROVER_assert(0, "unrewritten|0|a safety check failed that sapo did not turn into a property");
     \\  __CPROVER_assume(0);
     \\}
-++ address_builtins;
+++ address_builtins ++ allocator_externs;
 
 /// The builtins that zig.h writes for `@returnAddress()` and `@frameAddress()`, which CBMC has no
 /// body for (design §3). Each address is 0, the value that zig.h writes for a C compiler without
@@ -40,6 +40,20 @@ pub const address_builtins =
     \\void *__builtin_return_address(unsigned int level) { (void)level; return 0; }
     \\void *__builtin_extract_return_addr(void *address) { return address; }
     \\void *__builtin_frame_address(unsigned int level) { (void)level; return 0; }
+    \\
+;
+
+/// The bodies of the externs of `sapo.allocator` (decision 26): CBMC's `malloc` and `free`, and
+/// the size of the object that a pointer points into. CBMC's `malloc` can return null, and a
+/// replay cannot make it fail, so `sapo_malloc` assumes that it does not.
+pub const allocator_externs =
+    \\
+    \\/* sapo: the externs of sapo.allocator (decision 26). */
+    \\void *malloc(__SIZE_TYPE__ size);
+    \\void free(void *pointer);
+    \\uint8_t *sapo_malloc(uintptr_t len) { void *memory = malloc(len); __CPROVER_assume(memory != 0); return memory; }
+    \\void sapo_free(uint8_t *memory) { free(memory); }
+    \\uintptr_t sapo_object_size(uint8_t const *memory) { return __CPROVER_OBJECT_SIZE(memory); }
     \\
 ;
 
@@ -362,10 +376,15 @@ test "rewrite compares the addresses of the pointer parameters and locals of eac
     }) |line| try testing.expect(std.mem.indexOf(u8, output.text, line) != null);
 }
 
-test "the prelude gives each builtin of an address a body" {
-    for ([_][]const u8{ "__builtin_return_address(", "__builtin_extract_return_addr(", "__builtin_frame_address(" }) |name| {
+test "the prelude gives each builtin of an address and each extern of sapo.allocator a body" {
+    for ([_][]const u8{
+        "__builtin_return_address(", "__builtin_extract_return_addr(", "__builtin_frame_address(",
+        "uint8_t *sapo_malloc(",     "void sapo_free(",                "uintptr_t sapo_object_size(",
+    }) |name| {
         const at = std.mem.indexOf(u8, prelude, name) orelse return error.TestUnexpectedResult;
         const line_end = std.mem.indexOfScalarPos(u8, prelude, at, '\n').?;
         try testing.expect(std.mem.endsWith(u8, prelude[at..line_end], "}"));
     }
+    // Each failure of an allocation comes from sapo.any, so a replay makes the same choice.
+    try testing.expect(std.mem.indexOf(u8, prelude, "malloc(len); __CPROVER_assume(memory != 0);") != null);
 }

@@ -332,6 +332,13 @@ const feature_examples = [_]CheckedExample{
     // between two objects passes Zig's check of an overlap, and one inside an object fails it
     // (decision 28).
     .{ .file = "examples/memory.zig", .proofs = 7, .failures = &.{"examples/memory.zig:71:35: note: [memcpy_alias] @memcpy arguments alias\n"} },
+    // Each allocation of sapo.allocator can fail, and CBMC finds a read of freed memory (decision
+    // 26).
+    .{ .file = "examples/allocator.zig", .proofs = 3, .failures = &.{
+        "examples/allocator.zig:19:19: note: [cover] the second append can fail: SATISFIED\n",
+        "examples/allocator.zig:29: note: [pointer_dereference] dereference failure: deallocated dynamic object in *t0\n",
+        "src/sapo_allocator.zig:44:16: note: [assert] free gives the length that alloc gave\n",
+    } },
 };
 
 pub fn build(b: *std.Build) void {

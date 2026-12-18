@@ -37,6 +37,11 @@
   it returns an uninitialized local, which CBMC takes as any value.
 - The driver also adds a body for each builtin of an address that CBMC lacks (§3). Each address
   is 0, as zig.h writes for a C compiler without the builtins (decision 27).
+- `sapo.allocator` calls the externs `sapo_malloc`, `sapo_free` and `sapo_object_size`. The
+  driver adds a body for each: CBMC's `malloc`, its `free`, and `__CPROVER_OBJECT_SIZE`. CBMC's
+  `malloc` can return null, and the body assumes that it does not. Each allocation fails when
+  `sapo.any(bool)` is true. `resize` and `remap` refuse, and `free` asserts that its length is the
+  size of the object (decision 26).
 - `sapo.assert` and `sapo.cover` call an extern whose name holds the message in hexadecimal
   (decision 8). The driver writes the property in place of the call, with the message as its
   description. The clauses of a contract do the same with their own prefixes (§9).
@@ -226,6 +231,10 @@ gives the proof the values that CBMC chose, and the proof runs natively under `z
   pointer check or an unwinding assertion, are not in the native code. Inline assembly runs there
   as the CPU runs it.
 - `add_replays` builds the proof file's tests for the host in Debug and runs them.
+- In a replay, `sapo.allocator` takes each allocation that does not fail from
+  `std.testing.allocator`. That allocator panics at a double free, and fails the test at a free
+  whose length differs from the allocation's. A read of freed memory faults only where it has
+  unmapped the page (decision 26).
 
 ## 9. Stubs and contracts
 
@@ -326,6 +335,8 @@ checks prints no replay.
 - Code under `@setRuntimeSafety(false)`: Zig writes no check there, so there is no property.
 - The paths that a module takes on an architecture other than the one `.architecture` names.
 - Inline assembly other than a barrier: a proof that reaches it fails (§6).
+- A path where `sapo.allocator` resizes or remaps memory in place: it refuses each one, so the
+  caller allocates new memory and copies (decision 26).
 - More loop passes than `.unwind` allows: the unwinding assertion fails instead.
 - Threads, and a proof with an argument.
 - A clause of a contract that writes memory. The clauses run in Zig, outside the function under
