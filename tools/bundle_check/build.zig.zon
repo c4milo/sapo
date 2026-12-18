@@ -1,0 +1,10 @@
+.{
+    .name = .bundle_check,
+    .version = "0.0.0",
+    .fingerprint = 0xa7d619b8fe9832f8,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        .sapo = .{ .path = "../.." },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "proofs.zig" },
+}

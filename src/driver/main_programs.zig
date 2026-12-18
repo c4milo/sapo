@@ -30,11 +30,14 @@ pub const Program = struct {
     hint: []const u8,
 };
 
-/// How to install CBMC on the host.
+/// How to install CBMC on the host, and where sapo's build fetches it (decision 23).
 pub const cbmc_hint = switch (builtin.os.tag) {
-    .macos => "Install CBMC 6.11.0 with brew install cbmc, or name it with .cbmc of add_proofs.",
-    else => "Install CBMC 6.11.0 from https://github.com/diffblue/cbmc/releases, or name it with .cbmc of add_proofs.",
+    .macos => "Install CBMC 6.11.0 with brew install cbmc, or name it with .cbmc of add_proofs. " ++ bundle_hint,
+    else => "Install CBMC 6.11.0 from https://github.com/diffblue/cbmc/releases, or name it with .cbmc of add_proofs. " ++ bundle_hint,
 };
+
+/// The hosts whose bundle sapo's build fetches.
+const bundle_hint = "With no cbmc on PATH, sapo's build fetches CBMC for x86-64 Linux, arm64 Linux and arm64 macOS.";
 
 /// How to install gcc on the host. CBMC runs `gcc -E` to read the C of the proofs.
 pub const preprocessor_hint = switch (builtin.os.tag) {

@@ -21,7 +21,9 @@ that fail it. Home: github.com/c4milo/sapo.
   fact again, and a test pins each one.
 - **Few dependencies.** The driver reads CBMC's JSON with stdx's json decoder (decision 17).
   pepegrillo is a lazy dependency that only sapo's own `zig build test` fetches (decision 16).
-  CBMC is a program on PATH, never a package.
+  CBMC and Kissat are programs that the driver runs, never Zig code that it links. They come from
+  PATH, or from the bundle of the host, which `build.zig.zon` pins as a lazy dependency
+  (decision 23).
 
 ## Behaviour is part of the interface
 
@@ -117,6 +119,8 @@ does not compile counts as neither.
 - `tools/cbmc_bundle.sh` builds the bundle of CBMC and Kissat for the machine that runs it
   (decision 23). `.github/workflows/bundle.yml` runs it on three machines and puts each bundle on
   a release. `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
+  `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on
+  sapo, to check where its build takes CBMC from.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.
@@ -128,10 +132,13 @@ does not compile counts as neither.
 - Lint: `zig build lint` scores the cognitive complexity of each function, and counts the lines
   of each file.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC, for each
-  architecture. It needs `cbmc` and `kissat` on PATH; CBMC 6.11.0 is the version sapo was written
-  against.
+  architecture. It takes `cbmc` and `kissat` from PATH, or from the bundle when PATH holds no
+  `cbmc`, and needs `gcc`. CBMC 6.11.0 is the version sapo was written against.
 - Format: `zig fmt build.zig src examples tools`.
 - Bundle: `tools/cbmc_bundle.sh <work-dir> <output-dir>` builds the bundle for this machine. It
   needs git, cmake, ninja, make, patch, flex, bison 3 and xz, and zig on Linux. To make a
   release, start the workflow `bundle` with the tag `bundle-cbmc-<version>-kissat-<version>`, then
   pin each bundle in `build.zig.zon` with the hash that `zig fetch <archive>` prints.
+- Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
+  `cbmc` on PATH, which the build must take, and with no `cbmc` on PATH, where the build must
+  fetch the bundle of the host. It needs gcc, and the network the first time.

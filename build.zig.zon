@@ -9,6 +9,27 @@
             .hash = "pepegrillo-0.0.0-axiFUKPcDQC2IQGzXfCagOe2KdcB_Ad8t8Gb63yQCBsf",
             .lazy = true,
         },
+        // CBMC 6.11.0 and Kissat 4.0.4 for x86_64-linux, which tools/cbmc_bundle.sh built
+        // (decision 23).
+        .cbmc_x86_64_linux = .{
+            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-kissat-4.0.4/cbmc-6.11.0-kissat-4.0.4-x86_64-linux.tar.xz",
+            .hash = "N-V-__8AAFuNnAGDmDr23ct1qeiJ4KVQxfmxVzCpzycxjllB",
+            .lazy = true,
+        },
+        // CBMC 6.11.0 and Kissat 4.0.4 for aarch64-linux, which tools/cbmc_bundle.sh built
+        // (decision 23).
+        .cbmc_aarch64_linux = .{
+            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-kissat-4.0.4/cbmc-6.11.0-kissat-4.0.4-aarch64-linux.tar.xz",
+            .hash = "N-V-__8AADxciQH46gAnr8W-s0cHwnUoQiwzfEO21FZxgf07",
+            .lazy = true,
+        },
+        // CBMC 6.11.0 and Kissat 4.0.4 for aarch64-macos, which tools/cbmc_bundle.sh built
+        // (decision 23).
+        .cbmc_aarch64_macos = .{
+            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-kissat-4.0.4/cbmc-6.11.0-kissat-4.0.4-aarch64-macos.tar.xz",
+            .hash = "N-V-__8AACTKewHHRWL_Ia-RIaUdPBXCedpBUU8hrYQouH_6",
+            .lazy = true,
+        },
         .stdx = .{
             .url = "git+https://github.com/c4milo/stdx#ea3b043ee040478fc04730340d2cc6afac00313f",
             .hash = "stdx-0.12.0-BD60tsYTaQC6HOGeVI7qePBx1fOCmSVZ9apFb48spdN4",

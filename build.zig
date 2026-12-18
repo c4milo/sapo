@@ -31,11 +31,13 @@ pub const ProofOptions = struct {
     /// The architecture the build compiles the proofs for, which CBMC models too (decision 7). Code
     /// that differs by architecture needs a run of `add_proofs` for each one.
     architecture: Architecture = .x86_64,
-    /// The CBMC program, a name on PATH or a path.
-    cbmc: []const u8 = "cbmc",
+    /// The CBMC program, a name on PATH or a path. Null takes cbmc from PATH, or, when PATH holds
+    /// none, from the bundle that sapo's build fetches for the host (decision 23).
+    cbmc: ?[]const u8 = null,
     /// The Kissat program, a name on PATH or a path. CBMC runs it for each proof whose solver is
-    /// Kissat (decision 13).
-    kissat: []const u8 = "kissat",
+    /// Kissat (decision 13). Null takes Kissat from the bundle when the build takes CBMC from it,
+    /// and else from PATH.
+    kissat: ?[]const u8 = null,
     /// The bits of a pointer that CBMC gives to the object number; null keeps the driver's, 16.
     object_bits: ?u32 = null,
     /// The seconds CBMC may run on one proof, 0 for no limit; null keeps the driver's, 600.
@@ -60,6 +62,8 @@ pub const Architecture = enum { x86_64, aarch64 };
 
 /// The parts of sapo that `add_proofs` uses: from sapo's own build, or from a dependency on it.
 const Parts = struct {
+    /// sapo's own build, whose build.zig.zon names the bundles.
+    owner: *std.Build,
     module: *std.Build.Module,
     proof_root: std.Build.LazyPath,
     driver: *std.Build.Step.Compile,
@@ -69,6 +73,7 @@ const Parts = struct {
 /// The run fails when a proof does not give the result it expects.
 pub fn add_proofs(b: *std.Build, dependency: *std.Build.Dependency, options: ProofOptions) *std.Build.Step.Run {
     return add_proofs_with(b, .{
+        .owner = dependency.builder,
         .module = dependency.module("sapo"),
         .proof_root = dependency.path("src/root.zig"),
         .driver = dependency.artifact("sapo"),
@@ -146,8 +151,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
         if (import.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);
     }
     for (options.proofs) |name| run.addArg(b.fmt("--proof={s}", .{name}));
-    run.addArg(b.fmt("--cbmc={s}", .{options.cbmc}));
-    run.addArg(b.fmt("--kissat={s}", .{options.kissat}));
+    add_programs(b, parts.owner, run, options);
     if (options.object_bits) |bits| run.addArg(b.fmt("--object-bits={d}", .{bits}));
     if (options.timeout_seconds) |seconds| run.addArg(b.fmt("--timeout={d}", .{seconds}));
     if (options.solver) |solver| run.addArg(b.fmt("--solver={s}", .{@tagName(solver)}));
@@ -156,6 +160,90 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     if (options.memory_total_mib) |mib| run.addArg(b.fmt("--memory-total={d}", .{mib}));
     _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo");
     return run;
+}
+
+/// Where the build takes a program of the proofs from (decision 23).
+const Source = enum { options, path, bundle };
+
+/// The name that build.zig.zon gives the bundle of CBMC and Kissat for a host, or null for a host
+/// with no bundle (decision 23). The Linux bundles need glibc.
+fn bundle_name(arch: std.Target.Cpu.Arch, os: std.Target.Os.Tag, abi: std.Target.Abi) ?[]const u8 {
+    if (os == .linux and abi.isGnu()) return switch (arch) {
+        .x86_64 => "cbmc_x86_64_linux",
+        .aarch64 => "cbmc_aarch64_linux",
+        else => null,
+    };
+    if (os == .macos and arch == .aarch64) return "cbmc_aarch64_macos";
+    return null;
+}
+
+/// Where the build takes CBMC from: the options' `.cbmc`, else PATH, else the bundle of the host.
+/// A host with no bundle takes cbmc from PATH, and the driver says how to install it.
+fn cbmc_source(cbmc: ?[]const u8, cbmc_on_path: bool, host_has_bundle: bool) Source {
+    if (cbmc != null) return .options;
+    if (cbmc_on_path or !host_has_bundle) return .path;
+    return .bundle;
+}
+
+/// Where the build takes Kissat from: the options' `.kissat`, else the bundle when CBMC comes from
+/// it, else PATH.
+fn kissat_source(kissat: ?[]const u8, cbmc: Source) Source {
+    if (kissat != null) return .options;
+    return if (cbmc == .bundle) .bundle else .path;
+}
+
+/// Gives the driver the CBMC and the Kissat that the proofs run (decision 23). The driver finds
+/// goto-cc and goto-instrument beside cbmc.
+fn add_programs(b: *std.Build, owner: *std.Build, run: *std.Build.Step.Run, options: ProofOptions) void {
+    const host = b.graph.host.result;
+    const name = bundle_name(host.cpu.arch, host.os.tag, host.abi);
+    const on_path = if (b.findProgram(&.{"cbmc"}, &.{})) |_| true else |_| false;
+    const cbmc = cbmc_source(options.cbmc, on_path, name != null);
+    // Null while Zig has not fetched the bundle: the build runner then fetches it and runs the
+    // build again.
+    const bundle = if (cbmc == .bundle) owner.lazyDependency(name.?, .{}) else null;
+    add_program(b, run, .{ .prefix = "--cbmc=", .name = "cbmc", .named = options.cbmc }, cbmc, bundle);
+    const kissat = kissat_source(options.kissat, cbmc);
+    add_program(b, run, .{ .prefix = "--kissat=", .name = "kissat", .named = options.kissat }, kissat, bundle);
+}
+
+/// A program of the proofs, as the driver's argument names it.
+const Program = struct { prefix: []const u8, name: []const u8, named: ?[]const u8 };
+
+fn add_program(b: *std.Build, run: *std.Build.Step.Run, program: Program, source: Source, bundle: ?*std.Build.Dependency) void {
+    switch (source) {
+        .options => run.addArg(b.fmt("{s}{s}", .{ program.prefix, program.named.? })),
+        .path => run.addArg(b.fmt("{s}{s}", .{ program.prefix, program.name })),
+        .bundle => if (bundle) |dependency| {
+            run.addPrefixedFileArg(program.prefix, dependency.path(b.fmt("bin/{s}", .{program.name})));
+        } else {
+            run.addArg(b.fmt("{s}{s}", .{ program.prefix, program.name }));
+        },
+    }
+}
+
+test "bundle_name names a bundle for x86-64 and arm64 Linux with glibc, and arm64 macOS" {
+    try std.testing.expectEqualStrings("cbmc_x86_64_linux", bundle_name(.x86_64, .linux, .gnu).?);
+    try std.testing.expectEqualStrings("cbmc_aarch64_linux", bundle_name(.aarch64, .linux, .gnu).?);
+    try std.testing.expectEqualStrings("cbmc_aarch64_macos", bundle_name(.aarch64, .macos, .none).?);
+    try std.testing.expectEqual(null, bundle_name(.x86_64, .linux, .musl));
+    try std.testing.expectEqual(null, bundle_name(.x86_64, .macos, .none));
+    try std.testing.expectEqual(null, bundle_name(.riscv64, .linux, .gnu));
+    try std.testing.expectEqual(null, bundle_name(.x86_64, .windows, .gnu));
+}
+
+test "cbmc_source takes the options first, then PATH, then the bundle of a host that has one" {
+    try std.testing.expectEqual(Source.options, cbmc_source("/opt/cbmc", false, true));
+    try std.testing.expectEqual(Source.path, cbmc_source(null, true, true));
+    try std.testing.expectEqual(Source.bundle, cbmc_source(null, false, true));
+    try std.testing.expectEqual(Source.path, cbmc_source(null, false, false));
+}
+
+test "kissat_source takes the options first, then the bundle when CBMC comes from it, then PATH" {
+    try std.testing.expectEqual(Source.options, kissat_source("/opt/kissat", .bundle));
+    try std.testing.expectEqual(Source.bundle, kissat_source(null, .bundle));
+    try std.testing.expectEqual(Source.path, kissat_source(null, .path));
+    try std.testing.expectEqual(Source.path, kissat_source(null, .options));
 }
 
 /// The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one.
@@ -276,11 +364,21 @@ pub fn build(b: *std.Build) void {
         refused.expect_errors = .{ .contains = case.error_text };
         test_step.dependOn(&refused.step);
     }
-    const format = b.addFmt(.{ .paths = &(.{"build.zig"} ++ source_directories), .check = true });
+    // The tests of this file: where the build takes CBMC and Kissat from (decision 23).
+    const build_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("build.zig"),
+        .target = b.graph.host,
+    }) });
+    test_step.dependOn(&b.addRunArtifact(build_tests).step);
+    const format = b.addFmt(.{
+        .paths = &(.{"build.zig"} ++ source_directories),
+        .exclude_paths = &.{"tools/bundle_check/zig-pkg"},
+        .check = true,
+    });
     test_step.dependOn(&format.step);
 
     const examples_step = b.step("examples", "Prove the example proofs under CBMC, for each architecture");
-    const parts: Parts = .{ .module = module, .proof_root = b.path("src/root.zig"), .driver = driver };
+    const parts: Parts = .{ .owner = b, .module = module, .proof_root = b.path("src/root.zig"), .driver = driver };
     for (std.enums.values(Architecture)) |architecture| add_example_proofs(b, parts, examples_step, architecture);
     // Each replay must stop at the failure that its proof found. A test runs with no build
     // protocol, so its panic reaches stderr.
@@ -363,6 +461,8 @@ fn add_lint_step(b: *std.Build, pepegrillo: *std.Build.Module) *std.Build.Step {
     complexity.addArgs(&.{ "--max", cognitive_complexity_max });
     const file_length = b.addRunArtifact(tool(b, pepegrillo, "file_length"));
     for ([_]*std.Build.Step.Run{ complexity, file_length }) |run| {
+        // Zig keeps the packages of tools/bundle_check in its zig-pkg.
+        run.addArgs(&.{ "--skip-directory", "zig-pkg" });
         run.addFileArg(b.path("build.zig"));
         for (source_directories) |directory| run.addDirectoryArg(b.path(directory));
         step.dependOn(&run.step);

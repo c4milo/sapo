@@ -141,6 +141,10 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   proof's `.object_bits`, else `--object-bits`, else 16, or 12 for a proof with loop invariants
   (decision 10). A proof with loop invariants runs the steps of §10. `<arch>` is `x86_64` or
   `arm64`, from the architecture that the C names in `sapo_architecture` (decision 7).
+- `add_proofs` names CBMC and Kissat to the driver: `.cbmc` and `.kissat` of its options, else
+  `cbmc` on PATH. When PATH holds no `cbmc`, the build fetches the bundle that `build.zig.zon`
+  pins for the host, and passes its `bin/cbmc` and `bin/kissat` (decision 23). The driver finds
+  `goto-cc` and `goto-instrument` beside `cbmc`.
 - Before the first run, the driver starts each program that the selected proofs need, with
   `--version`: `cbmc`, `gcc`, `goto-cc` and `goto-instrument` for a proof with loop invariants or
   a contract, and `kissat` for a proof whose solver is Kissat. CBMC and goto-cc run `gcc -E` from

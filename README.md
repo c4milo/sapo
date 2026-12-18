@@ -98,11 +98,18 @@ fails at the `std.debug.assert`.
 
 ## Install
 
-1. Install CBMC from [its releases](https://github.com/diffblue/cbmc/releases) or from your package
-   manager, and put `cbmc` on `PATH`. `cbmc --version` prints the version. A proof that chooses
-   `.solver = .kissat` also needs [Kissat](https://github.com/arminbiere/kissat) on `PATH`. CBMC
-   runs `gcc` to read the C: on Linux, install gcc, and on macOS, install Xcode's command line
-   tools.
+1. Make sure that the build can run CBMC:
+
+   - On x86-64 Linux, arm64 Linux and arm64 macOS, sapo's build fetches CBMC 6.11.0 and Kissat
+     4.0.4 the first time that it proves, when `PATH` holds no `cbmc`. The Linux programs need
+     glibc 2.28 or newer.
+   - On another machine, install CBMC from [its releases](https://github.com/diffblue/cbmc/releases)
+     or from your package manager, and put `cbmc` on `PATH`. A proof that chooses
+     `.solver = .kissat` also needs [Kissat](https://github.com/arminbiere/kissat) on `PATH`.
+   - A `cbmc` on `PATH` comes first. `cbmc --version` prints its version: sapo was written against
+     6.11.0.
+   - CBMC runs `gcc` to read the C. On Linux, install gcc. On macOS, install Xcode's command line
+     tools.
 2. Add sapo to `build.zig.zon`:
 
    ```sh
@@ -532,8 +539,8 @@ fill it with `any`.
 | `.imports` | none | The modules that the proof file imports. Each names no target. |
 | `.proofs` | each proof | The names of the proofs to prove. |
 | `.architecture` | `.x86_64` | The architecture that the build compiles the proofs for, and that CBMC models: `.x86_64` or `.aarch64`. |
-| `.cbmc` | `"cbmc"` | The CBMC program: a name on `PATH`, or a path. |
-| `.kissat` | `"kissat"` | The Kissat program, which CBMC runs for each proof whose solver is Kissat. |
+| `.cbmc` | `cbmc` on `PATH`, else the bundle | The CBMC program: a name on `PATH`, or a path. With none, the build takes `cbmc` from `PATH`, or fetches the bundle of the host when `PATH` holds none. |
+| `.kissat` | the bundle's, else `kissat` on `PATH` | The Kissat program, which CBMC runs for each proof whose solver is Kissat. With none, the build takes it from the bundle when it takes CBMC from there, and else from `PATH`. |
 | `.solver` | MiniSat | The solver of each proof whose options choose none. |
 | `.object_bits` | 16, or 12 for a proof with loop invariants or a contract | The object bits of each proof whose options set none. |
 | `.timeout_seconds` | 600 | The seconds that CBMC may run on one proof. 0 sets no limit. |
