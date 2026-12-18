@@ -103,6 +103,12 @@ does not compile counts as neither.
   proofs of private functions in `pub const proofs`. `zig build examples` runs them, and each
   must give the result it expects. It also runs each replay test that `build.zig` names, which
   must stop with the panic that it names.
+- The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
+  `binary_search.zig`, `ring_buffer.zig`, `constant_time.zig` and `state_machine.zig` in
+  `examples/`. Each holds a function, a slip in it, a proof of the function and a proof with
+  `should_fail` that finds the slip. `task_examples` in `build.zig` names the line of each failure
+  and the count of each file's proofs, so a change to an example's lines changes that table. The
+  README's table lists them, and each of its Zig blocks quotes an example as it is.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.

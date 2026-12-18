@@ -178,6 +178,39 @@ const cognitive_complexity_max = "15";
 /// Each directory that `zig build lint` scores and `zig build test` formats, with build.zig.
 const source_directories = [_][]const u8{ "src", "examples", "tools" };
 
+/// The examples of common tasks, as the README's table lists them. Each names the line of each
+/// failure that a proof with `.should_fail` expects, so that a proof that fails at another check
+/// fails the step, and the count of the file's proofs.
+const task_examples = [_]struct { file: []const u8, proofs: u32, failures: []const []const u8 }{
+    .{ .file = "examples/bounds.zig", .proofs = 6, .failures = &.{
+        "examples/bounds.zig:14:19: note: [integer_overflow] integer overflow\n",
+        "examples/bounds.zig:68:16: note: [assert] the check agrees with the wide sum\n",
+        "examples/bounds.zig:116:16: note: [assert] the total holds each record\n",
+    } },
+    .{ .file = "examples/align.zig", .proofs = 4, .failures = &.{
+        "examples/align.zig:21:21: note: [integer_overflow] integer overflow\n",
+        "examples/align.zig:27:21: note: [assert] assertion failed\n",
+    } },
+    .{ .file = "examples/parse_integer.zig", .proofs = 3, .failures = &.{
+        "examples/parse_integer.zig:88:16: note: [assert] the parser agrees with the reference\n",
+    } },
+    .{ .file = "examples/varint.zig", .proofs = 3, .failures = &.{
+        "examples/varint.zig:92:16: note: [assert] the value has no longer form\n",
+    } },
+    .{ .file = "examples/binary_search.zig", .proofs = 2, .failures = &.{
+        "examples/binary_search.zig:34: note: [unwind] a loop here can run more times than the proof's .unwind allows\n",
+    } },
+    .{ .file = "examples/ring_buffer.zig", .proofs = 2, .failures = &.{
+        "examples/ring_buffer.zig:76:24: note: [assert] the ring refuses a push when the model does\n",
+    } },
+    .{ .file = "examples/constant_time.zig", .proofs = 2, .failures = &.{
+        "examples/constant_time.zig:55:16: note: [assert] the comparison agrees with std.mem.eql\n",
+    } },
+    .{ .file = "examples/state_machine.zig", .proofs = 2, .failures = &.{
+        "examples/state_machine.zig:64:24: note: [assert] data comes only after the handshake\n",
+    } },
+};
+
 pub fn build(b: *std.Build) void {
     const module = b.addModule("sapo", .{ .root_source_file = b.path("src/sapo.zig") });
     // The driver reads CBMC's report with stdx's json decoder (decision 17).
@@ -238,6 +271,7 @@ pub fn build(b: *std.Build) void {
         const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example) });
         examples_step.dependOn(&run.step);
     }
+    add_task_examples(b, parts, examples_step);
     // The report must put a failed clause of a contract outside sapo's contract code, and a write
     // that modifies does not name at its Zig line.
     const contract = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/contract.zig") });
@@ -275,6 +309,17 @@ pub fn build(b: *std.Build) void {
         run.addArtifactArg(tests);
         run.addCheck(.{ .expect_stderr_match = replay.panic });
         run.addCheck(.{ .expect_term = .{ .signal = .ABRT } });
+        examples_step.dependOn(&run.step);
+    }
+}
+
+/// Adds a run of the proofs of each file of `task_examples` to `examples_step`, with its checks.
+fn add_task_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.Step) void {
+    for (task_examples) |example| {
+        const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file) });
+        for (example.failures) |failure| run.addCheck(.{ .expect_stdout_match = failure });
+        const summary = b.fmt("sapo: {d} of {d} proofs gave the result they expect\n", .{ example.proofs, example.proofs });
+        run.addCheck(.{ .expect_stdout_match = summary });
         examples_step.dependOn(&run.step);
     }
 }
