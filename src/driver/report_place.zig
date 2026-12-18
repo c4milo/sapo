@@ -39,6 +39,31 @@ pub fn own(property: cbmc.Property) Place {
     return .{ .path = property.path, .line = property.line, .column = property.column };
 }
 
+/// The C function that an automatic proof calls just before it calls the function that it proves
+/// (decision 31). The library names it `sapo_argument_0`.
+pub const call_marker = "sapo_argument_0";
+
+/// The index of the step of `trace` that calls `call_marker`, or null.
+fn marker_step(trace: []const cbmc.Step) ?usize {
+    for (trace, 0..) |step, index| {
+        if (step.kind == .call and std.mem.eql(u8, step.function, call_marker)) return index;
+    }
+    return null;
+}
+
+/// The index, among the calls under way at the failure of `trace`, of the call of the function
+/// that an automatic proof proves: the depth of the call of `call_marker`, since the proof calls
+/// that function next. The calls outside it are sapo's own. A trace with no marker gives 0.
+pub fn first_call(trace: []const cbmc.Step) usize {
+    var stack: CallStack = .{};
+    for (trace) |step| {
+        if (step.kind == .failure) break;
+        if (step.kind == .call and std.mem.eql(u8, step.function, call_marker)) return stack.calls_len;
+        stack.follow(step);
+    }
+    return 0;
+}
+
 /// Whether `property` is CBMC's check of a leak.
 pub fn is_leak(property: cbmc.Property) bool {
     return std.mem.eql(u8, property.check, memory_leak_class);
@@ -47,6 +72,8 @@ pub fn is_leak(property: cbmc.Property) bool {
 /// The place of `property`. A failed `requires` names the line of the function under contract,
 /// and a failed `ensures` names the call to `check`. A check of the allocator names the line of
 /// its caller outside sapo and Zig's standard library, and a leak names the line of the proof.
+/// An automatic proof is sapo's code, so its leak names the line of the function that it proves
+/// (decision 31).
 pub fn place_of(locator: *Locator, property: cbmc.Property) !Place {
     if (is_leak(property)) return try proof_place(locator, property.trace) orelse own(property);
     var buffer: [calls_max]Call = undefined;
@@ -151,9 +178,11 @@ fn is_inside(path: []const u8, directory: []const u8) bool {
 }
 
 /// The line of the declaration of the proof: the first function of the trace that is a Zig
-/// function. A leak fails after the proof returns, so no call is under way there.
+/// function. In an automatic proof, it is the first one after `call_marker`: the function that
+/// the proof proves. A leak fails after the proof returns, so no call is under way there.
 fn proof_place(locator: *Locator, trace: []const cbmc.Step) !?Place {
-    for (trace) |step| {
+    const start = if (marker_step(trace)) |index| index + 1 else 0;
+    for (trace[start..]) |step| {
         if (step.kind != .call) continue;
         const function = try locator.of_c_name(step.function) orelse continue;
         return .{ .path = function.path, .line = function.decl_line, .column = 0 };
@@ -251,6 +280,17 @@ test "place_of puts a leak at the line of the proof" {
     };
     const property = failed_property(memory_leak_class, "", 0, "__CPROVER__start", &trace);
     try expect_place(.{ .path = "/w/proofs.zig", .line = 38, .column = 0 }, try place_of(&locator, property));
+    // An automatic proof puts the leak at the function that it calls after the marker, and not
+    // at sapo's proof.
+    const sealed: locate.Function = .{ .name = "sealed", .path = "/w/bytes.zig", .decl_line = 12, .last_line = 20, .source = undefined, .node = undefined };
+    try locator.functions.put(arena, "bytes_sealed__2", sealed);
+    const automatic = [_]cbmc.Step{
+        trace[1],
+        .{ .kind = .call, .function = call_marker, .path = "/w/sapo_automatic.zig", .line = 195 },
+        .{ .kind = .@"return", .function = call_marker, .path = "/w/sapo_automatic.zig", .line = 9 },
+        .{ .kind = .call, .function = "bytes_sealed__2", .path = "/w/sapo_automatic.zig", .line = 196 },
+    };
+    try expect_place(.{ .path = "/w/bytes.zig", .line = 12, .column = 0 }, try place_of(&locator, failed_property(memory_leak_class, "", 0, "", &automatic)));
     // A trace with no Zig function keeps the leak's own place.
     try expect_place(own(property), try place_of(&locator, failed_property(memory_leak_class, "", 0, "", trace[0..1])));
 }
@@ -316,4 +356,21 @@ fn expect_place(expected: Place, actual: Place) !void {
     try testing.expectEqualStrings(expected.path, actual.path);
     try testing.expectEqual(expected.line, actual.line);
     try testing.expectEqual(expected.column, actual.column);
+}
+
+test "first_call gives the depth of the call of the marker, and 0 in a trace without it" {
+    const trace = [_]cbmc.Step{
+        .{ .kind = .call, .function = "sapo_automatic_sealed", .path = "", .line = 0 },
+        .{ .kind = .call, .function = "body__4", .path = "/w/sapo_automatic.zig", .line = 177 },
+        .{ .kind = .call, .function = "sapo_argument_1", .path = "/w/sapo_automatic.zig", .line = 188 },
+        .{ .kind = .@"return", .function = "sapo_argument_1", .path = "/w/sapo_automatic.zig", .line = 9 },
+        .{ .kind = .call, .function = call_marker, .path = "/w/sapo_automatic.zig", .line = 195 },
+        .{ .kind = .@"return", .function = call_marker, .path = "/w/sapo_automatic.zig", .line = 9 },
+        .{ .kind = .call, .function = "bytes_sealed__2", .path = "/w/sapo_automatic.zig", .line = 196 },
+        .{ .kind = .failure, .function = "", .path = "", .line = 0 },
+    };
+    try testing.expectEqual(2, first_call(&trace));
+    try testing.expectEqual(0, first_call(trace[0..2]));
+    // A failure before the marker, as in the making of an argument, keeps each call.
+    try testing.expectEqual(0, first_call(&(trace[0..2].* ++ .{trace[7]} ++ trace[4..7].*)));
 }

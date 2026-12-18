@@ -27,6 +27,10 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "contract_places_many", .error_text = "sapo.Contract: modifies gives more than 16 places" },
     .{ .name = "contract_clause_parameters", .error_text = "sapo.Contract: modifies of the spec has 0 parameters, and must have 1" },
     .{ .name = "contract_requires_not_bool", .error_text = "sapo.Contract: requires of the spec gives a bool" },
+    .{ .name = "automatic_exclude_unknown", .error_text = "sapo.automatic: .exclude names halved, which the module does not declare" },
+    .{ .name = "automatic_slice_zero", .error_text = "sapo.automatic: .slice_len_max must be 1 or more" },
+    .{ .name = "automatic_and_proofs", .error_text = "sapo: the proof file declares the automatic set module outside pub const proofs; keep each proof of the file in the struct" },
+    .{ .name = "automatic_twice", .error_text = "sapo.automatic: two sets prove a function named doubled; exclude it from one of them" },
 };
 
 /// An example file: the count of its proofs, and the line that the report writes for each failure
@@ -38,6 +42,9 @@ pub const CheckedExample = struct {
     failures: []const []const u8,
     /// The lines of coverage that the report writes. A file with some runs with `.coverage`.
     coverage: []const []const u8 = &.{},
+    /// The proofs that do not give the result they expect, which make the run exit with 1. Only
+    /// an automatic proof has no `.should_fail` to give its failure.
+    failed: u32 = 0,
 };
 
 /// The examples of common tasks, as the README's table lists them.
@@ -98,6 +105,26 @@ pub const feature_examples = [_]CheckedExample{
     // A proof of std.unicode reads a table whose C literal holds a digit after an octal escape,
     // which CBMC misreads unless the driver writes the digit as an escape (design §7).
     .{ .file = "examples/std_unicode.zig", .proofs = 2, .failures = &.{"std/unicode.zig:1425:50: note: [index_out_of_bounds] index out of bounds\n"} },
+    // An automatic proof of each public function of a module. The report names each skipped
+    // function and the argument of each input, and the replay calls the proof of the set
+    // (decision 31).
+    .{
+        .file = "examples/automatic.zig",
+        .proofs = 5,
+        .failed = 2,
+        .failures = &.{
+            "sapo: automatic_larger: skipped, since it is generic\n",
+            "examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow\n",
+            " at argument 1 of average\n",
+            " at argument 2 of average\n",
+            "    in average at examples/automatic_bytes.zig:15\n    replay:",
+            "    sapo.replay(bytes.proof(\"average\"), &.{",
+            "sapo: automatic_duplicate: PROVED in ",
+            // A leak names the function, and an input of the allocator the line of its caller.
+            "examples/automatic_bytes.zig:41: error: [leak] the proof ends with memory that it allocated and did not free\n",
+            "    input bool = TRUE at examples/automatic_bytes.zig:43\n",
+        },
+    },
     // The report names the line that an assume keeps each input from, and the body that a
     // contract's stub replaces. A proof that checks a contract runs the steps of a goto program
     // (decision 30).

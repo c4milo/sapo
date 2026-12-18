@@ -79,6 +79,7 @@ pub fn run(context: *const Context, given: []const []const u8) !u8 {
 
 fn verify(context: *const Context, given: Arguments) !u8 {
     const c_text = try read_c(context, given) orelse return exit_unusable;
+    if (!try write_skipped(context, given, c_text)) return exit_unusable;
     const proofs = try read_proofs(context, given, c_text) orelse return exit_unusable;
     var arguments = given;
     arguments.architecture = try read_architecture(context, given, c_text) orelse return exit_unusable;
@@ -128,6 +129,21 @@ fn read_proofs(context: *const Context, arguments: Arguments, c_text: []const u8
         return null;
     }
     return proofs;
+}
+
+/// Writes each function of an automatic set that takes no proof, with the reason, when the
+/// arguments name no proof. Returns false when the C holds a list that sapo's root did not write.
+fn write_skipped(context: *const Context, arguments: Arguments, c_text: []const u8) !bool {
+    const skipped = manifest.skipped(context.arena, c_text) catch |failure| switch (failure) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            try context.errors.print("sapo: {s} holds no list of skipped functions ({s}); build it from sapo's proof root\n", .{ arguments.c_path, @errorName(failure) });
+            return false;
+        },
+    };
+    if (arguments.proofs.len > 0) return true;
+    for (skipped) |one| try context.out.print("sapo: {s}: skipped, since {s}\n", .{ one.name, one.reason });
+    return true;
 }
 
 /// The architecture that the C was built for, or null when the C names none that sapo proves.
@@ -356,6 +372,7 @@ test {
     _ = @import("replay.zig");
     _ = @import("report_verdict.zig");
     _ = @import("report_place.zig");
+    _ = @import("report_inputs.zig");
     _ = @import("coverage.zig");
     _ = report_coverage;
 }

@@ -82,7 +82,8 @@ does not compile counts as neither.
 - `src/sapo.zig`: the library a proof imports. `sapo_replay.zig` replays a failure natively,
   `sapo_proofs.zig` writes the manifest and exports the proofs, `sapo_contract.zig` holds stubs and
   contracts, `sapo_invariant.zig` holds loop invariants, `sapo_check.zig` names the C symbol of a
-  check, and `sapo_allocator.zig` holds `sapo.allocator`.
+  check, `sapo_allocator.zig` holds `sapo.allocator`, and `sapo_automatic.zig` makes the
+  automatic proofs of a module's public functions.
 - `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
   compiles each one and expects the error that `build.zig` names.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
@@ -104,7 +105,7 @@ does not compile counts as neither.
   proof with contracts, `cbmc_process.zig` stops a run at its time and memory limits,
   `memory.zig` reads the memory of a run, `memory_slots.zig` locks the slots of memory that every
   driver shares, `coverage.zig` runs CBMC's mode of coverage on a proof, `report_coverage.zig`
-  writes the lines that a proof reaches and the LCOV file, `report.zig` writes the report, `report_verdict.zig` gives each proof its
+  writes the lines that a proof reaches and the LCOV file, `report.zig` writes the report, `report_inputs.zig` writes the inputs of a failure, `report_verdict.zig` gives each proof its
   verdict, `report_place.zig` gives the place of each failed check, and `replay.zig` writes the
   test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
@@ -112,8 +113,8 @@ does not compile counts as neither.
   proofs of private functions in `pub const proofs`, `examples/architecture.zig` shows a proof
   whose result depends on the architecture, `examples/memory.zig` shows proofs over an
   allocator of `std`, `examples/allocator.zig` shows proofs over `sapo.allocator`,
-  `examples/coverage.zig` shows line coverage, and `examples/std_unicode.zig` shows proofs of
-  `std`. `zig build
+  `examples/coverage.zig` shows line coverage, `examples/std_unicode.zig` shows proofs of
+  `std`, and `examples/automatic.zig` shows automatic proofs of `examples/automatic_bytes.zig`. `zig build
   examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It
   also runs each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

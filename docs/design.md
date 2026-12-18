@@ -47,6 +47,16 @@
   description. The clauses of a contract do the same with their own prefixes (§9).
 - `src/root.zig` exports a pointer to each function of each stub of each proof, as
   `sapo_stub_original_<proof>_<index>` and `sapo_stub_replacement_<proof>_<index>` (§9).
+- A public constant `sapo.automatic(module, options)` of the proof file, or of its `proofs`, is a
+  set of automatic proofs (decision 31). Each function of the set that takes a proof gives a
+  manifest line `automatic_<function> ... automatic=<set>/<function>`, and an export
+  `sapo_automatic_<function>`.
+- `src/root.zig` exports `sapo_skipped`: one line for each function that a set skips, as
+  `automatic_<function>`, a tab, and the reason. The C defines no array of no bytes, so a file
+  with no skip has no definition of it, and the driver reads no skip.
+- An automatic proof calls the empty C function `sapo_argument_<n>` before it makes argument
+  `n`, and `sapo_argument_0` before it calls the function. The driver names each input after
+  the last marker before it, and an input after `sapo_argument_0` keeps its line.
 
 ## 3. The C that Zig 0.16.0 writes
 
@@ -77,7 +87,11 @@ each one. A Zig update must check each fact again.
 - The exported manifest is `struct arr_<...> const <C name> = {"<text>"};` when it holds fewer
   than 4096 bytes. From 4096 bytes, the C backend writes it as a list of characters, each one
   `'\x<hex>'` with one or two digits: `struct arr_<...> const <C name> = {{'\x70','\xa',...}};`.
-  A proof file of about 30 proofs passes 4096 bytes.
+  A proof file of about 30 proofs passes 4096 bytes. A byte of the text is itself, a simple
+  escape of C11 §6.4.4.4, or an octal escape of three digits. The simple escapes are `\a`, `\b`,
+  `\t`, `\n`, `\v`, `\f`, `\r`, `\"`, `\'`, `\?` and `\\`.
+- An exported array of no bytes has no definition: the C declares it alone, as
+  `zig_extern struct arr_<...> const <name>;`.
 - A string literal is a line `static <type> __anon_<n> = {"<text>"};`.
 - An extern keeps its Zig name. An extern whose name starts with `__` takes the prefix `zig_e_`
   and an asm label that CBMC does not follow, so sapo's externs do not start with `__`.
@@ -268,6 +282,8 @@ gives the proof the values that CBMC chose, and the proof runs natively under `z
   for a Zig safety check, an assert or a contract's `ensures`. CBMC's own checks, such as a
   pointer check or an unwinding assertion, are not in the native code. Inline assembly runs there
   as the CPU runs it.
+- The replay of an automatic proof calls `<set>.proof("<function>")`, the body of the proof. A
+  marker of an argument does nothing in a native build.
 - `add_replays` builds the proof file's tests for the host in Debug and runs them.
 - In a replay, `sapo.allocator` takes each allocation that does not fail from
   `std.testing.allocator`. That allocator panics at a double free, and fails the test at a free

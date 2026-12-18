@@ -58,6 +58,13 @@ fn index_of(index: u8) u8 {
 
 const count_invariant = sapo.loop_invariant(count, small, .{ .values = &.{"index"} });
 
+/// A module of one function, for the cases of automatic proofs.
+const Module = struct {
+    pub fn doubled(value: u8) u8 {
+        return twice(value);
+    }
+};
+
 const cases = struct {
     pub const memory_zero = struct {
         pub fn proof_a() void {}
@@ -203,4 +210,24 @@ const cases = struct {
             return counter.*;
         }
     });
+
+    pub const automatic_exclude_unknown = struct {
+        pub const module = sapo.automatic(Module, .{ .exclude = &.{"halved"} });
+    };
+
+    pub const automatic_slice_zero = struct {
+        pub const module = sapo.automatic(Module, .{ .slice_len_max = 0 });
+    };
+
+    pub const automatic_and_proofs = struct {
+        pub const module = sapo.automatic(Module, .{});
+        pub const proofs = struct {
+            pub fn proof_a() void {}
+        };
+    };
+
+    pub const automatic_twice = struct {
+        pub const first = sapo.automatic(Module, .{});
+        pub const second = sapo.automatic(Module, .{});
+    };
 };

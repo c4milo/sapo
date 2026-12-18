@@ -31,6 +31,10 @@ pub const Proof = struct {
     /// The C contract of the function that the proof checks. The driver makes it from the C after
     /// it rewrites it.
     function_contract: ?@import("contract_check.zig").FunctionContract = null,
+    /// For an automatic proof (decision 31), the name of its set in the proof file, and the name
+    /// of the function that it calls. Both are empty for each other proof.
+    automatic_set: []const u8 = "",
+    automatic_function: []const u8 = "",
     /// The `-D` macros that turn on the proof's stubs. The manifest does not hold them: the
     /// driver reads them from the C after it parses the manifest.
     defines: []const []const u8 = &.{},
@@ -64,6 +68,29 @@ pub fn parse(arena: Allocator, c_text: []const u8) Error![]Proof {
         try proofs.append(arena, try parse_entry(arena, entry));
     }
     return proofs.items;
+}
+
+/// A function of an automatic set that takes no proof, and why (decision 31).
+pub const Skipped = struct {
+    name: []const u8,
+    reason: []const u8,
+};
+
+/// The functions that `sapo_skipped` lists. The C defines no array of no bytes, so a C file that
+/// does not define it lists none.
+pub fn skipped(arena: Allocator, c_text: []const u8) Error![]const Skipped {
+    const text = exported_bytes(arena, c_text, "sapo_skipped") catch |failure| switch (failure) {
+        error.ManifestMissing => return &.{},
+        else => return failure,
+    };
+    var found: std.ArrayList(Skipped) = .empty;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        const tab = std.mem.indexOfScalar(u8, line, '\t') orelse return error.ManifestMalformed;
+        try found.append(arena, .{ .name = line[0..tab], .reason = line[tab + 1 ..] });
+    }
+    return found.items;
 }
 
 /// The architecture that the C was built for: the Zig name of the target's CPU architecture,
@@ -126,8 +153,8 @@ fn characters(arena: Allocator, list: []const u8) Error![]const u8 {
     return out.items;
 }
 
-/// The bytes of a C string literal's body. The manifest holds only the escapes `\n`, `\"` and
-/// `\\`, and octal escapes.
+/// The bytes of a C string literal's body. Zig 0.16.0's C backend writes a byte as itself, as one
+/// of the simple escapes of C11 §6.4.4.4, or as an octal escape of three digits.
 fn unescape(arena: Allocator, literal: []const u8) Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     var index: usize = 0;
@@ -139,8 +166,8 @@ fn unescape(arena: Allocator, literal: []const u8) Error![]const u8 {
         index += 1;
         if (index == literal.len) return error.ManifestMalformed;
         switch (literal[index]) {
-            'n' => try out.append(arena, '\n'),
-            '"', '\\' => try out.append(arena, literal[index]),
+            '"', '\'', '?', '\\' => try out.append(arena, literal[index]),
+            'a', 'b', 't', 'n', 'v', 'f', 'r' => try out.append(arena, simple_escape(literal[index])),
             '0'...'7' => {
                 const end = @min(index + 3, literal.len);
                 const value = std.fmt.parseInt(u8, literal[index..end], 8) catch return error.ManifestMalformed;
@@ -151,6 +178,20 @@ fn unescape(arena: Allocator, literal: []const u8) Error![]const u8 {
         }
     }
     return out.items;
+}
+
+/// The byte that the simple escape `\<letter>` of C11 §6.4.4.4 stands for.
+fn simple_escape(letter: u8) u8 {
+    return switch (letter) {
+        'a' => 0x07,
+        'b' => 0x08,
+        't' => '\t',
+        'n' => '\n',
+        'v' => 0x0b,
+        'f' => 0x0c,
+        'r' => '\r',
+        else => unreachable,
+    };
 }
 
 fn parse_entry(arena: Allocator, entry: []const u8) Error!Proof {
@@ -171,7 +212,12 @@ fn parse_field(arena: Allocator, proof: *Proof, field: []const u8) Error!void {
         proof.namespace = value;
     } else if (value_of(field, "stubs=")) |value| {
         proof.stubs = try parse_number(value);
-    } else if (value_of(field, "memory_mib=")) |value| {
+    } else return parse_other_field(arena, proof, field);
+}
+
+/// Reads one field of a manifest entry that `parse_field` does not read.
+fn parse_other_field(arena: Allocator, proof: *Proof, field: []const u8) Error!void {
+    if (value_of(field, "memory_mib=")) |value| {
         proof.memory_mib = try parse_optional_number(value);
     } else if (value_of(field, "object_bits=")) |value| {
         proof.object_bits = try parse_optional_number(value);
@@ -181,6 +227,11 @@ fn parse_field(arena: Allocator, proof: *Proof, field: []const u8) Error!void {
         proof.loop_invariants = try parse_invariants(arena, value);
     } else if (value_of(field, "contract=")) |value| {
         proof.contract_places = try parse_places(value);
+    } else if (value_of(field, "automatic=")) |value| {
+        const slash = std.mem.indexOfScalar(u8, value, '/') orelse return error.ManifestMalformed;
+        if (slash == 0 or slash + 1 == value.len) return error.ManifestMalformed;
+        proof.automatic_set = value[0..slash];
+        proof.automatic_function = value[slash + 1 ..];
     } else return error.ManifestMalformed;
 }
 
@@ -378,4 +429,57 @@ test "characters refuses an item that is not a character constant of one or two 
     try testing.expectError(error.ManifestMalformed, characters(arena, "'\\x+1'"));
     try testing.expectError(error.ManifestMalformed, characters(arena, "'\\x61'x"));
     try testing.expectError(error.ManifestMalformed, characters(arena, "'\\x61x"));
+}
+
+test "parse reads the set and the function of an automatic proof" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const proof = try parse_entry(arena, "automatic_isDigit unwind=8 automatic=ascii/isDigit");
+    try testing.expectEqualStrings("ascii", proof.automatic_set);
+    try testing.expectEqualStrings("isDigit", proof.automatic_function);
+    try testing.expectEqual(8, proof.unwind);
+    inline for (.{ "automatic=ascii", "automatic=/isDigit", "automatic=ascii/" }) |field| {
+        try testing.expectError(error.ManifestMalformed, parse_entry(arena, "automatic_isDigit " ++ field));
+    }
+}
+
+test "unescape reads each byte of a literal that the C backend writes" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // Zig 0.16.0 writes the bytes 0 to 255 as this literal. A line break here is no byte of it.
+    const lines =
+        \\\000\001\002\003\004\005\006\a\b\t\n\v\f\r\016\017\020\021\022\023\024\025\026
+        \\\027\030\031\032\033\034\035\036\037 !\"#$%&\'()*+,-./0123456789:;<=>\?@ABCDEFGH
+        \\IJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\177\200\201\202\203\204
+        \\\205\206\207\210\211\212\213\214\215\216\217\220\221\222\223\224\225\226\227\230
+        \\\231\232\233\234\235\236\237\240\241\242\243\244\245\246\247\250\251\252\253\254
+        \\\255\256\257\260\261\262\263\264\265\266\267\270\271\272\273\274\275\276\277\300
+        \\\301\302\303\304\305\306\307\310\311\312\313\314\315\316\317\320\321\322\323\324
+        \\\325\326\327\330\331\332\333\334\335\336\337\340\341\342\343\344\345\346\347\350
+        \\\351\352\353\354\355\356\357\360\361\362\363\364\365\366\367\370\371\372\373\374
+        \\\375\376\377
+    ;
+    const literal = try std.mem.replaceOwned(u8, arena, lines, "\n", "");
+    const bytes = try unescape(arena, literal);
+    try testing.expectEqual(256, bytes.len);
+    for (bytes, 0..) |byte, index| try testing.expectEqual(index, byte);
+}
+
+test "skipped reads each function and its reason, and none when the C defines no list" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const c_text =
+        \\#define root_sapo_skipped__217 sapo_skipped
+        \\struct arr_44_u8_3 const root_sapo_skipped__217 = {"automatic_a\tit is generic\nautomatic_b\tit returns a type\n"};
+    ;
+    const found = try skipped(arena, c_text);
+    try testing.expectEqual(2, found.len);
+    try testing.expectEqualStrings("automatic_a", found[0].name);
+    try testing.expectEqualStrings("it is generic", found[0].reason);
+    try testing.expectEqualStrings("it returns a type", found[1].reason);
+    try testing.expectEqual(0, (try skipped(arena, "#define root_sapo_skipped__217 sapo_skipped\nzig_extern struct arr_0_u8_1 const sapo_skipped;\n")).len);
+    try testing.expectError(error.ManifestMalformed, skipped(arena, "#define root_sapo_skipped__9 sapo_skipped\nstruct a const root_sapo_skipped__9 = {\"no tab\\n\"};\n"));
 }

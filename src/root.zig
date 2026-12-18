@@ -14,6 +14,10 @@ pub const sapo_proof_root = true;
 const manifest_text = sapo.manifest(proofs);
 export const sapo_manifest: [manifest_text.len]u8 = manifest_text[0..manifest_text.len].*;
 
+/// Each function of an automatic set that takes no proof, with the reason (decision 31).
+const skipped_text = sapo.skipped(proofs);
+export const sapo_skipped: [skipped_text.len]u8 = skipped_text[0..skipped_text.len].*;
+
 /// The architecture the build compiles the proofs for. The driver gives CBMC the same one
 /// (decision 7).
 const architecture_text = @tagName(builtin.cpu.arch);

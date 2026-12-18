@@ -338,6 +338,7 @@ pub fn build(b: *std.Build) void {
         .{ .file = "examples/replay.zig", .test_name = "replay proof_value_is_not_seven", .panic = "panic: sapo.assert: the value is not 7" },
         .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_below_high_fails", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
         .{ .file = "examples/private.zig", .test_name = "replay proof_sum_narrow_overflows", .panic = "panic: integer overflow" },
+        .{ .file = "examples/automatic.zig", .test_name = "replay automatic_average", .panic = "panic: integer overflow" },
     };
     for (replays) |replay| {
         const tests = replay_tests(b, module, .{ .root_source_file = b.path(replay.file) }, &.{replay.test_name});
@@ -377,8 +378,9 @@ fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.S
         const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .architecture = architecture, .coverage = example.coverage.len > 0 });
         for (example.failures) |failure| run.addCheck(.{ .expect_stdout_match = failure });
         for (example.coverage) |line| run.addCheck(.{ .expect_stdout_match = line });
-        const summary = b.fmt("sapo: {d} of {d} proofs gave the result they expect\n", .{ example.proofs, example.proofs });
+        const summary = b.fmt("sapo: {d} of {d} proofs gave the result they expect\n", .{ example.proofs - example.failed, example.proofs });
         run.addCheck(.{ .expect_stdout_match = summary });
+        if (example.failed > 0) run.addCheck(.{ .expect_term = .{ .exited = 1 } });
         examples_step.dependOn(&run.step);
     }
 }

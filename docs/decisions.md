@@ -876,7 +876,38 @@ The alternatives refused:
 
 ## 31. Automatic proofs of a module's public functions (2026-12-18)
 
-**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+**Ruled** on 2026-12-18. The owner took the proposed answer of rulings 1 to 4 at its end.
+`src/sapo_automatic.zig` makes the proofs, and [`examples/automatic.zig`](../examples/automatic.zig)
+proves [`examples/automatic_bytes.zig`](../examples/automatic_bytes.zig) with one declaration.
+
+What the build does:
+
+- `sapo.automatic(module, options)` gives a type. A proof file declares it as `pub const <set>`,
+  in the file or in its `pub const proofs`. Each proof's line of the manifest ends
+  `automatic=<set>/<function>`.
+- The proof root exports `sapo_skipped`: a line for each function that a set skips, with the
+  reason. The driver writes `sapo: automatic_<function>: skipped, since <reason>` before the
+  proofs, when the arguments name no proof. A skipped function is not a proof of the count.
+- Before it makes argument `n`, the proof calls the empty C function `sapo_argument_<n>`, and it
+  calls `sapo_argument_0` before the call. The report names an input after a marker of an
+  argument as `at argument <n> of <function>`. An input after the call, such as one of
+  `sapo.allocator`, keeps the line of its caller.
+- The proof is sapo's code. So the calls of a failure end at the function, and a leak names the
+  line of the function's declaration.
+- The replay test calls `<set>.proof("<function>")`.
+- `.exclude` excludes each alias of the names that it gives. These stop the build with an error:
+  a name of `.exclude` that the module does not declare, two sets that prove one name,
+  `.slice_len_max = 0`, and a set outside the `proofs` of a file that declares `proofs`.
+
+Zig 0.16.0 makes a function generic when it returns a type or takes a `comptime` parameter. The
+reason of the first is "it returns a type", and of the second "it is generic".
+
+On 2026-12-18, the build ran a set of `std.ascii` on the machine of the spike. It gave 27 proofs
+in 25 s: 24 PROVED and 3 FAILED. The 4 leaks of the spike are gone, since the proof frees a
+returned slice. The failures are the precondition of `lowerString` and of `upperString`, and the
+overflow of `findIgnoreCasePosLinear`.
+
+The proposal follows.
 
 A user writes each proof of sapo by hand. Kani's `autoharness` writes a harness for each function
 whose arguments it can make, and checks that no input makes the function panic. sapo can do the

@@ -81,6 +81,7 @@ const sapo_contract = @import("sapo_contract.zig");
 const sapo_check = @import("sapo_check.zig");
 const sapo_invariant = @import("sapo_invariant.zig");
 const sapo_allocator = @import("sapo_allocator.zig");
+const sapo_automatic = @import("sapo_automatic.zig");
 const proof_build = sapo_replay.proof_build;
 const replay_next = sapo_replay.replay_next;
 
@@ -102,6 +103,11 @@ pub const manifest = sapo_proofs.manifest;
 /// memory. In a replay, its memory comes from `std.testing.allocator` (decision 26).
 pub const allocator = sapo_allocator.allocator;
 pub const export_proofs = sapo_proofs.export_proofs;
+pub const skipped = sapo_proofs.skipped;
+/// A set of automatic proofs: one proof for each public function of a module, which calls it with
+/// any value for each parameter (decision 31).
+pub const automatic = sapo_automatic.Automatic;
+pub const AutomaticOptions = sapo_automatic.AutomaticOptions;
 
 extern fn sapo_nondet_bool() bool;
 extern fn sapo_nondet_u8() u8;
@@ -366,4 +372,5 @@ test {
     _ = sapo_check;
     _ = sapo_invariant;
     _ = sapo_allocator;
+    _ = sapo_automatic;
 }

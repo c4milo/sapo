@@ -7,6 +7,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const checks = @import("checks.zig");
+const manifest = @import("manifest.zig");
 
 /// The values that the test writes on one line.
 pub const values_per_line = 8;
@@ -41,13 +42,19 @@ pub fn values_of(arena: Allocator, trace: []const cbmc.Step) Allocator.Error!?[]
     return values.items;
 }
 
-/// Writes the test that replays `values` for the proof `name`. A proof in the struct `namespace`
-/// of the proof file is `<namespace>.<name>` in the call (decision 18).
-pub fn write(out: *Io.Writer, name: []const u8, namespace: []const u8, values: []const u64) Io.Writer.Error!void {
+/// Writes the test that replays `values` for `proof`. A proof in the struct `namespace` of the
+/// proof file is `<namespace>.<name>` in the call (decision 18), and an automatic proof is
+/// `<set>.proof("<function>")` (decision 31).
+pub fn write(out: *Io.Writer, proof: manifest.Proof, values: []const u64) Io.Writer.Error!void {
     try out.print("    replay: add this test to the proof file, and run it with zig test:\n", .{});
-    try out.print("test \"replay {s}\" {{\n", .{name});
-    const separator = if (namespace.len == 0) "" else ".";
-    try out.print("    sapo.replay({s}{s}{s}, &.{{", .{ namespace, separator, name });
+    try out.print("test \"replay {s}\" {{\n", .{proof.name});
+    const separator = if (proof.namespace.len == 0) "" else ".";
+    try out.print("    sapo.replay({s}{s}", .{ proof.namespace, separator });
+    if (proof.automatic_set.len == 0) {
+        try out.print("{s}, &.{{", .{proof.name});
+    } else {
+        try out.print("{s}.proof(\"{s}\"), &.{{", .{ proof.automatic_set, proof.automatic_function });
+    }
     if (values.len <= values_per_line) {
         try write_one_line(out, values);
     } else {
@@ -96,7 +103,7 @@ test "values_of reads each nondet value in order, and nothing else" {
 test "write gives a short replay one line, and a long one a line for each eight values" {
     var buffer: [1024]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);
-    try write(&out, "proof_a", "", &.{ 0x80000000, 0x1 });
+    try write(&out, .{ .name = "proof_a", .unwind = null, .should_fail = false }, &.{ 0x80000000, 0x1 });
     try testing.expectEqualStrings(
         \\    replay: add this test to the proof file, and run it with zig test:
         \\test "replay proof_a" {
@@ -105,7 +112,7 @@ test "write gives a short replay one line, and a long one a line for each eight 
         \\
     , out.buffered());
     out = .fixed(&buffer);
-    try write(&out, "proof_b", "", &.{ 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+    try write(&out, .{ .name = "proof_b", .unwind = null, .should_fail = false }, &.{ 1, 2, 3, 4, 5, 6, 7, 8, 9 });
     try testing.expectEqualStrings(
         \\    replay: add this test to the proof file, and run it with zig test:
         \\test "replay proof_b" {
@@ -138,11 +145,32 @@ test "replays takes Zig's checks, asserts and ensures, and leaves out CBMC's own
 test "write calls a proof of the struct proofs through the struct" {
     var buffer: [256]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);
-    try write(&out, "proof_secret", "proofs", &.{0x7});
+    try write(&out, .{ .name = "proof_secret", .unwind = null, .should_fail = false, .namespace = "proofs" }, &.{0x7});
     try testing.expectEqualStrings(
         \\    replay: add this test to the proof file, and run it with zig test:
         \\test "replay proof_secret" {
         \\    sapo.replay(proofs.proof_secret, &.{ 0x7 });
+        \\}
+        \\
+    , out.buffered());
+}
+
+test "write calls an automatic proof through the proof of its set" {
+    var buffer: [256]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    const proof: manifest.Proof = .{
+        .name = "automatic_average",
+        .unwind = 8,
+        .should_fail = false,
+        .namespace = "proofs",
+        .automatic_set = "bytes",
+        .automatic_function = "average",
+    };
+    try write(&out, proof, &.{ 0x80, 0x80 });
+    try testing.expectEqualStrings(
+        \\    replay: add this test to the proof file, and run it with zig test:
+        \\test "replay automatic_average" {
+        \\    sapo.replay(proofs.bytes.proof("average"), &.{ 0x80, 0x80 });
         \\}
         \\
     , out.buffered());
