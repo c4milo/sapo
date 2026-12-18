@@ -12,8 +12,8 @@ input, or refutes with one input. An integer overflow, an index out of bounds, a
 `unreachable` and a `std.debug.assert` are each a property, and so is each `sapo.assert`. A proof
 needs no assertion to find a crash.
 
-sapo has no release yet, and its version is 0.0.0. It needs Zig 0.16.0 and CBMC. It was written
-against CBMC 6.11.0. A commit that changes a verdict, a check name or the report marks its subject
+The latest release is [v0.1.0](https://github.com/c4milo/sapo/releases/tag/v0.1.0). sapo needs
+Zig 0.16.0 and CBMC. It was written against CBMC 6.11.0. A commit that changes a verdict, a check name or the report marks its subject
 with `!`.
 
 - [A first proof](#a-first-proof)
@@ -112,10 +112,11 @@ fails at the `std.debug.assert`.
 2. Add sapo to `build.zig.zon`:
 
    ```sh
-   zig fetch --save=sapo git+https://github.com/c4milo/sapo#<commit>
+   zig fetch --save=sapo git+https://github.com/c4milo/sapo#v0.1.0
    ```
 
-   Then add `.lazy = true` to the entry that the command wrote. A build that does not ask for the
+   The command writes the commit of the tag `v0.1.0`. Name a commit in place of the tag to take a
+   later one. Then add `.lazy = true` to the entry that the command wrote. A build that does not ask for the
    proofs then does not fetch sapo:
 
    ```zig
