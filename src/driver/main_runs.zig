@@ -206,6 +206,7 @@ fn half_of_machine() ?u32 {
 // Tests.
 
 const testing = std.testing;
+const preprocess = @import("preprocess.zig");
 
 test "memory_limits lowers the default limit to the total, and refuses a limit over the total" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -252,6 +253,7 @@ test "Runs holds the slots of a run until its release, and waits for slots that 
     // /bin/sh runs the preprocessed empty file as a script, and exits at once.
     const options: cbmc.Options = .{
         .program = "/bin/sh",
+        .preprocessor = try preprocess.write_test_program(arena, testing.io, root),
         .c_path = try std.fs.path.join(arena, &.{ root, "empty.c" }),
         .zig_lib = root,
         .entry = "sapo_proof_a",
@@ -335,7 +337,14 @@ test "start_runs waits for the slots of the first run, and stops at a later run 
     var errors: Io.Writer = .fixed(&errors_buffer);
     const context: main.Context = .{ .arena = arena, .io = testing.io, .out = &out, .errors = &errors, .features = .{} };
     // /bin/sh runs the preprocessed empty file as a script, and exits at once.
-    const arguments: main.Arguments = .{ .c_path = "p.c", .zig_lib = root, .memory_slots = path, .cbmc_program = "/bin/sh", .memory_mib = memory_slots.slot_mib };
+    const arguments: main.Arguments = .{
+        .c_path = "p.c",
+        .zig_lib = root,
+        .memory_slots = path,
+        .cbmc_program = "/bin/sh",
+        .memory_mib = memory_slots.slot_mib,
+        .preprocessor = try preprocess.write_test_program(arena, testing.io, root),
+    };
     const proof: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false };
     var runs: Runs = try .init(arena, testing.io, 2, 2, &slots);
     runs.wait_tries_max = test_wait_tries_max;
@@ -363,8 +372,8 @@ test "Runs runs up to jobs programs at once, and gives each result by its index"
     const arena = arena_state.allocator();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    // gcc passes the text through, and /bin/sh runs the preprocessed file in place of CBMC's C as
-    // a script: each run waits 1 s.
+    // The preprocessor of the tests passes the text through, and /bin/sh runs the preprocessed
+    // file in place of CBMC's C as a script: each run waits 1 s.
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "wait.c", .data = "sleep 1\n" });
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const script = try std.fs.path.join(arena, &.{ root, "wait.c" });
@@ -372,12 +381,13 @@ test "Runs runs up to jobs programs at once, and gives each result by its index"
     var slots: memory_slots.Slots = try .open(testing.io, try std.fs.path.join(arena, &.{ root, "slots" }), count * cbmc.memory_mib_default);
     defer slots.close(testing.io);
     var runs: Runs = try .init(arena, testing.io, count, count, &slots);
+    const preprocessor = try preprocess.write_test_program(arena, testing.io, root);
     const started = Io.Timestamp.now(testing.io, .awake);
     for (0..count) |index| {
         try testing.expect(try runs.take_memory(cbmc.memory_mib_default));
         // Each run writes the preprocessed file of its own proof, as the proofs of one C file do.
         const entry = try std.fmt.allocPrint(arena, "sapo_proof_{d}", .{index});
-        runs.start(.{ .program = "/bin/sh", .c_path = script, .zig_lib = root, .entry = entry, .features = .{} });
+        runs.start(.{ .program = "/bin/sh", .preprocessor = preprocessor, .c_path = script, .zig_lib = root, .entry = entry, .features = .{} });
     }
     for (0..count) |index| {
         const proved = try runs.finish(index);

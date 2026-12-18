@@ -508,9 +508,9 @@ How the script builds a bundle:
   `bundle check` runs it on the three machines, on each push to main and each pull request, with
   no cache of packages, so each run downloads the bundle as a user's first build does.
 
-A bundle holds no C preprocessor. The driver runs `gcc -E` to read the C (decision 24), so a Linux
-host needs gcc, and a macOS host needs Xcode's command line tools. The driver checks that `gcc`
-starts before the first proof (design §7).
+A bundle holds no C preprocessor. The `zig cc` of the build reads the C (decision 25), so a host
+needs no gcc. The driver checks that its `gcc`, which runs `zig cc`, starts before the first proof
+(design §7).
 
 The alternatives refused:
 
@@ -526,6 +526,10 @@ The alternatives refused:
 - Bundles for x86-64 macOS and for Windows. The owner chose the three machines above.
 
 ## 24. The driver runs the C preprocessor, without `-m64` (2026-12-18)
+
+Decision 25 amends this decision on the same day. The driver still runs its own step with CBMC's
+arguments, but `zig cc` is the preprocessor, through a `gcc` that the driver writes. So the C no
+longer keeps the macros of its host.
 
 Before, CBMC 6.11.0 ran `gcc -E` itself, because the driver passes `--os linux`. For `--arch
 x86_64` it gives gcc `-m64`, and a gcc for arm64 refuses that flag. So on an arm64 Linux host,
@@ -561,3 +565,50 @@ The alternatives refused:
   gcc's now. That can change a verdict on x86-64 Linux, and sapo did not measure it.
 - Proofs for the host's architecture alone. The default architecture would change with the host,
   so the same proof would check another program.
+
+## 25. `zig cc` reads the C, through a `gcc` that the driver writes (2026-12-18)
+
+Decision 24 fixed the C of each proof, but not the C of CBMC's own library. CBMC, goto-cc and
+goto-instrument 6.11.0 run `gcc -E` on their models of the C library, such as `memset` and
+`memcpy`, and on the C library of DFCC. They give that gcc `-m64` for `--arch x86_64` too. On arm64
+Linux, CBMC then said `no body for callee memset`, and goto-instrument stopped. The first run of
+the workflow `examples` found it. They also run gcc twice in each run to learn its version.
+
+Now the driver writes `zig-cc/gcc` into its work directory: a shell script that runs `zig cc
+-target <architecture>-linux-gnu` with its arguments. The driver puts that directory first on the
+PATH of each step, and runs the script for its own step too (design §7). `add_proofs` gives the
+driver `--zig`, the zig that runs the build.
+
+- No step runs the host's gcc, so a host needs no gcc and no Xcode command line tools. The
+  workflow `examples` and `tools/bundle_check.sh` put a gcc that fails first on PATH, and each
+  proof passes.
+- The C is the same on each host, because `zig cc` holds the headers of each target. The C of an
+  x86-64 proof no longer sees `__aarch64__` on an arm64 host.
+- CBMC needs answers to its version probes. On x86-64 Linux, with `zig cc` for the C and no gcc
+  for the probes, CBMC could not parse `zig_f16` in any proof. The driver's `gcc` answers the
+  probes too.
+
+Before the change, `tools/preprocessor_compare.py` of commit a0801c5 ran each `sapo verify`
+command of `zig build examples` three ways: with the host's gcc, with a gcc that drops `-m64`, and
+with a gcc that runs `zig cc`. Runs 50232097339 and 50233583122 of the workflow `preprocessor
+compare` compared the second and the third way on 30 runs of each machine:
+
+| Machine | Reports that differ | What differs |
+| --- | --- | --- |
+| x86-64 Linux | 2 | the inputs of two varint counterexamples |
+| arm64 Linux | 4 | the inputs of two varint counterexamples, and the order of two failed properties in two runs of `loop_invariant.zig` |
+| arm64 macOS | 2 | the inputs of one varint counterexample, and the order of two failed properties |
+
+Each proof gave the same verdict, and each failed property the same line. The C text differs, so
+the solver reads another formula and can give other inputs. The host's gcc failed 13 of the 30
+runs on arm64 Linux, for the reason above. The tool and its workflow left with this change.
+
+A report can change for the same proof: the inputs of a counterexample, and the order of the
+failed properties.
+
+The alternatives refused:
+
+- A `gcc` first on PATH that drops `-m64` and runs the host's gcc. It worked on each machine, but
+  each host still needed gcc, and the C still took the macros of its host.
+- The host's gcc for the version probes and `zig cc` for the C. The probes then describe a compiler
+  that does not read the C.

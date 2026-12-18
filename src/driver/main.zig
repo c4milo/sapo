@@ -17,6 +17,7 @@ const main_runs = @import("main_runs.zig");
 const main_arguments = @import("main_arguments.zig");
 const main_programs = @import("main_programs.zig");
 const memory_slots = @import("memory_slots.zig");
+const preprocess = @import("preprocess.zig");
 const Runs = main_runs.Runs;
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
@@ -38,6 +39,9 @@ pub const Context = struct {
     errors: *Io.Writer,
     /// The CPU features that `main` read once when the driver started, for stdx's json decoder.
     features: CpuFeatures,
+    /// The driver's environment, which the environment of each step extends. Null gives each step
+    /// PATH alone.
+    environ_map: ?*const std.process.Environ.Map = null,
 };
 
 pub fn main(init: std.process.Init) !void {
@@ -53,6 +57,7 @@ pub fn main(init: std.process.Init) !void {
         .out = &out.interface,
         .errors = &errors.interface,
         .features = .detect(),
+        .environ_map = init.environ_map,
     };
     const status = try run(&context, if (all_arguments.len == 0) all_arguments else all_arguments[1..]);
     try errors.interface.flush();
@@ -79,7 +84,22 @@ fn verify(context: *const Context, given: Arguments) !u8 {
     var locator = try locator_of(context, arguments);
     const rewritten_path = try write_rewritten(context, arguments, &locator, c_text, proofs) orelse
         return exit_unusable;
+    arguments.preprocessor = try preprocess.write_program(context.arena, context.io, work_of(arguments), arguments.zig_program, arguments.architecture);
+    arguments.environ_map = try steps_environ(context, arguments.preprocessor);
     return run_proofs(context, arguments, &locator, rewritten_path, proofs);
+}
+
+/// The directory of the driver's files: `--work`, else the directory of the C.
+fn work_of(arguments: Arguments) []const u8 {
+    return arguments.work orelse (std.fs.path.dirname(arguments.c_path) orelse ".");
+}
+
+/// The environment of each step: the driver's, with the directory of `preprocessor` first on PATH.
+fn steps_environ(context: *const Context, preprocessor: []const u8) Allocator.Error!*const std.process.Environ.Map {
+    var empty: std.process.Environ.Map = .init(context.arena);
+    const environ = try context.arena.create(std.process.Environ.Map);
+    environ.* = try preprocess.environ_of(context.arena, context.environ_map orelse &empty, preprocessor);
+    return environ;
 }
 
 /// The C of the proof build, or null when the driver cannot read it.
@@ -142,7 +162,7 @@ fn write_rewritten(
     proofs: []manifest.Proof,
 ) !?[]const u8 {
     const arena = context.arena;
-    const work = arguments.work orelse (std.fs.path.dirname(arguments.c_path) orelse ".");
+    const work = work_of(arguments);
     const rewritten_path = try std.fs.path.join(arena, &.{ work, "proofs.sapo.c" });
     const stubbed = stubs.resolve(arena, c_text, proofs) catch |failure| {
         try context.errors.print("sapo: {s} holds no pointer to a function of a stub ({s}); build it from sapo's proof root\n", .{ arguments.c_path, @errorName(failure) });
@@ -215,7 +235,7 @@ fn check_programs(context: *const Context, arguments: Arguments, rewritten_path:
     const options = try context.arena.alloc(cbmc.Options, selected.len);
     for (selected, options) |proof, *one| one.* = try cbmc_options(context.arena, arguments, context.features, rewritten_path, proof);
     var buffer: [main_programs.programs_max]main_programs.Program = undefined;
-    return main_programs.check(context.arena, context.io, context.errors, main_programs.needed(options, &buffer));
+    return main_programs.check(context.arena, context.io, context.errors, arguments.environ_map, main_programs.needed(options, &buffer));
 }
 
 /// The proofs to run: those that `wanted` names, or each one when it names none.
@@ -243,6 +263,8 @@ pub fn cbmc_options(
 ) Allocator.Error!cbmc.Options {
     return .{
         .program = arguments.cbmc_program,
+        .preprocessor = arguments.preprocessor,
+        .environ_map = arguments.environ_map,
         .c_path = c_path,
         .zig_lib = arguments.zig_lib,
         .architecture = arguments.architecture,
@@ -337,7 +359,7 @@ test "run stops before the first proof when a program that the proofs need does 
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "proofs.c", .data = c_text });
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     var out_buffer: [256]u8 = undefined;
-    var errors_buffer: [512]u8 = undefined;
+    var errors_buffer: [1024]u8 = undefined;
     var out: Io.Writer = .fixed(&out_buffer);
     var errors: Io.Writer = .fixed(&errors_buffer);
     const context: Context = .{ .arena = arena, .io = testing.io, .out = &out, .errors = &errors, .features = .{} };
@@ -349,8 +371,13 @@ test "run stops before the first proof when a program that the proofs need does 
         "--cbmc=/no/such/cbmc",
     });
     try testing.expectEqual(exit_unusable, status);
-    // The line about CBMC comes first. A host with no gcc adds a line about gcc after it.
-    try testing.expectStringStartsWith(errors.buffered(), "sapo: cannot run /no/such/cbmc (FileNotFound). " ++ main_programs.cbmc_hint ++ "\n");
+    // The line about CBMC comes first. The driver's gcc finds no zig on a PATH that holds its own
+    // directory alone, so a line about it follows.
+    const lines = errors.buffered();
+    const cbmc_line = "sapo: cannot run /no/such/cbmc (FileNotFound). " ++ main_programs.cbmc_hint ++ "\n";
+    try testing.expectStringStartsWith(lines, cbmc_line);
+    const preprocessor_line = try std.mem.concat(arena, u8, &.{ "sapo: ", root, "/zig-cc/gcc --version failed. ", main_programs.preprocessor_hint, "\n" });
+    try testing.expectEqualStrings(preprocessor_line, lines[cbmc_line.len..]);
     try testing.expectEqual(0, out.buffered().len);
 }
 

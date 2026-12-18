@@ -45,6 +45,11 @@ pub const Architecture = enum {
 pub const Options = struct {
     /// The CBMC program, a name on PATH or a path.
     program: []const u8 = "cbmc",
+    /// The preprocessor: the driver's `gcc`, which `preprocess.write_program` writes.
+    preprocessor: []const u8 = preprocess.program_name,
+    /// The environment of each step, with the directory of the driver's `gcc` first on PATH
+    /// (decision 25). Null gives each step the driver's own environment.
+    environ_map: ?*const std.process.Environ.Map = null,
     c_path: []const u8,
     /// The directory that holds `zig.h`, which the C includes.
     zig_lib: []const u8,
@@ -467,18 +472,17 @@ test "run stops a program that runs past its time, and names the time limit" {
     const arena = arena_state.allocator();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    // /bin/sh runs the preprocessed file in place of CBMC's C as a script, and reads each line
-    // that gcc writes as a comment. Only the preprocessor makes the macro a command, which waits
-    // far past the limit.
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "hang.c", .data = "WAIT\n" });
+    // /bin/sh runs the preprocessed file in place of CBMC's C as a script. The C exits at once,
+    // and only the preprocessor's text waits far past the limit.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "hang.c", .data = "exit 0\n" });
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const started = Io.Timestamp.now(testing.io, .awake);
     const outcome = try run(arena, testing.io, .{
         .program = "/bin/sh",
+        .preprocessor = try preprocess.write_executable(arena, testing.io, root, "wait", "#!/bin/sh\necho 'exec sleep 30'\n"),
         .c_path = try std.fs.path.join(arena, &.{ root, "hang.c" }),
         .zig_lib = root,
         .entry = "sapo_proof_a",
-        .defines = &.{"WAIT=exec sleep 30"},
         .timeout_seconds = 1,
         .features = .{},
     });

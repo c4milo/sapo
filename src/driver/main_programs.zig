@@ -9,7 +9,6 @@ const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const cbmc_process = @import("cbmc_process.zig");
 const memory = @import("memory.zig");
-const preprocess = @import("preprocess.zig");
 
 /// The seconds that `<program> --version` may take.
 const version_timeout_seconds = 30;
@@ -18,8 +17,8 @@ const version_memory_bytes = 512 * memory.mib_bytes;
 /// The bytes of output that `<program> --version` may write.
 const version_output_len_max = 64 * 1024;
 
-/// The most programs that the proofs of one run of the driver need: CBMC, gcc, goto-cc,
-/// goto-instrument and Kissat.
+/// The most programs that the proofs of one run of the driver need: CBMC, the driver's gcc,
+/// goto-cc, goto-instrument and Kissat.
 pub const programs_max = 5;
 
 /// A program that the proofs need, and how to install it.
@@ -37,11 +36,8 @@ pub const cbmc_hint = switch (builtin.os.tag) {
 /// The hosts whose bundle sapo's build fetches.
 const bundle_hint = "With no cbmc on PATH, sapo's build fetches CBMC for x86-64 Linux, arm64 Linux and arm64 macOS.";
 
-/// How to install gcc on the host. The driver runs `gcc -E` on the C of each proof.
-pub const preprocessor_hint = switch (builtin.os.tag) {
-    .macos => "sapo runs gcc -E to read the C. Install Xcode's command line tools with xcode-select --install.",
-    else => "sapo runs gcc -E to read the C. Install gcc with the package manager of the host.",
-};
+/// What to give the driver's gcc, which runs `zig cc -E` on the C of each proof (decision 25).
+pub const preprocessor_hint = "sapo writes this gcc, which runs zig cc -E to read the C. Pass --zig=<program>: add_proofs gives the zig that runs the build.";
 
 /// How to install goto-cc and goto-instrument, which a proof with loop invariants or a contract
 /// runs.
@@ -55,7 +51,7 @@ pub fn needed(options: []const cbmc.Options, buffer: *[programs_max]Program) []P
     std.debug.assert(options.len > 0);
     var count: usize = 0;
     buffer[count] = .{ .path = options[0].program, .hint = cbmc_hint };
-    buffer[count + 1] = .{ .path = preprocess.program, .hint = preprocessor_hint };
+    buffer[count + 1] = .{ .path = options[0].preprocessor, .hint = preprocessor_hint };
     count += 2;
     if (any_contracts(options)) {
         buffer[count] = .{ .path = options[0].goto_cc, .hint = suite_hint };
@@ -83,10 +79,17 @@ fn any_kissat(options: []const cbmc.Options) bool {
     return false;
 }
 
-/// Starts each program with `--version`, and writes to `errors` why each one that does not start
-/// or does not exit with status 0 failed, with its hint. Returns whether each one succeeded. On
-/// macOS, the gcc of a host with no command line tools starts and exits with status 1.
-pub fn check(arena: Allocator, io: Io, errors: *Io.Writer, programs: []const Program) !bool {
+/// Starts each program with `--version` in `environ_map`, the environment of the steps, and
+/// writes to `errors` why each one that does not start or does not exit with status 0 failed, with
+/// its hint. Returns whether each one succeeded. The driver's gcc starts and exits with status 127
+/// when it finds no zig.
+pub fn check(
+    arena: Allocator,
+    io: Io,
+    errors: *Io.Writer,
+    environ_map: ?*const std.process.Environ.Map,
+    programs: []const Program,
+) !bool {
     var each_succeeded = true;
     for (programs) |program| {
         const limits: cbmc_process.Limits = .{
@@ -94,7 +97,7 @@ pub fn check(arena: Allocator, io: Io, errors: *Io.Writer, programs: []const Pro
             .memory_bytes = version_memory_bytes,
             .output_len_max = version_output_len_max,
         };
-        const result = cbmc_process.run(arena, io, &.{ program.path, "--version" }, limits) catch |failure| switch (failure) {
+        const result = cbmc_process.run(arena, io, &.{ program.path, "--version" }, environ_map, limits) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
                 try errors.print("sapo: cannot run {s} ({s}). {s}\n", .{ program.path, @errorName(failure), program.hint });
@@ -113,10 +116,12 @@ pub fn check(arena: Allocator, io: Io, errors: *Io.Writer, programs: []const Pro
 // Tests.
 
 const testing = std.testing;
+const preprocess = @import("preprocess.zig");
 
 fn options_of(solver: cbmc.Solver, with_contract: bool) cbmc.Options {
     return .{
         .program = "/b/cbmc",
+        .preprocessor = "/w/zig-cc/gcc",
         .c_path = "p.c",
         .zig_lib = "/lib",
         .entry = "sapo_proof_a",
@@ -135,7 +140,7 @@ test "needed names CBMC, then goto-cc and goto-instrument for a contract, then K
     try testing.expectEqual(2, plain.len);
     try testing.expectEqualStrings("/b/cbmc", plain[0].path);
     try testing.expectEqualStrings(cbmc_hint, plain[0].hint);
-    try testing.expectEqualStrings("gcc", plain[1].path);
+    try testing.expectEqualStrings("/w/zig-cc/gcc", plain[1].path);
     try testing.expectEqualStrings(preprocessor_hint, plain[1].hint);
     const all = needed(&.{ options_of(.minisat, false), options_of(.kissat, false), options_of(.cadical, true) }, &buffer);
     try testing.expectEqual(5, all.len);
@@ -155,12 +160,29 @@ test "check passes a program that succeeds, and names one that does not start or
         .{ .path = "true", .hint = cbmc_hint },
         .{ .path = "/no/such/kissat", .hint = kissat_hint },
     };
-    try testing.expect(!try check(arena_state.allocator(), testing.io, &errors, &programs));
+    try testing.expect(!try check(arena_state.allocator(), testing.io, &errors, null, &programs));
     try testing.expectEqualStrings("sapo: cannot run /no/such/kissat (FileNotFound). " ++ kissat_hint ++ "\n", errors.buffered());
     errors = .fixed(&errors_buffer);
-    try testing.expect(try check(arena_state.allocator(), testing.io, &errors, programs[0..1]));
+    try testing.expect(try check(arena_state.allocator(), testing.io, &errors, null, programs[0..1]));
     try testing.expectEqual(0, errors.buffered().len);
     // `false --version` starts and exits with status 1.
-    try testing.expect(!try check(arena_state.allocator(), testing.io, &errors, &.{.{ .path = "false", .hint = preprocessor_hint }}));
+    try testing.expect(!try check(arena_state.allocator(), testing.io, &errors, null, &.{.{ .path = "false", .hint = preprocessor_hint }}));
     try testing.expectEqualStrings("sapo: false --version failed. " ++ preprocessor_hint ++ "\n", errors.buffered());
+}
+
+test "check runs each program in the environment of the steps" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var directory = testing.tmpDir(.{});
+    defer directory.cleanup();
+    const root = try directory.dir.realPathFileAlloc(testing.io, ".", arena);
+    const program = try preprocess.write_executable(arena, testing.io, root, "probe", "#!/bin/sh\n[ \"$SAPO_PROBE\" = yes ]\n");
+    var environ: std.process.Environ.Map = .init(arena);
+    try environ.put("SAPO_PROBE", "yes");
+    var errors_buffer: [512]u8 = undefined;
+    var errors: Io.Writer = .fixed(&errors_buffer);
+    try testing.expect(try check(arena, testing.io, &errors, &environ, &.{.{ .path = program, .hint = preprocessor_hint }}));
+    try environ.put("SAPO_PROBE", "no");
+    try testing.expect(!try check(arena, testing.io, &errors, &environ, &.{.{ .path = program, .hint = preprocessor_hint }}));
 }

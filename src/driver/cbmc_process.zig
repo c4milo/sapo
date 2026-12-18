@@ -55,10 +55,23 @@ pub const Result = struct {
 pub const Error = error{StreamTooLong} || std.process.SpawnError ||
     Io.File.MultiReader.UnendingError || Io.Timeout.Error || Allocator.Error;
 
-/// Runs `argv` and collects its output, under `limits`.
-pub fn run(arena: Allocator, io: Io, argv: []const []const u8, limits: Limits) Error!Result {
+/// Runs `argv` and collects its output, under `limits`. The run's environment is `environ_map`,
+/// or the driver's own when it is null.
+pub fn run(
+    arena: Allocator,
+    io: Io,
+    argv: []const []const u8,
+    environ_map: ?*const std.process.Environ.Map,
+    limits: Limits,
+) Error!Result {
     assert(limits.memory_bytes > 0);
-    var child = try std.process.spawn(io, .{ .argv = argv, .stdin = .ignore, .stdout = .pipe, .stderr = .pipe });
+    var child = try std.process.spawn(io, .{
+        .argv = argv,
+        .environ_map = environ_map,
+        .stdin = .ignore,
+        .stdout = .pipe,
+        .stderr = .pipe,
+    });
     defer child.kill(io);
 
     var buffer: Io.File.MultiReader.Buffer(2) = undefined;
@@ -141,7 +154,7 @@ const testing = std.testing;
 const roomy_bytes = 1024 * memory.mib_bytes;
 
 fn run_script(arena: Allocator, script: []const u8, limits: Limits) !Result {
-    return run(arena, testing.io, &.{ "/bin/sh", "-c", script }, limits);
+    return run(arena, testing.io, &.{ "/bin/sh", "-c", script }, null, limits);
 }
 
 test "run collects the output of a run that writes after a few slices" {

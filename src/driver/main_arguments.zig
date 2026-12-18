@@ -4,6 +4,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
+const preprocess = @import("preprocess.zig");
 
 pub const usage =
     \\usage: sapo verify --c=<file.c> --zig-lib=<dir> [option]...
@@ -22,6 +23,8 @@ pub const usage =
     \\  --cbmc=<program>    the CBMC program (default: cbmc)
     \\  --kissat=<program>  the Kissat program, which CBMC runs for a proof whose solver is
     \\                      kissat (default: kissat)
+    \\  --zig=<program>     the Zig program, whose zig cc reads the C for CBMC (default: zig);
+    \\                      add_proofs gives the zig that runs the build
     \\  --work=<dir>        where the rewritten C goes (default: beside the C)
     \\  --object-bits=<n>   the bits of a pointer that CBMC gives to the object number, for each
     \\                      proof that sets none (16, or 12 for a proof with loop invariants)
@@ -50,6 +53,8 @@ pub const Arguments = struct {
     cbmc_program: []const u8 = "cbmc",
     /// The Kissat program, which CBMC runs as its external solver (decision 13).
     kissat_program: []const u8 = "kissat",
+    /// The Zig program, whose `zig cc` is the preprocessor of each step (decision 25).
+    zig_program: []const u8 = "zig",
     work: ?[]const u8 = null,
     /// Null when the arguments give none: each proof then takes the default of its kind.
     object_bits: ?u32 = null,
@@ -65,6 +70,10 @@ pub const Arguments = struct {
     memory_total_mib: ?u32 = null,
     /// The architecture of the C. No option sets it: the driver reads it from the C (decision 7).
     architecture: cbmc.Architecture = .x86_64,
+    /// The driver's `gcc` and the environment of each step. No option sets them: the driver
+    /// writes the program for the architecture of the C (decision 25).
+    preprocessor: []const u8 = preprocess.program_name,
+    environ_map: ?*const std.process.Environ.Map = null,
 };
 
 pub const ArgumentError = error{
@@ -109,6 +118,8 @@ fn parse_path(arguments: *Arguments, argument: []const u8) ArgumentError!void {
         arguments.cbmc_program = value;
     } else if (value_of(argument, "--kissat=")) |value| {
         arguments.kissat_program = value;
+    } else if (value_of(argument, "--zig=")) |value| {
+        arguments.zig_program = value;
     } else if (value_of(argument, "--work=")) |value| {
         arguments.work = value;
     } else return parse_setting(arguments, argument);
@@ -185,10 +196,13 @@ test "parse_arguments refuses arguments without the C, Zig's lib or the memory s
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const given = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--kissat=/opt/kissat" });
+    const given = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--kissat=/opt/kissat", "--zig=/opt/zig" });
     try testing.expectEqualStrings("/slots", given.memory_slots);
     try testing.expectEqualStrings("/opt/kissat", given.kissat_program);
-    try testing.expectEqualStrings("kissat", (try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" })).kissat_program);
+    try testing.expectEqualStrings("/opt/zig", given.zig_program);
+    const plain = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" });
+    try testing.expectEqualStrings("kissat", plain.kissat_program);
+    try testing.expectEqualStrings("zig", plain.zig_program);
     try testing.expectError(error.ExpectedVerify, parse_arguments(arena, &.{ "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" }));
     try testing.expectError(error.MissingC, parse_arguments(arena, &.{ "verify", "--zig-lib=/lib", "--memory-slots=/slots" }));
     try testing.expectError(error.MissingZigLib, parse_arguments(arena, &.{ "verify", "--c=p.c", "--memory-slots=/slots" }));

@@ -33,7 +33,7 @@ pub const Steps = struct {
             steps.failure = cbmc.timeout_message;
             return null;
         };
-        const result = try cbmc_process.run(steps.arena, steps.io, argv, .{
+        const result = try cbmc_process.run(steps.arena, steps.io, argv, steps.options.environ_map, .{
             .timeout_seconds = timeout_seconds,
             .memory_bytes = @as(u64, steps.options.memory_mib) * memory.mib_bytes,
             .output_len_max = cbmc.output_len_max,
@@ -105,6 +105,24 @@ test "a step that fails gives the end of its output as the error" {
     try testing.expectEqual(null, try steps.run(&.{ "/bin/sh", "-c", "echo first; echo second; echo third >&2; exit 6" }, true));
     try testing.expectEqualStrings("/bin/sh failed:\nfirst\nsecond\nthird\n", steps.failure);
     try testing.expect((try steps.run(&.{ "/bin/sh", "-c", "exit 10" }, false)) != null);
+}
+
+test "a step runs in the environment of the options" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var environ: std.process.Environ.Map = .init(arena);
+    try environ.put("SAPO_PROBE", "yes");
+    var steps: Steps = .start(arena, testing.io, .{
+        .environ_map = &environ,
+        .c_path = "p.c",
+        .zig_lib = "/lib",
+        .entry = "sapo_proof_a",
+        .timeout_seconds = 10,
+        .memory_mib = 64,
+        .features = undefined,
+    });
+    try testing.expect((try steps.run(&.{ "/bin/sh", "-c", "[ \"$SAPO_PROBE\" = yes ]" }, true)) != null);
 }
 
 test "last_lines keeps the end of a long output" {

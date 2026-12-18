@@ -97,9 +97,9 @@ does not compile counts as neither.
   from the C, `loops.zig` finds a function's loops and the locals they write, `purity.zig` checks
   that `holds` writes only its own locals, `invariants.zig` makes the loop contracts and
   `invariants_json.zig` writes them, `contract_check.zig` writes the C contract of a function,
-  `preprocess.zig` runs `gcc -E` on the C of a proof, `cbmc_steps.zig` runs the steps of a proof
-  within its limits, `cbmc.zig` runs CBMC and reads its JSON from the tree that `cbmc_json.zig`
-  builds, `cbmc_trace.zig` reads the trace of a failure, `cbmc_contracts.zig` runs the steps of a
+  `preprocess.zig` writes the `gcc` that runs `zig cc` and reads the C of a proof with it,
+  `cbmc_steps.zig` runs the steps of a proof within its limits, `cbmc.zig` runs CBMC and reads its
+  JSON from the tree that `cbmc_json.zig` builds, `cbmc_trace.zig` reads the trace of a failure, `cbmc_contracts.zig` runs the steps of a
   proof with contracts, `cbmc_process.zig` stops a run at its time and memory limits,
   `memory.zig` reads the memory of a run, `memory_slots.zig` locks the slots of memory that every
   driver shares, `report.zig` writes the report, and `replay.zig` writes the test that replays a
@@ -124,9 +124,7 @@ does not compile counts as neither.
   `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on
   sapo, to check where its build takes CBMC from. `.github/workflows/bundle_check.yml` runs it on
   the three machines. `.github/workflows/examples.yml` runs `zig build test examples` on the three
-  machines. `tools/preprocessor_compare.py` runs the proofs of `examples/` with three C
-  preprocessors and writes what differs (decision 24). `.github/workflows/preprocessor_compare.yml`
-  runs it on the three machines.
+  machines.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.
@@ -139,21 +137,19 @@ does not compile counts as neither.
   of each file.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC, for each
   architecture. It takes `cbmc` and `kissat` from PATH, or from the bundle when PATH holds no
-  `cbmc`, and needs `gcc`. CBMC 6.11.0 is the version sapo was written against. The workflow
-  `examples` runs `zig build test examples` on each push to main and each pull request, on x86-64
-  Linux, arm64 Linux and arm64 macOS, with the bundle of the host.
+  `cbmc`. It needs no gcc: the `zig cc` of the build reads the C (decision 25). CBMC 6.11.0 is
+  the version sapo was written against. The workflow `examples` runs `zig build test examples` on
+  each push to main and each pull request, on x86-64 Linux, arm64 Linux and arm64 macOS, with the
+  bundle of the host and a gcc that fails first on PATH.
 - Format: `zig fmt build.zig src examples tools`.
 - Bundle: `tools/cbmc_bundle.sh <work-dir> <output-dir>` builds the bundle for this machine. It
   needs git, cmake, ninja, make, patch, flex, bison 3 and xz, and zig on Linux. To make a
   release, start the workflow `bundle` with the tag `bundle-cbmc-<version>-kissat-<version>`, then
   pin each bundle in `build.zig.zon` with the hash that `zig fetch <archive>` prints. The workflow
   refuses a tag whose release holds a file, so a new bundle needs a new tag.
-- Preprocessor compare: `tools/preprocessor_compare.py <out-dir>` runs each `sapo verify` command
-  of `zig build examples` with the host's gcc, with a gcc that drops `-m64`, and with a gcc that
-  runs `zig cc`. It writes `<out-dir>/report.md`. It needs python3, gcc and zig. A person starts
-  the workflow `preprocessor compare` to run it on the three machines.
 - Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
   `cbmc` on PATH, which the build must take, and with no `cbmc` or `kissat` on PATH, where the
-  build must fetch the bundle of the host. It needs gcc, and the network the first time. The
-  workflow `bundle check` runs it on each push to main and each pull request, on x86-64 Linux,
-  arm64 Linux and arm64 macOS.
+  build must fetch the bundle of the host. PATH holds no zig, and a gcc that fails comes first on
+  it, so no run may need either. It needs the network the first time. The workflow `bundle check`
+  runs it on each push to main and each pull request, on x86-64 Linux, arm64 Linux and arm64
+  macOS.
