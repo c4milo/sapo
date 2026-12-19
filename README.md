@@ -115,9 +115,10 @@ fails at the `std.debug.assert`.
    ```
 
    The command writes the commit of the tag `v0.1.0`. To take a feature that came after it, name a
-   commit of main in place of the tag. Then add `.lazy = true` to the entry that the command wrote.
-   A build that does not ask for the proofs then does not fetch sapo:
+   commit of main in place of the tag. Then add `.lazy = true` to the entry that the command wrote,
+   so that Zig fetches sapo only for a build that asks for it:
 
+   <!-- not an excerpt: zig fetch writes the commit and the hash of this entry -->
    ```zig
    .sapo = .{
        .url = "git+https://github.com/c4milo/sapo#<commit>",
@@ -133,7 +134,7 @@ fails at the `std.debug.assert`.
    /// `zig build verify`: the proofs of `src/codec_proofs.zig`, and the replay tests in that file.
    fn add_verify_step(b: *std.Build) void {
        const verify = b.step("verify", "Prove the sapo proofs");
-       // sapo is lazy: a build that does not ask for `verify` does not fetch it.
+       // Until Zig has fetched sapo, each call gives null: Zig fetches it and runs `build` again.
        const sapo = b.lazyImport(@This(), "sapo") orelse return;
        const dependency = b.lazyDependency("sapo", .{}) orelse return;
        // A module that a proof file imports names no target: it takes the target of the module that
@@ -148,8 +149,10 @@ fails at the `std.debug.assert`.
    }
    ```
 
-   Call `add_verify_step(b)` from `build`. The step returns early until Zig has fetched sapo, so
-   call it after each other step.
+   Call `add_verify_step(b)` from `build`, after each other step, because the step returns early
+   until Zig has fetched sapo. Each build that calls the step asks for sapo, whatever step it runs.
+   Where `PATH` holds no `cbmc`, it also asks for the CBMC bundle. To fetch them only for the
+   proofs, call `add_verify_step` only when an option of your build asks for it.
 
 4. Run `zig build verify`. It fails when a proof does not give the result it expects.
 

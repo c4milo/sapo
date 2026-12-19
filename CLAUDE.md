@@ -126,19 +126,23 @@ does not compile counts as neither.
   `examples/`. Each holds a function, a slip in it, a proof of the function and a proof with
   `should_fail` that finds the slip. `task_examples` in `build/checks.zig` names the line of each
   failure and the count of each file's proofs, so a change to an example's lines changes that table.
-  The README's table lists them. Each Zig block of the README and of `docs/guide.md` quotes an
-  example as it is.
+  The README's table lists them.
+- Each Zig block of the README and of `docs/guide.md` quotes a file as it is: a run of its lines,
+  less one indent. `tools/document_excerpts.zig` is the test that holds each block to a file that
+  `build/checks.zig` names, and each file there to a block. A block that no file can hold follows
+  the comment `<!-- not an excerpt: <reason> -->`, and the test pins the count of these blocks.
 - `build/checks.zig`: the tables of sapo's own checks, which only sapo's own build reads: the
-  error of each refused proof file, and the report lines of each example.
+  error of each refused proof file, the report lines of each example, and the documents and the
+  files that their Zig blocks quote.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `tools/cbmc_bundle.sh` builds the bundle of CBMC and Kissat for the machine that runs it
   (decision 23). `.github/workflows/bundle.yml` runs it on three machines and puts each bundle on
   a release. `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
   `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on
-  sapo, to check where its build takes CBMC from. `.github/workflows/bundle_check.yml` runs it on
-  the three machines. `.github/workflows/examples.yml` runs `zig build test examples` on the three
-  machines.
+  sapo, to check where its build takes CBMC from. Its `build.zig` holds the step of the README's
+  Install, which the README quotes. `.github/workflows/bundle_check.yml` runs it on the three
+  machines. `.github/workflows/examples.yml` runs `zig build test examples` on the three machines.
 - `README.md`: what sapo is, a first proof, the install, and what a proof covers and trusts.
   `docs/guide.md`: each feature in detail, and the reference of the library and its options. A
   new feature takes a section in the guide and a row in the README's table of features.
@@ -149,7 +153,8 @@ does not compile counts as neither.
 ## Commands
 
 - Build: `zig build` installs the driver, `zig-out/bin/sapo`.
-- Test: `zig build test` runs the lint, the unit tests and `zig fmt --check`.
+- Test: `zig build test` runs the lint, the unit tests, the test of the documents' Zig blocks and
+  `zig fmt --check`.
 - Lint: `zig build lint` scores the cognitive complexity of each function, and counts the lines
   of each file.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC, for each
@@ -167,6 +172,7 @@ does not compile counts as neither.
 - Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
   `cbmc` on PATH, which the build must take, and with no `cbmc` or `kissat` on PATH, where the
   build must fetch the bundle of the host. PATH holds no zig, and a gcc that fails comes first on
-  it, so no run may need either. It needs the network the first time. The workflow `bundle check`
-  runs it on each push to main and each pull request, on x86-64 Linux, arm64 Linux and arm64
-  macOS.
+  it, so no run may need either. It needs the network the first time. A copy of the project then
+  names sapo with the README's entry of `build.zig.zon`, and Zig must read it as a lazy package
+  that it does not have. The workflow `bundle check` runs it on each push to main and each pull
+  request, on x86-64 Linux, arm64 Linux and arm64 macOS.

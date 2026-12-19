@@ -321,6 +321,7 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
     }) });
     test_step.dependOn(&b.addRunArtifact(build_tests).step);
+    test_step.dependOn(add_excerpt_tests(b));
     const format = b.addFmt(.{
         .paths = &(.{"build.zig"} ++ source_directories),
         .exclude_paths = &.{"tools/bundle_check/zig-pkg"},
@@ -384,6 +385,25 @@ fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.S
         if (example.failed > 0) run.addCheck(.{ .expect_term = .{ .exited = 1 } });
         examples_step.dependOn(&run.step);
     }
+}
+
+/// The test that holds each Zig block of the README and the guide to the file it quotes. The build
+/// gives each document and each file to the test as an anonymous import, so a change to one of
+/// them runs the test again.
+fn add_excerpt_tests(b: *std.Build) *std.Build.Step {
+    const lists = b.addOptions();
+    lists.addOption([]const []const u8, "documents", &checks.excerpt_documents);
+    lists.addOption([]const []const u8, "sources", &checks.excerpt_sources);
+    const module = b.createModule(.{
+        .root_source_file = b.path("tools/document_excerpts.zig"),
+        .target = b.graph.host,
+        .imports = &.{.{ .name = "excerpts", .module = lists.createModule() }},
+    });
+    for (checks.excerpt_documents ++ checks.excerpt_sources) |path| {
+        module.addAnonymousImport(path, .{ .root_source_file = b.path(path) });
+    }
+    const tests = b.addTest(.{ .name = "document_excerpts", .root_module = module });
+    return &b.addRunArtifact(tests).step;
 }
 
 /// `zig build lint`: pepegrillo's cognitive-complexity score of each function and `test` block, at

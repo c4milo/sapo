@@ -1,6 +1,6 @@
-//! The tables of the checks of sapo's own build: the error of each refused proof file, and the
-//! report lines of each example. Only sapo's own `zig build test` and `zig build examples` read
-//! them.
+//! The tables of the checks of sapo's own build: the error of each refused proof file, the report
+//! lines of each example, and the files that the Zig blocks of the documents quote. Only sapo's own
+//! `zig build test` and `zig build examples` read them.
 
 /// The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one.
 pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
@@ -157,4 +157,25 @@ pub const feature_examples = [_]CheckedExample{
         "examples/coverage.zig: 6 of 6 lines reached\nsapo: proof_digit_value_with_its_contract: PROVED in ",
         "examples/coverage.zig: 7 of 8 lines reached\nexamples/coverage.zig:33: note: [coverage] no input reaches this line\nsapo: wrote the coverage to ",
     } },
+};
+
+/// The documents whose Zig blocks `tools/document_excerpts.zig` holds to the files they quote.
+pub const excerpt_documents = [_][]const u8{ "README.md", "docs/guide.md" };
+
+/// The files that the Zig blocks of `excerpt_documents` quote. A block must quote one of them as
+/// it is, and each one must be quoted by a block.
+pub const excerpt_sources = [_][]const u8{
+    "examples/basic.zig",
+    "examples/replay.zig",
+    "examples/bounds.zig",
+    "examples/ring_buffer.zig",
+    "examples/private.zig",
+    "examples/automatic.zig",
+    "examples/automatic_bytes.zig",
+    "examples/type_values_ranges.zig",
+    "examples/contract.zig",
+    "examples/loop_invariant.zig",
+    "examples/coverage.zig",
+    // The step of the README's Install, in a project that depends on sapo (decision 23).
+    "tools/bundle_check/build.zig",
 };

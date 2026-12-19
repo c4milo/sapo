@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 #
-# bundle_check.sh: check where a project that depends on sapo takes CBMC from (decision 23). It
-# runs `zig build verify` in tools/bundle_check, whose options name no CBMC and no Kissat, twice:
+# bundle_check.sh: check where a project that depends on sapo takes CBMC from (decision 23). The
+# project, tools/bundle_check, holds the step of the README's Install, whose options name no CBMC
+# and no Kissat. The script runs `zig build verify` there twice:
 #
 # 1. PATH holds a cbmc whose --version fails. The build must take it, and the driver must stop.
 # 2. PATH holds no cbmc. The build must fetch the bundle of the host, and both proofs must pass,
-#    the proof under Kissat too.
+#    the proof under Kissat too. The step must also run the replay tests of the proof file.
+#
+# Then a copy of the project names sapo with the README's entry of build.zig.zon, with this commit
+# and an unfetched hash in place of its placeholders. With no package on hand, `zig build --help`
+# must stop on the lazy entry. So the entry parses, its `.lazy = true` holds, and the README's step
+# asks for sapo whatever step the build runs.
 #
 # Each PATH is the host's PATH without each directory that holds a cbmc, a kissat or a zig, so
 # the driver must take zig from the build (decision 25). A gcc that fails is first on each PATH.
@@ -39,6 +45,36 @@ path_without_programs() {
   echo "$kept"
 }
 
+# A hash in the form that zig fetch writes, which no package has. The check fetches no package.
+readonly unfetched_hash="sapo-0.0.0-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+# Prints the README's entry of build.zig.zon: the lines of the Zig block after its mark.
+readme_entry() {
+  awk '/<!-- not an excerpt: zig fetch writes/ { marked = 1; next }
+    marked && /```zig/ { inside = 1; next }
+    inside && /```/ { exit }
+    inside { print }' "${root}/README.md"
+}
+
+# Writes a copy of tools/bundle_check to $1 whose build.zig.zon names sapo with the README's entry.
+write_entry_project() {
+  local entry line commit
+  local commit_placeholder='<commit>' hash_placeholder='<the hash that zig fetch wrote>'
+  commit="$(git -C "$root" rev-parse HEAD)"
+  entry="$(readme_entry)"
+  entry="${entry//"$commit_placeholder"/$commit}"
+  entry="${entry//"$hash_placeholder"/$unfetched_hash}"
+  mkdir "$1"
+  cp -R "${root}/tools/bundle_check/build.zig" "${root}/tools/bundle_check/src" "$1/"
+  while IFS= read -r line; do
+    if [[ "$line" == *'.sapo = .{ .path = '* ]]; then
+      printf '%s\n' "$entry"
+    else
+      printf '%s\n' "$line"
+    fi
+  done <"${root}/tools/bundle_check/build.zig.zon" >"$1/build.zig.zon"
+}
+
 # Stops with the log $1 and the message $2.
 fail() {
   cat "$1" >&2
@@ -63,13 +99,30 @@ if ! grep -q "sapo: cbmc --version failed." "${work}/path.log"; then
   fail "${work}/path.log" "the driver did not name the cbmc on PATH"
 fi
 
-if ! PATH="${work}/gcc:${host_path}" "$zig" build verify >"${work}/bundle.log" 2>&1; then
+if ! PATH="${work}/gcc:${host_path}" "$zig" build verify --summary all >"${work}/bundle.log" 2>&1; then
   fail "${work}/bundle.log" "the proofs did not pass with the bundle"
 fi
 if ! grep -q "sapo: 2 of 2 proofs gave the result they expect" "${work}/bundle.log"; then
   fail "${work}/bundle.log" "the report does not hold both proofs"
 fi
+if ! grep -q -- "- sapo replay success" "${work}/bundle.log"; then
+  fail "${work}/bundle.log" "the step did not run the replay tests"
+fi
+write_entry_project "${work}/entry"
+if ! grep -q "#$(git -C "$root" rev-parse HEAD)\"" "${work}/entry/build.zig.zon" ||
+  ! grep -q "\"${unfetched_hash}\"" "${work}/entry/build.zig.zon"; then
+  fail "${work}/entry/build.zig.zon" "the README's entry of build.zig.zon lost a placeholder"
+fi
+mkdir "${work}/no-packages"
+cd "${work}/entry"
+if PATH="${work}/gcc:${host_path}" "$zig" build --help --system "${work}/no-packages" >"${work}/entry.log" 2>&1; then
+  fail "${work}/entry.log" "a build of the README's step ran with no package of sapo"
+fi
+if ! grep -q "lazy dependency package not found: .*${unfetched_hash}" "${work}/entry.log"; then
+  fail "${work}/entry.log" "Zig did not read the README's entry as a lazy package of sapo"
+fi
+
 if [[ -e "${work}/gcc.log" ]]; then
   fail "${work}/gcc.log" "a run started the gcc on PATH"
 fi
-echo "bundle_check.sh: the build took the cbmc on PATH first, and else the bundle of the host, with no gcc"
+echo "bundle_check.sh: the README's step took the cbmc on PATH first, and else the bundle of the host, with no gcc, and its entry is lazy"
