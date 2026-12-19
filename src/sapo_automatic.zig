@@ -7,6 +7,7 @@ const std = @import("std");
 const sapo = @import("sapo.zig");
 const sapo_type = @import("sapo_type.zig");
 const sapo_automatic_walk = @import("sapo_automatic_walk.zig");
+const sapo_automatic_generic = @import("sapo_automatic_generic.zig");
 const proof_build = @import("sapo_replay.zig").proof_build;
 
 /// The prefix of the name of each automatic proof: `automatic_<function>`.
@@ -36,22 +37,41 @@ pub const AutomaticOptions = struct {
     memory_mib: ?u32 = null,
     /// The object bits of each proof, as `sapo.Options.object_bits` sets them.
     object_bits: ?u32 = null,
+    /// The types that each `comptime` type parameter and each `anytype` parameter of a generic
+    /// function takes, one instance for each choice (decision 34).
+    types: []const type = &.{u8},
+    /// The types of the generic functions that take other types than `.types`, each the path of a
+    /// function and its types.
+    types_of: []const FunctionTypes = &.{},
 };
+
+/// The path of a generic function, such as `last` or `Box.put`, and the types that its
+/// parameters take in place of `.types`.
+pub const FunctionTypes = struct { []const u8, []const type };
 
 /// A set of automatic proofs of the public functions of `Module`, and of each type that `Module`
 /// declares and that states a rule (decision 33). `proof("<path>")` gives the proof of one
-/// function, for `sapo.replay`.
+/// function, for `sapo.replay`. The build writes the shapes of the generic functions into the
+/// import `sapo_shapes` (decision 34).
 pub fn Automatic(comptime Module: type, comptime options: AutomaticOptions) type {
+    return AutomaticWith(Module, options, @import("sapo_shapes"));
+}
+
+/// The set of `Automatic`, with the shapes of the generic functions from `shapes`, as `sapo
+/// shapes` writes them.
+pub fn AutomaticWith(comptime Module: type, comptime options: AutomaticOptions, comptime shapes: type) type {
     if (options.slice_len_max == 0) @compileError("sapo.automatic: .slice_len_max must be 1 or more");
+    if (options.types.len == 0) @compileError("sapo.automatic: .types must hold one type or more");
     return struct {
         pub const sapo_automatic_module = Module;
         pub const sapo_automatic_options = options;
+        pub const sapo_automatic_shapes = shapes;
 
-        /// The proof of the function at `path`, such as `add` or `Counter.add`, which a replay
-        /// test runs.
+        /// The proof of the function at `path`, such as `add`, `Counter.add` or `last(u8)`, which
+        /// a replay test runs.
         pub fn proof(comptime path: []const u8) fn () void {
-            const function = @field(sapo_automatic_walk.Holder(Module, path), sapo_automatic_walk.last_name(path));
-            return Entry(function, options.slice_len_max, proof_prefix ++ path).body;
+            const Call = sapo_automatic_generic.Call(Module, options, shapes, path);
+            return Entry(Call, options.slice_len_max, proof_prefix ++ path).body;
         }
     };
 }
@@ -95,6 +115,9 @@ fn fields_supported(comptime fields: anytype) bool {
     return true;
 }
 
+/// The reason of a generic function, whose instances the walk makes in its place (decision 34).
+pub const generic_reason = "it is generic";
+
 /// Why a function of type `F` takes no automatic proof, or null when it takes one.
 pub fn refusal(comptime F: type) ?[]const u8 {
     const info = @typeInfo(F).@"fn";
@@ -103,11 +126,11 @@ pub fn refusal(comptime F: type) ?[]const u8 {
         if (Return == noreturn) return "it returns noreturn";
         if (@typeInfo(Return) == .type) return "it returns a type";
     }
-    if (info.is_generic) return "it is generic";
+    if (info.is_generic) return generic_reason;
     if (info.is_var_args) return "it takes a variable count of arguments";
     if (info.params.len > arguments_max) return std.fmt.comptimePrint("it has more than {d} parameters", .{arguments_max});
     for (info.params) |param| {
-        const T = param.type orelse return "it is generic";
+        const T = param.type orelse return generic_reason;
         if (kind_of(T) == null) return "sapo makes no argument of type " ++ @typeName(T);
     }
     return null;
@@ -128,11 +151,13 @@ fn Storage(comptime F: type, comptime slice_len_max: usize) type {
     return std.meta.Tuple(&types);
 }
 
-/// The proof of `function`: `body` runs it in a test, and `run` is the C entry of a proof build.
+/// The proof of the call `Call`: `body` runs it in a test, and `run` is the C entry of a proof
+/// build. `Call.F` is the type of a function of the arguments that the proof makes, and
+/// `Call.positions` holds the place of each of them among the parameters of the function.
 /// `name` is the prefix and the path of the function, as `automatic_Counter.add`. It makes the
 /// type of each proof its own, so that two names of one function get two exports, which the C
 /// backend writes with a `#define` each.
-pub fn Entry(comptime function: anytype, comptime slice_len_max: usize, comptime name: []const u8) type {
+pub fn Entry(comptime Call: type, comptime slice_len_max: usize, comptime name: []const u8) type {
     return struct {
         const proof_name = name;
         pub fn run() callconv(.c) void {
@@ -140,11 +165,11 @@ pub fn Entry(comptime function: anytype, comptime slice_len_max: usize, comptime
         }
 
         pub fn body() void {
-            const F = @TypeOf(function);
+            const F = Call.F;
             var storage: Storage(F, slice_len_max) = undefined;
             var arguments: std.meta.ArgsTuple(F) = undefined;
             inline for (@typeInfo(F).@"fn".params, 0..) |param, index| {
-                mark(index + 1);
+                mark(argument_number(Call, index));
                 const T = param.type.?;
                 switch (comptime kind_of(T).?) {
                     .value => arguments[index] = sapo.any(T),
@@ -157,20 +182,26 @@ pub fn Entry(comptime function: anytype, comptime slice_len_max: usize, comptime
                 }
             }
             mark(0);
-            const result = @call(.auto, function, arguments);
-            check_rules(F, name[proof_prefix.len..], &storage, result);
+            const result = Call.call(arguments);
+            check_rules(Call, name[proof_prefix.len..], &storage, result);
             release(F, result, arguments);
         }
     };
 }
 
+/// The number of the argument `index` of the proof of `Call`, from 1, among the parameters of the
+/// function: the `items` of `last(comptime T: type, items: []const T)` is argument 2.
+fn argument_number(comptime Call: type, comptime index: usize) usize {
+    return Call.positions[index] + 1;
+}
+
 /// Checks the rule of each value that the call of `function` can change: the value at each
 /// pointer argument that is not `const`, and the result (decision 32).
-inline fn check_rules(comptime F: type, comptime function: []const u8, storage: anytype, result: anytype) void {
-    inline for (@typeInfo(F).@"fn".params, 0..) |param, index| {
+inline fn check_rules(comptime Call: type, comptime function: []const u8, storage: anytype, result: anytype) void {
+    inline for (@typeInfo(Call.F).@"fn".params, 0..) |param, index| {
         const T = param.type.?;
         if (comptime kind_of(T).? == .one and !@typeInfo(T).pointer.is_const) {
-            sapo_type.check_argument(function, index + 1, storage[index]);
+            sapo_type.check_argument(function, argument_number(Call, index), storage[index]);
         }
     }
     sapo_type.check_result(function, result);
@@ -222,6 +253,9 @@ pub fn Marker(comptime index: usize) type {
 
 const testing = std.testing;
 const replay_taken = @import("sapo_replay.zig").replay_taken;
+
+/// The shapes of a build that read no generic function.
+const no_shapes = struct {};
 
 /// A module of the tests: a function of each kind that a set proves or skips.
 const Sample = struct {
@@ -275,17 +309,18 @@ const Sample = struct {
 const sample_refused = [_][]const u8{ "identity", "stop", "kind", "call", "zeros", "length", "first", "wide" };
 
 test "functions gives each public function once, and the reason of each that takes no proof" {
-    const found = comptime sapo_automatic_walk.functions(Sample, .{ .exclude = &.{ "copy", "maybe_copy" } });
+    const found = comptime sapo_automatic_walk.functions(Sample, .{ .exclude = &.{ "copy", "maybe_copy" } }, no_shapes);
     const names = [_][]const u8{"add"} ++ sample_refused;
     try testing.expectEqual(names.len, found.len);
     for (names, found) |name, function| try testing.expectEqualStrings(name, function.name);
     try testing.expectEqual(null, found[0].refused);
+    const no_shapes_reason = @import("sapo_automatic_instance.zig").no_shapes_reason;
     const reasons = [_][]const u8{
-        "it is generic",
+        no_shapes_reason,
         "it returns noreturn",
         "it returns a type",
         "sapo makes no argument of type *const fn () void",
-        "it is generic",
+        no_shapes_reason,
         "sapo makes no argument of type [:0]const u8",
         "sapo makes no argument of type " ++ @typeName(@typeInfo(@TypeOf(Sample.first)).@"fn".params[0].type.?),
         std.fmt.comptimePrint("it has more than {d} parameters", .{arguments_max}),
@@ -296,16 +331,16 @@ test "functions gives each public function once, and the reason of each that tak
 }
 
 test "a proof gives each argument its inputs, a pointer one value and a slice its storage" {
-    const Set = Automatic(Sample, .{});
+    const Set = AutomaticWith(Sample, .{}, no_shapes);
     try testing.expectEqual(7, replay_taken(Set.proof("add"), &.{ 7, 300, 1, 2, 3, 4, 2 }));
     try testing.expectEqual([3]u64{ 7, 300, 2 }, Sample.seen);
-    const Narrow = Automatic(Sample, .{ .slice_len_max = 1 });
+    const Narrow = AutomaticWith(Sample, .{ .slice_len_max = 1 }, no_shapes);
     try testing.expectEqual(4, replay_taken(Narrow.proof("add"), &.{ 9, 8, 1, 1 }));
     try testing.expectEqual([3]u64{ 9, 8, 1 }, Sample.seen);
 }
 
 test "a proof frees the slice that a function returns from the allocator that it took" {
-    const Set = Automatic(Sample, .{});
+    const Set = AutomaticWith(Sample, .{}, no_shapes);
     // The allocation does not fail, and std.testing.allocator finds a leak if the proof keeps it.
     try testing.expectEqual(6, replay_taken(Set.proof("copy"), &.{ 1, 2, 3, 4, 3, 0 }));
     try testing.expectEqual(6, replay_taken(Set.proof("maybe_copy"), &.{ 1, 2, 3, 4, 3, 0 }));
@@ -352,7 +387,7 @@ const Watched = struct {
 };
 
 test "a proof checks the rule of a mutable argument and of the result after the call" {
-    const Set = Automatic(Watched, .{});
+    const Set = AutomaticWith(Watched, .{}, no_shapes);
     Watched.Mark.calls = 0;
     try testing.expectEqual(2, replay_taken(Set.proof("touch"), &.{ 1, 2 }));
     // Two values that sapo.any makes, the mutable argument after the call, and the result.
@@ -361,7 +396,16 @@ test "a proof checks the rule of a mutable argument and of the result after the 
 
 test "a proof makes an argument of a type that makes its own values, and keeps its rule" {
     try testing.expectEqual(null, comptime refusal(fn (Held.Bytes) void));
-    const Set = Automatic(Held, .{});
+    const Set = AutomaticWith(Held, .{}, no_shapes);
     try testing.expectEqual(3, replay_taken(Set.proof("count"), &.{ 4, 5, 1 }));
     try testing.expectEqual(1, Held.seen);
+}
+
+test "argument_number counts each parameter of the function, a comptime one too" {
+    const Instance = @import("sapo_automatic_instance.zig").Instance;
+    const Identity = Instance(Sample.identity, &.{ .{ .type_value = u16 }, .{ .runtime = u16 } });
+    try testing.expectEqual(2, comptime argument_number(Identity, 0));
+    const Add = @import("sapo_automatic_instance.zig").Plain(Sample.add);
+    try testing.expectEqual(1, comptime argument_number(Add, 0));
+    try testing.expectEqual(3, comptime argument_number(Add, 2));
 }

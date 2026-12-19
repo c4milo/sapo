@@ -85,8 +85,11 @@ does not compile counts as neither.
   check, `sapo_allocator.zig` holds `sapo.allocator`, `sapo_automatic.zig` makes the
   automatic proofs of a module's public functions, `sapo_automatic_walk.zig` finds those
   functions and the functions of the module's types that state a rule,
-  `sapo_automatic_manifest.zig` writes their lines of the manifest and exports them, and
-  `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type.
+  `sapo_automatic_manifest.zig` writes their lines of the manifest and exports them,
+  `sapo_automatic_generic.zig` makes the instances of each generic function in the walk,
+  `sapo_automatic_instance.zig` plans and calls each instance from the shapes of its parameters,
+  and `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type.
+  `sapo_shapes_empty.zig` is the import `sapo_shapes` of the library's tests.
 - `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
   compiles each one and expects the error that `build.zig` names.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
@@ -97,9 +100,11 @@ does not compile counts as neither.
   `--memory-total`, `manifest.zig` reads the proofs from the C,
   `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
-  jumps, `rewrite.zig` writes the C that CBMC reads, `c_text.zig` reads functions and statements
-  from the C, `loops.zig` finds a function's loops and the locals they write, `purity.zig` checks
-  that `holds` writes only its own locals, `invariants.zig` makes the loop contracts and
+  jumps, `rewrite.zig` writes the C that CBMC reads, `shapes.zig` runs `sapo shapes`, which
+  writes the shapes of the generic functions of each set's module, `shapes_resolve.zig` finds the
+  file of each set's module, `shapes_read.zig` reads the parameters of its generic functions,
+  `c_text.zig` reads functions and statements from the C, `loops.zig` finds a function's loops
+  and the locals they write, `purity.zig` checks that `holds` writes only its own locals, `invariants.zig` makes the loop contracts and
   `invariants_json.zig` writes them, `contract_check.zig` writes the C contract of a function,
   `preprocess.zig` writes the `gcc` that runs `zig cc` and reads the C of a proof with it,
   `literals.zig` writes each digit after an octal escape as an escape, which CBMC misreads,
@@ -119,10 +124,11 @@ does not compile counts as neither.
   `examples/coverage.zig` shows line coverage, `examples/std_unicode.zig` shows proofs of
   `std`, `examples/automatic.zig` shows automatic proofs of `examples/automatic_bytes.zig`,
   `examples/type_values.zig` shows the types of `examples/type_values_ranges.zig`, which state
-  how sapo makes their values, and `examples/type_methods.zig` shows automatic proofs of the
-  methods of the types of `examples/type_methods_counters.zig`. `zig build examples` runs them
-  for x86-64 and for aarch64, and each must give the result it expects. It also runs each replay
-  test that `build.zig` names, which must stop with the panic that it names.
+  how sapo makes their values, `examples/type_methods.zig` shows automatic proofs of the
+  methods of the types of `examples/type_methods_counters.zig`, and `examples/generic.zig` shows
+  automatic proofs of the generic functions of `examples/generic_items.zig`. `zig build examples`
+  runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
+  each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
   `binary_search.zig`, `ring_buffer.zig`, `constant_time.zig` and `state_machine.zig` in
   `examples/`. Each holds a function, a slip in it, a proof of the function and a proof with

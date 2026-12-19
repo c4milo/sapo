@@ -104,6 +104,7 @@ fn replay_tests(
     options: ProofOptions,
     filters: []const []const u8,
 ) *std.Build.Step.Compile {
+    add_shapes(b, module, options);
     return b.addTest(.{ .filters = filters, .root_module = b.createModule(.{
         .root_source_file = options.root_source_file,
         .target = b.graph.host,
@@ -119,7 +120,36 @@ fn with_sapo(b: *std.Build, imports: []const std.Build.Module.Import, module: *s
     }) catch @panic("OOM");
 }
 
+/// Gives the proof file of `options` and its imports to the step that reads the shapes of the
+/// generic functions, whose file the import `sapo_shapes` of `module` holds (decision 34).
+fn add_shapes(b: *std.Build, module: *std.Build.Module, options: ProofOptions) void {
+    const shapes = module.import_table.get(shapes_import).?;
+    const run = shapes.root_source_file.?.generated.file.step.cast(std.Build.Step.Run).?;
+    run.addPrefixedFileArg("--proofs=", options.root_source_file);
+    for (options.imports) |import| {
+        if (import.module.root_source_file) |path| run.addPrefixedFileArg(b.fmt("--import={s}=", .{import.name}), path);
+    }
+}
+
+/// The name of the import of sapo's module that holds the shapes of the generic functions.
+const shapes_import = "sapo_shapes";
+
+/// The module of the file that `sapo shapes` writes: the parameters of each generic function of
+/// the modules of the automatic sets, read from their source (decision 34). `add_proofs` and
+/// `add_replays` give the step each proof file.
+fn shapes_module(b: *std.Build, driver: *std.Build.Step.Compile) *std.Build.Module {
+    const run = b.addRunArtifact(driver);
+    run.setName("sapo shapes");
+    // The step reads each module that a set names, and the build knows none of them.
+    run.has_side_effects = true;
+    run.addArg("shapes");
+    run.addPrefixedDirectoryArg("--zig-lib=", .{ .cwd_relative = b.graph.zig_lib_directory.path orelse "." });
+    const output = run.addPrefixedOutputFileArg("--output=", "sapo_shapes.zig");
+    return b.createModule(.{ .root_source_file = output });
+}
+
 fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Build.Step.Run {
+    add_shapes(b, parts.module, options);
     const cpu_arch: std.Target.Cpu.Arch = switch (options.architecture) {
         .x86_64 => .x86_64,
         .aarch64 => .aarch64,
@@ -280,6 +310,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     b.installArtifact(driver);
+    module.addImport(shapes_import, shapes_module(b, driver));
 
     // Each step below is sapo's own. A project that depends on sapo stops here, before the lint
     // asks for pepegrillo.
@@ -293,6 +324,7 @@ pub fn build(b: *std.Build) void {
     const library_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/sapo.zig"),
         .target = b.graph.host,
+        .imports = &.{.{ .name = shapes_import, .module = b.createModule(.{ .root_source_file = b.path("src/sapo_shapes_empty.zig") }) }},
     }) });
     test_step.dependOn(&b.addRunArtifact(library_tests).step);
     const driver_tests = b.addTest(.{ .root_module = b.createModule(.{
@@ -342,6 +374,7 @@ pub fn build(b: *std.Build) void {
         .{ .file = "examples/automatic.zig", .test_name = "replay automatic_average", .panic = "panic: integer overflow" },
         .{ .file = "examples/type_values.zig", .test_name = "replay automatic_narrow", .panic = "panic: sapo: narrow breaks the invariant of argument 1" },
         .{ .file = "examples/type_methods.zig", .test_name = "replay automatic_Counter_add", .panic = "panic: sapo: Counter.add breaks the invariant of argument 1" },
+        .{ .file = "examples/generic.zig", .test_name = "replay automatic_last_u8", .panic = "panic: integer overflow" },
     };
     for (replays) |replay| {
         const tests = replay_tests(b, module, .{ .root_source_file = b.path(replay.file) }, &.{replay.test_name});

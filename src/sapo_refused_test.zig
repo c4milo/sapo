@@ -233,6 +233,22 @@ const cases = struct {
         pub const module = sapo.automatic(Module, .{ .slice_len_max = 0 });
     };
 
+    pub const automatic_types_empty = struct {
+        pub const module = sapo.automatic(Module, .{ .types = &.{} });
+    };
+
+    pub const automatic_exclude_instance = struct {
+        pub const module = sapo.automatic(Module, .{ .exclude = &.{"doubled(u8)"} });
+    };
+
+    pub const automatic_types_of_unknown = struct {
+        pub const module = sapo.automatic(Module, .{ .types_of = &.{.{ "halved", &.{u8} }} });
+    };
+
+    pub const automatic_types_of_empty = struct {
+        pub const module = sapo.automatic(Module, .{ .types_of = &.{.{ "doubled", &.{} }} });
+    };
+
     pub const automatic_and_proofs = struct {
         pub const module = sapo.automatic(Module, .{});
         pub const proofs = struct {

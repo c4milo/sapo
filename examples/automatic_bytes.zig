@@ -31,7 +31,7 @@ pub fn at(bytes: []const u8, index: usize) u8 {
     return bytes[index];
 }
 
-/// The larger of two values of any type. It is generic, so it takes no automatic proof.
+/// The larger of two values of any type. The set proves it for each type of `.types`.
 pub fn larger(comptime T: type, a: T, b: T) T {
     return if (a > b) a else b;
 }

@@ -1262,8 +1262,8 @@ The rulings asked:
 
 **Ruled** on 2026-12-19. The owner took the proposed answer of rulings 1, 2 and 4, and the
 alternative of ruling 3: sapo gives an `anytype` parameter each type of `.types`, and an integer
-`comptime` parameter the value 2. A user excludes each function that refuses. Nothing of it is
-built yet.
+`comptime` parameter the value 2. A user excludes each function that refuses. Built on
+2026-12-19, as "What the build does" at the end of this entry says.
 
 Decision 31 skips a generic function with the reason "it is generic". On 2026-12-19, the
 reference page of Kani's autoharness said that Kani makes an instance of a generic function with
@@ -1358,3 +1358,32 @@ The rulings asked:
 4. The names. Proposed: the types in the path, as `eql(u8)` and `automatic_eql_u8`. The
    alternative names an instance as its function, as `automatic_eql`, when `.types` holds one
    type. A second type then renames each proof.
+
+What the build does:
+
+- `sapo shapes`, a command of the driver, reads each proof file that `add_proofs` and
+  `add_replays` give it, and the file of each set's module. It writes the kind of each parameter
+  of each public generic function: a `comptime` type, a `comptime` value, `anytype`, a type that
+  names no `comptime` parameter, one of the 6 shapes, or another shape. On a proof file of two
+  sets, over `std.mem` and `std.math`, it wrote 175 functions in 5 to 8 ms, on a machine of 4
+  x86-64 cores.
+- Each `comptime` type parameter and each `anytype` parameter takes each type of `.types` or of
+  the function's `.types_of`. An integer `comptime` parameter takes 2. One function takes at most
+  64 instances, `instances_max`.
+- sapo makes no instance that `.exclude` names, so an exclusion keeps a type that the function
+  refuses out of the build. These are compile errors: an exclusion of an instance that the set
+  does not make, a path of `.types_of` that the module does not declare, an entry of `.types_of`
+  with no type, and an empty `.types`.
+- A function that takes no instance keeps a skip, with one of four reasons in place of "it is
+  generic": "it is generic, and sapo read no shape of its parameters", "sapo reads no shape of
+  argument N", "sapo gives no value to comptime argument N, of type T" and "it takes more than 64
+  instances".
+- `examples/automatic.zig` gives 6 proofs in place of 5: `larger` takes `automatic_larger_u8`,
+  which passes. `examples/generic.zig` gives 6 proofs over 4 functions and 2 types. The proof of
+  `last(u8)` fails at its overflow, and the set skips `midpoint`, whose second parameter is
+  `@TypeOf(a)`.
+- A set over `std.math` with no exclusion stops the build at `std/math.zig:249`, in `sin`, which
+  refuses `u8`. The user excludes `sin(u8)` and each other instance that Zig refuses.
+- A function that the module names from another file, as `pub const gcd =
+  @import("math/gcd.zig").gcd;`, gets no shapes, since the step reads the functions that the file
+  declares. Its set skips it.

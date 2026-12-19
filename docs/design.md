@@ -2,20 +2,22 @@
 
 ## 1. What a run does
 
-1. The build compiles the proof file to C with Zig's C backend, for `x86_64-freestanding-none` in
+1. The build runs `sapo shapes`, which reads the source of the module of each automatic set and
+   writes the shapes of its generic functions as a Zig file (§2, decision 34).
+2. The build compiles the proof file to C with Zig's C backend, for `x86_64-freestanding-none` in
    Debug, or for `aarch64-freestanding-none` when `.architecture` names it (decision 7). The root of that build is `src/root.zig`, and the proof file is its module
    `proofs`.
-2. The driver reads the manifest of the proofs from the C (§2).
-3. The driver indexes the `.zig` files of each module root, and of Zig's `std`, to find the Zig
+3. The driver reads the manifest of the proofs from the C (§2).
+4. The driver indexes the `.zig` files of each module root, and of Zig's `std`, to find the Zig
    function of each C function (§4).
-4. The driver rewrites the C: a property at each check call and a comparison of addresses at
+5. The driver rewrites the C: a property at each check call and a comparison of addresses at
    each order of two pointers (§5), C in place of each `asm` (§6), and a `#line` before each line
    of a function it found (§4). It writes the result to
    `proofs.sapo.c`.
-5. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
+6. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
    proof's entry point, `sapo_<name>`, and reads CBMC's JSON (§7). A proof with loop invariants
    first goes through CBMC's `goto-cc` and `goto-instrument` (§10).
-6. The driver writes one verdict for each proof, and the failed properties at their Zig lines.
+7. The driver writes one verdict for each proof, and the failed properties at their Zig lines.
 
 ## 2. The proof build
 
@@ -64,9 +66,31 @@
 - `src/root.zig` exports `sapo_skipped`: one line for each function that a set skips, as
   `automatic_<function>`, a tab, and the reason. The C defines no array of no bytes, so a file
   with no skip has no definition of it, and the driver reads no skip.
+- A generic function of a set's module gives an instance for each choice of its types (decision
+  34). `src/sapo_automatic_instance.zig` reads the kinds of its parameters from the import
+  `sapo_shapes`, and takes the first list of kinds that fits `@typeInfo` of the function. Zig
+  0.16.0's `@typeInfo` has no flag for a `comptime` parameter, so it reads each flag from
+  `@typeName` of the function, as `fn (comptime type, anytype) bool`. The path of an instance
+  holds its types, as `last(u8)`. Its name has `_` for each run of other characters than letters,
+  digits and `_`, as `last_u8`. The manifest gives `automatic=` last, since such a path can hold
+  a space.
+- `sapo shapes --output=<file> --zig-lib=<directory> --proofs=<file>... --import=<name>=<file>...`
+  reads each proof file with `std.zig.Ast`. For each call `<x>.automatic(<module>, ...)`, it
+  follows `<module>` through declarations and field accesses to an `@import` of a `.zig` file, of
+  `std`, or of a module that `--import` names (`src/driver/shapes_resolve.zig`). It writes the
+  kind of each parameter of each public generic function of that file, and of its public types to
+  a depth of 4 (`src/driver/shapes_read.zig`). It names each type as Zig 0.16.0's `@typeName`
+  does: the stem of a module's root file, or else the path of the file from the root's directory,
+  with `.` for each `/` and no `.zig`, then a dot and each name of a nested type.
+- sapo's build gives its module one run of `sapo shapes`, whose output is the import
+  `sapo_shapes`. `add_proofs` and `add_replays` give that run each proof file and the root file of
+  each import. The run has side effects, so it runs on each build, since it reads files that the
+  build does not know of. The library's tests import `src/sapo_shapes_empty.zig` in its place.
 - An automatic proof calls the empty C function `sapo_argument_<n>` before it makes argument
   `n`, and `sapo_argument_0` before it calls the function. The driver names each input after
-  the last marker before it, and an input after `sapo_argument_0` keeps its line.
+  the last marker before it, and an input after `sapo_argument_0` keeps its line. The proof of an
+  instance counts each `comptime` parameter, so the `items` of `last(comptime T: type, items:
+  []const T)` is argument 2.
 - After the call, an automatic proof checks the rule of each value that the call can change. The
   check calls an extern whose name is `sapo_invariant_` and the message in hexadecimal, as
   `sapo.assert` does (decision 32).

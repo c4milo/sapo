@@ -19,6 +19,7 @@ const main_arguments = @import("main_arguments.zig");
 const main_programs = @import("main_programs.zig");
 const memory_slots = @import("memory_slots.zig");
 const preprocess = @import("preprocess.zig");
+const shapes = @import("shapes.zig");
 const Runs = main_runs.Runs;
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
@@ -69,6 +70,7 @@ pub fn main(init: std.process.Init) !void {
 /// Runs the driver on `given`, the arguments without the program name, and returns the exit
 /// status.
 pub fn run(context: *const Context, given: []const []const u8) !u8 {
+    if (given.len > 0 and std.mem.eql(u8, given[0], "shapes")) return shapes.run(context.arena, context.io, context.errors, given[1..]);
     const arguments = main_arguments.parse_arguments(context.arena, given) catch |failure| {
         const reason = main_arguments.reason_of(failure) orelse return failure;
         try context.errors.print("sapo: {s}\n\n{s}", .{ reason, main_arguments.usage });
@@ -349,6 +351,7 @@ test {
     _ = rewrite;
     _ = stubs;
     _ = @import("assembly.zig");
+    _ = shapes;
     _ = @import("c_text.zig");
     _ = @import("cbmc_json.zig");
     _ = @import("cbmc_contracts.zig");

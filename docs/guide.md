@@ -203,10 +203,9 @@ pub fn average(a: u8, b: u8) u8 {
 }
 ```
 
-The report names each function that the set skips, and each input after its argument:
+The report names each input after its argument:
 
 ```text
-sapo: automatic_larger: skipped, since it is generic
 sapo: automatic_checksum: PROVED in 0.42 s, 33 checks, 72 MiB
 sapo: automatic_average: FAILED in 0.36 s, 14 checks, 72 MiB
 examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow
@@ -223,9 +222,11 @@ examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow
 - An argument is a value that `sapo.any` gives, a pointer `*T` or `*const T` to one, or a slice
   `[]T` or `[]const T` of up to `.slice_len_max` of them. An argument of type `std.mem.Allocator`
   takes `sapo.allocator`, and the proof frees a slice that the function returns from it.
-- The set skips a generic function, a function with a `comptime` parameter, and a function that
-  returns `noreturn` or a type. It also skips a function with more than 16 parameters, or with a
-  parameter of another type. The report names each one, with the reason.
+- The set proves a generic function for each choice of its types, as
+  [Generic functions](#generic-functions) shows. The proof of `larger` is `automatic_larger_u8`.
+- The set skips a function that returns `noreturn` or a type, a function with more than 16
+  parameters, and a function with a parameter of another type. The report names each one, with
+  the reason.
 - An error that the function returns is a result, and not a failure.
 - A type can state its rule and make its own values, as
   [Types that state their values](#types-that-state-their-values) shows.
@@ -250,7 +251,9 @@ The options of `sapo.automatic`:
 | --- | --- | --- |
 | `.unwind` | 8 | The most passes of each loop. Null lets CBMC unroll each loop until it ends. |
 | `.slice_len_max` | 4 | The most elements of each slice that a proof gives a function. |
-| `.exclude` | none | The paths of the functions that take no proof, with each alias of them, such as `average` or `Counter.add`. The path of a type excludes each function of the type. A path that the module does not declare is a compile error. |
+| `.exclude` | none | The paths of the functions that take no proof, with each alias of them, such as `average`, `Counter.add` or `last(i16)`. The path of a type excludes each function of the type. A path that the module does not declare is a compile error, and so is an instance that the set does not make. |
+| `.types` | `u8` | The types of each `comptime` type parameter and each `anytype` parameter of a generic function. |
+| `.types_of` | none | The path of a generic function and its types, in place of `.types`, such as `.{ "last", &.{u8} }`. |
 | `.solver`, `.memory_mib`, `.object_bits` | as for a proof | The options of each proof of the set, as [Options of a proof](#options-of-a-proof) gives them. |
 
 A set of a module of the standard library is one line:
@@ -402,6 +405,72 @@ sapo: automatic_Counter_left: PROVED in 0.31 s, 45 checks, 37 MiB
   the type, with or without a rule.
 - `left` subtracts `count` from `limit`, and its proof passes because of the rule. Without the
   rule, `left` fails at `[integer_overflow]`, and `add` passes.
+
+## Generic functions
+
+A set also proves each generic function of its module, as Kani proves an instance of a generic Rust
+function. The set makes an instance of the function for each choice of its types, and proves each
+instance (decision 34). The proof file names the types
+([`examples/generic.zig`](../examples/generic.zig)):
+
+```zig
+/// A proof of each instance of each public function of `generic_items.zig`. `last` takes `u8`
+/// alone, and the set leaves out `is_even(i16)`, which does not compile.
+pub const items = sapo.automatic(@import("generic_items.zig"), .{
+    .types = &.{ u8, i16 },
+    .types_of = &.{.{ "last", &.{u8} }},
+    .exclude = &.{"is_even(i16)"},
+});
+```
+
+The module holds this function, which overflows on an empty slice
+([`examples/generic_items.zig`](../examples/generic_items.zig)):
+
+```zig
+/// The last item of `items`. The slip: an empty slice has no last item, and `items.len - 1`
+/// overflows.
+pub fn last(comptime T: type, items: []const T) T {
+    return items[items.len - 1];
+}
+```
+
+The report names each instance by its types:
+
+```text
+sapo: automatic_midpoint: skipped, since sapo reads no shape of argument 2
+sapo: automatic_last_u8: FAILED in 0.39 s, 52 checks, 39 MiB
+examples/generic_items.zig:8:28: error: [integer_overflow] integer overflow
+    input u8 (4 values) = 00 00 00 00 at argument 2 of last(u8)
+    input u64 = 0 (0x0) at argument 2 of last(u8)
+    in last at examples/generic_items.zig:8
+sapo: automatic_last_or_null_u8: PROVED in 0.36 s, 58 checks, 38 MiB
+sapo: automatic_last_or_null_i16: PROVED in 0.40 s, 61 checks, 38 MiB
+sapo: automatic_is_even_u8: PROVED in 0.31 s, 18 checks, 37 MiB
+sapo: automatic_prefix_2_u8: PROVED in 0.35 s, 51 checks, 38 MiB
+sapo: automatic_prefix_2_i16: PROVED in 0.35 s, 54 checks, 39 MiB
+```
+
+- Each `comptime` parameter of type `type` takes each type of `.types`, and so does each
+  `anytype` parameter. An integer `comptime` parameter takes the value 2. The set makes an
+  instance for each choice, up to 64 for one function.
+- The path of an instance holds its types and its values in their order, as `last(u8)` and
+  `prefix(2, i16)`. Its proof takes the path with `_` for each run of other characters than
+  letters, digits and `_`: `automatic_prefix_2_i16`. Its replay test calls
+  `items.proof("last(u8)")`.
+- Zig stops the build at a type that a function does not compile for. Exclude each such instance
+  by its path, as `is_even(i16)`. The set makes no instance that it excludes.
+- `@typeInfo` gives no type to a parameter whose type names an earlier parameter. So the build
+  reads the source of each set's module and finds the shape of each such parameter: `T`,
+  `[]const T`, `[]T`, `*const T`, `*T` or `?T`, where `T` is a `comptime` type parameter.
+- The set skips a function with a parameter of another shape, as `[]const []const T` or
+  `@TypeOf(a)`. It also skips a function with a `comptime` parameter that is not an integer, or
+  whose integer type cannot hold 2.
+- The build finds the module of a set from the proof file: a file that the proof file imports, a
+  module of `.imports`, a module of the standard library such as `std.mem`, or a type that one of
+  them declares. For a type that the proof file declares, it finds no shapes, and the set skips
+  each generic function of the type.
+- A function that the module names from another file, as `pub const gcd =
+  @import("math/gcd.zig").gcd;`, gets no shapes, and the set skips it.
 
 ## Stubs and contracts
 
@@ -609,6 +678,7 @@ seven proofs of `examples/`, the second run took about the time of the first
 | `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values` and `.modifies`. |
 | `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, and of each type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |
 | `sapo.AutomaticOptions` | The options of a set of automatic proofs. |
+| `sapo.FunctionTypes` | An entry of `.types_of`: the path of a generic function and its types. See [Generic functions](#generic-functions). |
 | `sapo.Options` | The options of a proof. |
 | `sapo.Solver` | `.minisat`, `.cadical` or `.kissat`. |
 

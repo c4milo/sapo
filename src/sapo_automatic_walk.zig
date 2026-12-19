@@ -4,6 +4,7 @@
 const std = @import("std");
 const sapo_automatic = @import("sapo_automatic.zig");
 const sapo_type = @import("sapo_type.zig");
+const sapo_automatic_generic = @import("sapo_automatic_generic.zig");
 const AutomaticOptions = sapo_automatic.AutomaticOptions;
 
 /// The deepest type that the walk enters: a type of the module has depth 1, and a type inside it
@@ -12,67 +13,90 @@ pub const types_depth_max = 4;
 
 /// A public function of a set's module, and why it takes no proof, or null.
 pub const Function = struct {
-    /// The path of the function from the module, such as `add` or `Counter.add`.
+    /// The path of the function from the module, such as `add`, `Counter.add` or, for an instance
+    /// of a generic function, `last(u8)`.
     path: []const u8,
-    /// The path with `_` for each `.`, as the name of the proof holds it: `Counter_add`.
+    /// The path with `_` for each run of other characters than letters, digits and `_`, as the
+    /// name of the proof holds it: `Counter_add` and `last_u8`.
     name: []const u8,
     refused: ?[]const u8,
 };
 
-/// `path` with `_` for each `.`.
-fn symbol(comptime path: []const u8) []const u8 {
+/// `path` with `_` for each run of other characters than letters, digits and `_`, and with no
+/// `_` at the end: `Counter.add` gives `Counter_add`, and `shl(u8, u8)` gives `shl_u8_u8`.
+pub fn symbol(comptime path: []const u8) []const u8 {
     comptime {
-        var text: [path.len]u8 = path[0..path.len].*;
-        std.mem.replaceScalar(u8, &text, '.', '_');
-        const copy = text;
-        return &copy;
+        var text: []const u8 = "";
+        var separated = false;
+        for (path) |byte| {
+            if (std.ascii.isAlphanumeric(byte) or byte == '_') {
+                if (separated and text.len > 0) text = text ++ "_";
+                text = text ++ .{byte};
+                separated = false;
+            } else separated = true;
+        }
+        return text;
     }
 }
 
 /// Each public function of `Module` that `options` does not exclude, once, and each of each type
 /// that the module declares and that states a rule. A name that holds the function of an earlier
-/// name, such as a deprecated alias, is left out, and so is each alias of an excluded name.
-pub fn functions(comptime Module: type, comptime options: AutomaticOptions) []const Function {
+/// name, such as a deprecated alias, is left out, and so is each alias of an excluded name. A
+/// generic function gives an instance for each choice of its types, from the parameters that
+/// `shapes` holds for it (decision 34).
+pub fn functions(comptime Module: type, comptime options: AutomaticOptions, comptime shapes: type) []const Function {
     comptime {
         // The walk of a module of a few dozen functions passes Zig's default quota.
         @setEvalBranchQuota(1_000_000);
         check_exclude(Module, options);
-        return walk(Module, "", 0, true, options);
+        sapo_automatic_generic.check_options(Module, options, shapes);
+        return walk(Module, "", 0, true, .{ .options = options, .shapes = shapes });
     }
 }
+
+/// What the walk of a set reads: its options and the shapes of its generic functions.
+const Walked = struct {
+    options: AutomaticOptions,
+    shapes: type,
+};
 
 /// The functions of `Container`, whose path from the module is `prefix`, at `depth`. `proved`
 /// says whether the functions of `Container` take proofs: those of the module do, and those of a
 /// type do when it states a rule (decision 33, ruling 1).
-fn walk(comptime Container: type, comptime prefix: []const u8, comptime depth: usize, comptime proved: bool, comptime options: AutomaticOptions) []const Function {
+fn walk(comptime Container: type, comptime prefix: []const u8, comptime depth: usize, comptime proved: bool, comptime set: Walked) []const Function {
     var found: []const Function = &.{};
     var walked: []const []const u8 = &.{};
     for (declarations(Container)) |decl| {
         // The type first: a module's `pub var` has no value at comptime.
         const Declared = @TypeOf(@field(Container, decl.name));
         if (Declared == type) {
-            found = found ++ inner(Container, decl.name, prefix, depth, options);
+            found = found ++ inner(Container, decl.name, prefix, depth, set);
             continue;
         }
         if (!proved or @typeInfo(Declared) != .@"fn" or is_rule_declaration(decl.name)) continue;
         const value = @field(Container, decl.name);
         if (is_alias(Container, walked, value)) continue;
         walked = walked ++ .{decl.name};
-        if (excluded(prefix ++ decl.name, options)) continue;
+        if (excluded(prefix ++ decl.name, set.options)) continue;
         const path = prefix ++ decl.name;
-        found = found ++ .{Function{ .path = path, .name = symbol(path), .refused = sapo_automatic.refusal(@TypeOf(value)) }};
+        const refused = sapo_automatic.refusal(@TypeOf(value));
+        if (refused != null and std.mem.eql(u8, refused.?, sapo_automatic.generic_reason)) {
+            found = found ++ sapo_automatic_generic.instances(Container, decl.name, path, set.options, set.shapes);
+            continue;
+        }
+        found = found ++ .{Function{ .path = path, .name = symbol(path), .refused = refused }};
     }
     return found;
 }
 
 /// The functions of the type `name` of `Container`, when `Container` declares it, and the walk
 /// may go one level deeper.
-fn inner(comptime Container: type, comptime name: []const u8, comptime prefix: []const u8, comptime depth: usize, comptime options: AutomaticOptions) []const Function {
+fn inner(comptime Container: type, comptime name: []const u8, comptime prefix: []const u8, comptime depth: usize, comptime set: Walked) []const Function {
     const Inner = @field(Container, name);
     if (depth == types_depth_max or !declares(Container, name, Inner)) return &.{};
-    if (excluded(prefix ++ name, options)) return &.{};
+    if (excluded(prefix ++ name, set.options)) return &.{};
     const proved = sapo_type.has_invariant(Inner) or sapo_type.has_any(Inner);
-    return walk(Inner, prefix ++ name ++ ".", depth + 1, proved, options);
+    return walk(Inner, prefix ++ name ++ ".", depth + 1, proved, set);
 }
 
 /// The declarations of a struct, an enum or a union, and none of any other type.
@@ -106,22 +130,28 @@ fn is_alias(comptime Container: type, comptime earlier: []const []const u8, comp
     return false;
 }
 
-fn excluded(comptime path: []const u8, comptime options: AutomaticOptions) bool {
+pub fn excluded(comptime path: []const u8, comptime options: AutomaticOptions) bool {
     for (options.exclude) |other| {
         if (std.mem.eql(u8, other, path)) return true;
     }
     return false;
 }
 
-/// Refuses a name of `.exclude` that names no declaration of `Module`.
+/// Refuses a name of `.exclude` that names no declaration of `Module`. An instance names the
+/// declaration of its function before its types, as `last(u8)`.
 fn check_exclude(comptime Module: type, comptime options: AutomaticOptions) void {
     for (options.exclude) |path| {
-        if (!has_path(Module, path)) @compileError("sapo.automatic: .exclude names " ++ path ++ ", which the module does not declare");
+        if (!has_path(Module, base_path(path))) @compileError("sapo.automatic: .exclude names " ++ path ++ ", which the module does not declare");
     }
 }
 
+/// The path of the function of an instance: `last` for `last(u8)`, and `path` for any other path.
+pub fn base_path(comptime path: []const u8) []const u8 {
+    return path[0 .. std.mem.indexOfScalar(u8, path, '(') orelse path.len];
+}
+
 /// Whether each name of `path`, split at its dots, is a declaration of the one before it.
-fn has_path(comptime Module: type, comptime path: []const u8) bool {
+pub fn has_path(comptime Module: type, comptime path: []const u8) bool {
     const dot = std.mem.indexOfScalar(u8, path, '.') orelse return @hasDecl(Module, path);
     const head = path[0..dot];
     if (declarations(Module).len == 0 or !@hasDecl(Module, head)) return false;
@@ -130,13 +160,14 @@ fn has_path(comptime Module: type, comptime path: []const u8) bool {
 }
 
 /// The type that holds the function at `path` from `Module`: `Module` for `add`, and
-/// `Module.Counter` for `Counter.add`.
+/// `Module.Counter` for `Counter.add`. `path` holds no types of an instance.
 pub fn Holder(comptime Module: type, comptime path: []const u8) type {
     const dot = std.mem.indexOfScalar(u8, path, '.') orelse return Module;
     return Holder(@field(Module, path[0..dot]), path[dot + 1 ..]);
 }
 
-/// The last name of `path`, which `Holder(Module, path)` declares.
+/// The last name of `path`, which `Holder(Module, path)` declares. `path` holds no types of an
+/// instance.
 pub fn last_name(comptime path: []const u8) []const u8 {
     const dot = std.mem.lastIndexOfScalar(u8, path, '.') orelse return path;
     return path[dot + 1 ..];
@@ -144,6 +175,9 @@ pub fn last_name(comptime path: []const u8) []const u8 {
 
 const testing = std.testing;
 const replay_taken = @import("sapo_replay.zig").replay_taken;
+
+/// The shapes of a build that read no generic function.
+const no_shapes = struct {};
 
 /// A module of the tests: types with a rule and with none, at several depths, and aliases.
 const Typed = struct {
@@ -212,15 +246,15 @@ fn expect_paths(comptime expected: []const []const u8, comptime found: []const F
 }
 
 test "functions walks each type that the module declares, and proves the types with a rule" {
-    const found = comptime functions(Typed, .{});
+    const found = comptime functions(Typed, .{}, no_shapes);
     try expect_paths(&.{ "top", "Counter.add", "Counter.Step.grow", "Plain.Inside.flip" }, found);
     try testing.expectEqualStrings("Counter_Step_grow", found[2].name);
     try testing.expectEqual(null, found[1].refused);
 }
 
 test "functions excludes a function by its path, and a type with each function inside it" {
-    try expect_paths(&.{ "top", "Counter.Step.grow", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter.add"} }));
-    try expect_paths(&.{ "top", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter"} }));
+    try expect_paths(&.{ "top", "Counter.Step.grow", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter.add"} }, no_shapes));
+    try expect_paths(&.{ "top", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter"} }, no_shapes));
     try testing.expect(comptime has_path(Typed, "Plain.Inside.flip"));
     try testing.expect(comptime !has_path(Typed, "Plain.Inside.flop"));
     try testing.expect(comptime !has_path(Typed, "top.x"));
@@ -284,10 +318,19 @@ fn Generic(comptime T: type) type {
 
 test "functions enters types to a depth of types_depth_max, and no instance of a generic type" {
     comptime std.debug.assert(types_depth_max == 4);
-    try expect_paths(&.{ "One.get", "One.Two.get", "One.Two.Three.get", "One.Two.Three.Four.get" }, comptime functions(Deep, .{}));
+    try expect_paths(&.{ "One.get", "One.Two.get", "One.Two.Three.get", "One.Two.Three.Four.get" }, comptime functions(Deep, .{}, no_shapes));
     // A set over the instance proves its functions, as a set over a type proves each of its own.
-    try expect_paths(&.{"get"}, comptime functions(Generic(u8), .{}));
-    try expect_paths(&.{ "sum", "Inside.flip" }, comptime functions(Typed.Plain, .{}));
+    try expect_paths(&.{"get"}, comptime functions(Generic(u8), .{}, no_shapes));
+    try expect_paths(&.{ "sum", "Inside.flip" }, comptime functions(Typed.Plain, .{}, no_shapes));
+}
+
+test "symbol writes one _ for each run of other characters, and none at the end" {
+    try testing.expectEqualStrings("Counter_Step_grow", comptime symbol("Counter.Step.grow"));
+    try testing.expectEqualStrings("shl_u8_u8", comptime symbol("shl(u8, u8)"));
+    try testing.expectEqualStrings("last_const_u8", comptime symbol("last([]const u8)"));
+    try testing.expectEqualStrings("zeros_2", comptime symbol("zeros(2)"));
+    try testing.expectEqualStrings("last", comptime base_path("last(u8)"));
+    try testing.expectEqualStrings("Box.put", comptime base_path("Box.put"));
 }
 
 test "Holder and last_name find the function at a path" {
@@ -298,7 +341,7 @@ test "Holder and last_name find the function at a path" {
 }
 
 test "a set gives the proof of a method by its path" {
-    const Set = sapo_automatic.Automatic(Typed, .{});
+    const Set = sapo_automatic.AutomaticWith(Typed, .{}, no_shapes);
     // grow takes one Step, whose size keeps the rule.
     try testing.expectEqual(1, replay_taken(Set.proof("Counter.Step.grow"), &.{3}));
 }

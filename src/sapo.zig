@@ -109,6 +109,9 @@ pub const skipped = sapo_proofs.skipped;
 /// any value for each parameter (decision 31).
 pub const automatic = sapo_automatic.Automatic;
 pub const AutomaticOptions = sapo_automatic.AutomaticOptions;
+/// The path of a generic function and the types that its parameters take, an entry of
+/// `AutomaticOptions.types_of` (decision 34).
+pub const FunctionTypes = sapo_automatic.FunctionTypes;
 
 extern fn sapo_nondet_bool() bool;
 extern fn sapo_nondet_u8() u8;
@@ -403,5 +406,7 @@ test {
     _ = sapo_automatic;
     _ = @import("sapo_automatic_manifest.zig");
     _ = @import("sapo_automatic_walk.zig");
+    _ = @import("sapo_automatic_generic.zig");
+    _ = @import("sapo_automatic_instance.zig");
     _ = sapo_type;
 }

@@ -30,6 +30,10 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "automatic_exclude_unknown", .error_text = "sapo.automatic: .exclude names halved, which the module does not declare" },
     .{ .name = "automatic_exclude_unknown_path", .error_text = "sapo.automatic: .exclude names Counter.adds, which the module does not declare" },
     .{ .name = "automatic_slice_zero", .error_text = "sapo.automatic: .slice_len_max must be 1 or more" },
+    .{ .name = "automatic_types_empty", .error_text = "sapo.automatic: .types must hold one type or more" },
+    .{ .name = "automatic_exclude_instance", .error_text = "sapo.automatic: .exclude names doubled(u8), which the set makes no instance of" },
+    .{ .name = "automatic_types_of_unknown", .error_text = "sapo.automatic: .types_of names halved, which the module does not declare" },
+    .{ .name = "automatic_types_of_empty", .error_text = "sapo.automatic: .types_of gives doubled no type" },
     .{ .name = "automatic_and_proofs", .error_text = "sapo: the proof file declares the automatic set module outside pub const proofs; keep each proof of the file in the struct" },
     .{ .name = "automatic_twice", .error_text = "sapo.automatic: two sets prove a function named doubled; exclude it from one of them" },
     .{ .name = "automatic_twice_method", .error_text = "sapo.automatic: two sets prove a function named Counter.add; exclude it from one of them" },
@@ -115,10 +119,10 @@ pub const feature_examples = [_]CheckedExample{
     // (decision 31).
     .{
         .file = "examples/automatic.zig",
-        .proofs = 5,
+        .proofs = 6,
         .failed = 2,
         .failures = &.{
-            "sapo: automatic_larger: skipped, since it is generic\n",
+            "sapo: automatic_larger_u8: PROVED in ",
             "examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow\n",
             " at argument 1 of average\n",
             " at argument 2 of average\n",
@@ -129,6 +133,21 @@ pub const feature_examples = [_]CheckedExample{
             // The solver chooses which later allocation fails, but each leak needs the first.
             "examples/automatic_bytes.zig:41: error: [leak] the proof ends with memory that it allocated and did not free\n",
             "    input bool = FALSE at examples/automatic_bytes.zig:42\n",
+        },
+    },
+    // Automatic proofs of generic functions: a proof for each choice of the types, with the
+    // types in its path, and a skip of a shape that sapo does not read (decision 34).
+    .{
+        .file = "examples/generic.zig",
+        .proofs = 6,
+        .failed = 1,
+        .failures = &.{
+            "sapo: automatic_midpoint: skipped, since sapo reads no shape of argument 2\n",
+            "examples/generic_items.zig:8:28: error: [integer_overflow] integer overflow\n",
+            " at argument 2 of last(u8)\n",
+            "    sapo.replay(items.proof(\"last(u8)\"), &.{",
+            "sapo: automatic_is_even_u8: PROVED in ",
+            "sapo: automatic_prefix_2_i16: PROVED in ",
         },
     },
     // A type that states its rule, and one that also makes its values on new memory. An automatic
@@ -194,6 +213,8 @@ pub const excerpt_sources = [_][]const u8{
     "examples/type_values_ranges.zig",
     "examples/type_methods.zig",
     "examples/type_methods_counters.zig",
+    "examples/generic.zig",
+    "examples/generic_items.zig",
     "examples/contract.zig",
     "examples/loop_invariant.zig",
     "examples/coverage.zig",

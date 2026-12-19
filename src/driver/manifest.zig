@@ -194,12 +194,26 @@ fn simple_escape(letter: u8) u8 {
     };
 }
 
+/// The field of an automatic proof, the last of its entry. It takes the rest of the entry, since
+/// the path of an instance of a generic function can hold a space, as `shl(u8, u8)`.
+const automatic_field = " automatic=";
+
 fn parse_entry(arena: Allocator, entry: []const u8) Error!Proof {
-    var fields = std.mem.splitScalar(u8, entry, ' ');
+    const automatic = std.mem.indexOf(u8, entry, automatic_field);
+    var fields = std.mem.splitScalar(u8, entry[0 .. automatic orelse entry.len], ' ');
     const name = fields.next() orelse return error.ManifestMalformed;
     var proof: Proof = .{ .name = name, .unwind = null, .should_fail = false };
     while (fields.next()) |field| try parse_field(arena, &proof, field);
+    if (automatic) |start| try parse_automatic(&proof, entry[start + automatic_field.len ..]);
     return proof;
+}
+
+/// Reads the value of the field `automatic=`: the set, a `/`, and the path of the function.
+fn parse_automatic(proof: *Proof, value: []const u8) Error!void {
+    const slash = std.mem.indexOfScalar(u8, value, '/') orelse return error.ManifestMalformed;
+    if (slash == 0 or slash + 1 == value.len) return error.ManifestMalformed;
+    proof.automatic_set = value[0..slash];
+    proof.automatic_function = value[slash + 1 ..];
 }
 
 /// Reads one `<option>=<value>` field of a manifest entry into `proof`.
@@ -227,11 +241,6 @@ fn parse_other_field(arena: Allocator, proof: *Proof, field: []const u8) Error!v
         proof.loop_invariants = try parse_invariants(arena, value);
     } else if (value_of(field, "contract=")) |value| {
         proof.contract_places = try parse_places(value);
-    } else if (value_of(field, "automatic=")) |value| {
-        const slash = std.mem.indexOfScalar(u8, value, '/') orelse return error.ManifestMalformed;
-        if (slash == 0 or slash + 1 == value.len) return error.ManifestMalformed;
-        proof.automatic_set = value[0..slash];
-        proof.automatic_function = value[slash + 1 ..];
     } else return error.ManifestMalformed;
 }
 
@@ -442,6 +451,11 @@ test "parse reads the set and the function of an automatic proof" {
     inline for (.{ "automatic=ascii", "automatic=/isDigit", "automatic=ascii/" }) |field| {
         try testing.expectError(error.ManifestMalformed, parse_entry(arena, "automatic_isDigit " ++ field));
     }
+    // The path of an instance holds its types, and a space after each comma.
+    const instance = try parse_entry(arena, "automatic_shl_u8_u8 unwind=8 namespace=proofs automatic=bits/shl(u8, u8)");
+    try testing.expectEqualStrings("bits", instance.automatic_set);
+    try testing.expectEqualStrings("shl(u8, u8)", instance.automatic_function);
+    try testing.expectEqualStrings("proofs", instance.namespace);
 }
 
 test "unescape reads each byte of a literal that the C backend writes" {
