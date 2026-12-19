@@ -7,7 +7,6 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const checks = @import("checks.zig");
-const report_place = @import("report_place.zig");
 const manifest = @import("manifest.zig");
 
 /// The values that the test writes on one line.
@@ -22,8 +21,9 @@ const value_prefix = "goto_symex$$return_value$$sapo_nondet_";
 pub fn replays(property: cbmc.Property) bool {
     if (std.mem.eql(u8, property.check, checks.assert_check)) return true;
     if (std.mem.eql(u8, property.check, checks.ensures_check)) return true;
-    // A loop invariant fails on CBMC's abstraction of the loop, which a native run does not give.
-    if (report_place.is_rule(property)) return true;
+    if (std.mem.eql(u8, property.check, checks.type_invariant_check)) return true;
+    // A loop invariant fails on CBMC's abstraction of the loop, which a native run does not give,
+    // so its check `loop_invariant` takes no replay.
     for (checks.kinds) |kind| {
         if (std.mem.eql(u8, property.check, kind.check)) return true;
     }
@@ -128,7 +128,7 @@ test "write gives a short replay one line, and a long one a line for each eight 
     , out.buffered());
 }
 
-test "replays takes Zig's checks, asserts and ensures, and leaves out CBMC's own and assembly" {
+test "replays takes Zig's checks, asserts, ensures and the rule of a type, and leaves out the rest" {
     const base: cbmc.Property = .{ .id = "", .check = "", .column = 0, .message = "", .path = "", .line = 0, .function = "", .status = .failure, .trace = &.{} };
     var property = base;
     property.check = "integer_overflow";
@@ -137,6 +137,10 @@ test "replays takes Zig's checks, asserts and ensures, and leaves out CBMC's own
     try testing.expect(replays(property));
     property.check = "ensures";
     try testing.expect(replays(property));
+    property.check = "type_invariant";
+    try testing.expect(replays(property));
+    property.check = "loop_invariant";
+    try testing.expect(!replays(property));
     property.check = "pointer_dereference";
     try testing.expect(!replays(property));
     property.check = "unwind";

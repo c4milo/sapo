@@ -424,6 +424,10 @@ What it leaves out:
   end.
 - Kani's `old` and loop `decreases` clauses have no equivalent.
 
+On 2026-12-19 the owner renamed the check of a loop invariant from `invariant` to
+`loop_invariant`. The rule of a type has the check `type_invariant` (decision 32). So each name
+says which invariant failed. v0.1.0 prints `[invariant]`, so the change breaks its report.
+
 ## 22. `modifies` and `old` in a contract (2026-12-17)
 
 A spec states the memory that its function may write, as Kani's `#[kani::modifies]` does. Its
@@ -1022,12 +1026,13 @@ What the build does:
 - The check calls an extern with the prefix `sapo_invariant_` and the message in hexadecimal, as
   `sapo.assert` does. Its message is `<function> breaks the invariant of argument <n>`, or
   `<function> gives a result that breaks the invariant of its type`.
-- `[invariant]` already names a loop invariant that does not hold (decision 21). An automatic
-  proof has no loop invariant, so an `[invariant]` there is the check of a rule. The report gives
-  it at the line of the function, with no call, and writes its replay.
+- The check is `[type_invariant]`, and a loop invariant has the check `[loop_invariant]`
+  (decision 21 as amended on 2026-12-19). The owner chose the two names over one `[invariant]` for
+  both, so that each name says which invariant failed. The report gives the check at the line of
+  the function, with no call, and writes its replay.
 
 On 2026-12-19, the example ran on x86-64 Linux with CBMC 6.11.0 and MiniSat. Of its 8 proofs, the
-automatic proofs of `narrow` and `skip` failed at `[invariant]`, and the other 6 passed.
+automatic proofs of `narrow` and `skip` failed at `[type_invariant]`, and the other 6 passed.
 
 The proposal follows.
 

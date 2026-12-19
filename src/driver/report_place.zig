@@ -70,9 +70,9 @@ pub fn is_leak(property: cbmc.Property) bool {
 }
 
 /// Whether `property` checks the rule of a type after the call of an automatic proof
-/// (decision 32). An automatic proof has no loop invariant, so its `[invariant]` is that check.
-pub fn is_rule(property: cbmc.Property) bool {
-    return std.mem.eql(u8, property.check, checks.invariant_check) and marker_step(property.trace) != null;
+/// (decision 32).
+pub fn is_type_invariant(property: cbmc.Property) bool {
+    return std.mem.eql(u8, property.check, checks.type_invariant_check);
 }
 
 /// The place of `property`. A failed `requires` names the line of the function under contract,
@@ -81,7 +81,7 @@ pub fn is_rule(property: cbmc.Property) bool {
 /// An automatic proof is sapo's code, so its leak and its check of the rule of a type name the line
 /// of the function that it proves (decisions 31 and 32).
 pub fn place_of(locator: *Locator, property: cbmc.Property) !Place {
-    if (is_leak(property) or is_rule(property)) return try proof_place(locator, property.trace) orelse own(property);
+    if (is_leak(property) or is_type_invariant(property)) return try proof_place(locator, property.trace) orelse own(property);
     var buffer: [calls_max]Call = undefined;
     const calls = active_calls(property.trace, &buffer);
     if (is_clause(property)) return clause_place(calls, property.path) orelse own(property);
@@ -316,12 +316,12 @@ test "place_of puts the rule of a type at the function that an automatic proof c
         .{ .kind = .@"return", .function = "ranges_narrow__2", .path = "/w/ranges.zig", .line = 30 },
         .{ .kind = .failure, .function = "", .path = "/w/sapo_type.zig", .line = 68 },
     };
-    const rule = failed_property(checks.invariant_check, "/w/sapo_type.zig", 68, "f_body__1", &trace);
-    try testing.expect(is_rule(rule));
+    const rule = failed_property(checks.type_invariant_check, "/w/sapo_type.zig", 68, "f_body__1", &trace);
+    try testing.expect(is_type_invariant(rule));
     try expect_place(.{ .path = "/w/ranges.zig", .line = 27, .column = 0 }, try place_of(&locator, rule));
-    // A loop invariant runs in a proof with no marker, and keeps its own place.
-    const loop = failed_property(checks.invariant_check, "/w/loop.zig", 12, "f_count__1", trace[2..]);
-    try testing.expect(!is_rule(loop));
+    // A loop invariant keeps its own place.
+    const loop = failed_property(checks.loop_invariant_check, "/w/loop.zig", 12, "f_count__1", trace[2..]);
+    try testing.expect(!is_type_invariant(loop));
     try expect_place(own(loop), try place_of(&locator, loop));
 }
 

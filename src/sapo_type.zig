@@ -85,7 +85,7 @@ pub inline fn check_result(comptime function: []const u8, result: anytype) void 
     check(holds(T, result), function ++ " gives a result that breaks the invariant of its type");
 }
 
-/// The check `[invariant]`. The driver places it at the line of the function that the automatic
+/// The check `[type_invariant]`. The driver places it at the line of the function that the automatic
 /// proof proves.
 inline fn check(condition: bool, comptime message: []const u8) void {
     if (!proof_build) {

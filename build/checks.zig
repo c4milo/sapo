@@ -83,7 +83,7 @@ pub const feature_examples = [_]CheckedExample{
     // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
     .{ .file = "examples/loop_invariant.zig", .proofs = 7, .failures = &.{
         "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n",
-        "examples/loop_invariant.zig:14: note: [invariant] a pass of the loop breaks the loop invariant\n",
+        "examples/loop_invariant.zig:14: note: [loop_invariant] a pass of the loop breaks the loop invariant\n",
         "examples/loop_invariant.zig:91: note: [modifies] the code writes memory that modifies does not name\n",
     } },
     // A proof in the struct `proofs` reaches a private function, and the report names its line.
@@ -139,12 +139,12 @@ pub const feature_examples = [_]CheckedExample{
             "examples/type_values.zig:24:15: note: [cover] two readers can start with different bytes: SATISFIED\n",
             "sapo: proof_between_gives_the_range_back: PROVED in ",
             "sapo: automatic_width: PROVED in ",
-            "examples/type_values_ranges.zig:27: error: [invariant] narrow breaks the invariant of argument 1\n",
+            "examples/type_values_ranges.zig:27: error: [type_invariant] narrow breaks the invariant of argument 1\n",
             " at argument 2 of narrow\n    replay:",
             "    sapo.replay(ranges_proofs.proof(\"narrow\"), &.{",
             "sapo: automatic_next: PROVED in ",
             "sapo: automatic_remaining: PROVED in ",
-            "examples/type_values_ranges.zig:61: error: [invariant] skip breaks the invariant of argument 1\n",
+            "examples/type_values_ranges.zig:61: error: [type_invariant] skip breaks the invariant of argument 1\n",
             " at argument 2 of skip\n    replay:",
         },
     },

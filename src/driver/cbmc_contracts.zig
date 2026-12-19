@@ -37,7 +37,7 @@ pub const write_set_loop = "__CPROVER_contracts_write_set_check_assigns_clause_i
 pub const static_none = "^$";
 
 /// The check that the report gives a failed property of a loop invariant.
-pub const invariant_check = checks.invariant_check;
+pub const loop_invariant_check = checks.loop_invariant_check;
 /// The check that the report gives a write that a contract does not allow.
 pub const modifies_check = "modifies";
 /// The check that the report gives a proof that DFCC cannot check against its contract.
@@ -46,9 +46,9 @@ pub const contract_check = "contract";
 /// The check and the message that the report gives each class of property that DFCC adds. CBMC's
 /// own descriptions name C locals, which mean nothing in the Zig code.
 const named_classes = [_]struct { class: []const u8, check: []const u8, message: []const u8 }{
-    .{ .class = "loop_invariant_base", .check = invariant_check, .message = "the loop invariant does not hold when the loop starts" },
-    .{ .class = "loop_invariant_step", .check = invariant_check, .message = "a pass of the loop breaks the loop invariant" },
-    .{ .class = "loop_step_unwinding", .check = invariant_check, .message = "CBMC did not unwind the pass of the loop that checks the loop invariant" },
+    .{ .class = "loop_invariant_base", .check = loop_invariant_check, .message = "the loop invariant does not hold when the loop starts" },
+    .{ .class = "loop_invariant_step", .check = loop_invariant_check, .message = "a pass of the loop breaks the loop invariant" },
+    .{ .class = "loop_step_unwinding", .check = loop_invariant_check, .message = "CBMC did not unwind the pass of the loop that checks the loop invariant" },
     .{ .class = "assigns", .check = modifies_check, .message = "the code writes memory that modifies does not name" },
     .{ .class = "loop_assigns", .check = modifies_check, .message = "the loop may write memory that its function may not write" },
     .{ .class = "single_top_level_call", .check = contract_check, .message = "the proof calls the function under its contract more than once; check one call in each proof" },
@@ -180,7 +180,7 @@ const testing = std.testing;
 test "rename gives each property of DFCC a check and a message of sapo" {
     var property: cbmc.Property = .{ .id = "f.loop_invariant_step.1", .check = "loop_invariant_step", .column = 0, .message = "Check invariant after step for loop f.0", .path = "", .line = 6, .function = "f", .status = .failure, .trace = &.{} };
     rename(&property);
-    try testing.expectEqualStrings(invariant_check, property.check);
+    try testing.expectEqualStrings("loop_invariant", property.check);
     try testing.expectEqualStrings("a pass of the loop breaks the loop invariant", property.message);
     property.check = "assigns";
     rename(&property);

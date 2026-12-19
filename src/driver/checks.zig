@@ -58,9 +58,10 @@ pub const cover_check = "cover";
 pub const requires_check = "requires";
 /// The check name of a contract's `ensures`, which its `check` asserts.
 pub const ensures_check = "ensures";
-/// The check name of a loop invariant that does not hold (decision 21), and of the rule of a type
-/// that a call breaks in an automatic proof (decision 32).
-pub const invariant_check = "invariant";
+/// The check name of a loop invariant that does not hold (decision 21).
+pub const loop_invariant_check = "loop_invariant";
+/// The check name of the rule of a type that a call breaks in an automatic proof (decision 32).
+pub const type_invariant_check = "type_invariant";
 
 const panic_prefix = "sapo_panic_";
 const debug_assert_prefix = "debug_assert__";
@@ -72,7 +73,7 @@ const asserted = [_]struct { prefix: []const u8, check: []const u8 }{
     .{ .prefix = "sapo_assert_", .check = assert_check },
     .{ .prefix = "sapo_requires_", .check = requires_check },
     .{ .prefix = "sapo_ensures_", .check = ensures_check },
-    .{ .prefix = "sapo_invariant_", .check = invariant_check },
+    .{ .prefix = "sapo_invariant_", .check = type_invariant_check },
 };
 
 /// The string literals of the C file, `__anon_<id> = {"..."}`, by id, as C writes them. An
@@ -234,6 +235,15 @@ test "a clause of a contract asserts its condition under its own check name" {
     try testing.expectEqualStrings(
         "__CPROVER_assert(t2, \"ensures|5|hi\"); __CPROVER_assume(t2);",
         (try rewrite_for_test(&arena_state, "sapo_ensures_6869(t2);", 5)).?,
+    );
+}
+
+test "the rule of a type asserts its condition under a check name apart from a loop invariant" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    try testing.expectEqualStrings(
+        "__CPROVER_assert(t3, \"type_invariant|0|hi\"); __CPROVER_assume(t3);",
+        (try rewrite_for_test(&arena_state, "sapo_invariant_6869(t3);", 0)).?,
     );
 }
 

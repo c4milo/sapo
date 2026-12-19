@@ -119,8 +119,9 @@ The report names each check that fails:
   line of the proof. It puts each other check that fails inside `sapo.allocator`, such as a
   double free, at the innermost call outside sapo and Zig's standard library. Each input `bool`
   of the allocator is at that line too, and it is `TRUE` where the allocation fails.
-- `requires`, `ensures`, `modifies` and `contract` come from a contract. `invariant` comes from a
-  loop invariant, or from the rule of a type that a call breaks in an automatic proof.
+- `requires`, `ensures`, `modifies` and `contract` come from a contract.
+- `loop_invariant` comes from a loop invariant, and `type_invariant` from the rule of a type that
+  a call breaks in an automatic proof.
 - Each other name is a check of CBMC's own, such as `pointer_dereference`.
 
 A note `[coverage]` is no check: it names a line that no input reaches, when the build asks for
@@ -319,12 +320,12 @@ pub const Reader = struct {
 An [automatic proof](#automatic-proofs) takes an argument of such a type, or a pointer to one.
 After the call, it checks the rule of each value that the call can change: the value at each
 pointer argument that is not `const`, and the result, or the payload of a result that is an
-optional or an error union. A rule that the call breaks fails the check `[invariant]` at the line
-of the function ([`examples/type_values.zig`](../examples/type_values.zig)):
+optional or an error union. A rule that the call breaks fails the check `[type_invariant]` at the
+line of the function ([`examples/type_values.zig`](../examples/type_values.zig)):
 
 ```text
 sapo: automatic_narrow: FAILED in 0.31 s, 82 checks, 39 MiB
-examples/type_values_ranges.zig:27: error: [invariant] narrow breaks the invariant of argument 1
+examples/type_values_ranges.zig:27: error: [type_invariant] narrow breaks the invariant of argument 1
     input u32 (2 values) = 2147483648, 2147483648 at argument 1 of narrow
     input u32 = 3586588795 (0xd5c7007b) at argument 2 of narrow
 ```
@@ -462,7 +463,7 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
   writes other memory.
 - A loop inside a loop with an invariant needs an invariant of its own.
 
-A failed invariant prints `[invariant]` at the line of the loop. A proof with loop invariants or a
+A failed invariant prints `[loop_invariant]` at the line of the loop. A proof with loop invariants or a
 contract takes 12 object bits by default, because CBMC's checks of `modifies` cost about twice as
 much with each bit. Set `.object_bits` when a proof needs more than 4096 objects.
 

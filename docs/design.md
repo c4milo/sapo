@@ -170,9 +170,9 @@ shows the inline function's line. Each check keeps its own property; only its po
   allocator takes from `sapo.any` takes the line of its caller the same way. CBMC's check of a leak
   has no line, and fails after the proof returns, so the report names it `[leak]` at the line of
   the proof (decision 26).
-- An automatic proof has no loop invariant, so its property `invariant` is the check of the rule
-  of a type. The function returned before the check, so the report gives it at the line of the
-  function, with no call (decision 32).
+- The property `type_invariant` is the check of the rule of a type in an automatic proof. The
+  function returned before the check, so the report gives it at the line of the function, with no
+  call (decision 32).
 
 ## 6. Inline assembly
 
@@ -394,9 +394,9 @@ DFCC's library shows the call of each of its functions in a trace, and hides the
 `memset` does the same. The driver keeps each hidden call and return, and leaves out each
 function whose name starts with `__CPROVER_`, so the call trail of a failure holds Zig's calls.
 
-The report gives DFCC's checks sapo's names: `[invariant]` for the checks before the first pass
-and after a pass, and `[modifies]` for a write outside the contract's places. A failure of these
-checks prints no replay.
+The report gives DFCC's checks sapo's names: `[loop_invariant]` for the checks before the first
+pass and after a pass, and `[modifies]` for a write outside the contract's places. A failure of
+these checks prints no replay.
 
 ## 11. What sapo does not check
 
