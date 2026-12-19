@@ -991,3 +991,123 @@ The rulings asked:
 
 The alternative refused: a program that writes the Zig of each proof into the tree. Its proofs
 go out of date when the module changes. The walk at compile time makes them again at each build.
+
+## 32. A type that states how sapo makes its values (2026-12-19)
+
+**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+
+`sapo.any(T)` gives any value in each field of a struct. Many types allow fewer values than their
+fields can hold. A range keeps its low end at most its high end. A reader keeps its index at most
+the length of its bytes. A proof that a user writes states each such rule with `sapo.assume`. An
+automatic proof of decision 31 cannot, since it calls a function with any value in each field. So
+an automatic proof of a function that takes a range fails on a range that no caller can make.
+Also, `sapo.any` gives no value of a type that holds a slice or a pointer. So an automatic proof
+skips each function that takes such a type.
+
+Kani has two traits for this. On 2026-12-19, Kani's source on its main branch held each name below.
+
+- A type that implements `kani::Arbitrary` makes its own values in `any()`.
+- A type that implements `kani::Invariant` states its rule in `is_safe()`.
+- Kani's automatic harnesses assume `is_safe()` of each value that they make, through the model
+  `assume_safe`.
+- `kani::any_where(predicate)` assumes a predicate of one value, in a harness that a user writes.
+
+The proposal:
+
+- A struct, an enum or a union can declare two public functions. sapo finds each one with
+  `@hasDecl`.
+  - `pub fn sapo_invariant(value: T) bool` states the rule of the type. `sapo.any(T)` gives any
+    value in each field, and then assumes the rule.
+  - `pub fn sapo_any() T` makes the values of the type. `sapo.any(T)` calls it, and then assumes
+    the rule when the type declares one. A type that holds a slice or a pointer declares it.
+- A value inside another value keeps its rule, since `sapo.any` of a struct takes each field from
+  `sapo.any` of the type of the field.
+- Inside `sapo_any`, a type takes each field from `sapo.any` of the type of the field. A call of
+  `sapo.any(T)` of its own type calls `sapo_any` again, with no end.
+- An automatic proof takes a parameter of a type that declares `sapo_any`, and a pointer to a
+  value of such a type.
+- After the call, an automatic proof checks the rule of each value that the call can change. These
+  are the value at each `*T` argument, and the result. The proposal also checks the payload of a
+  result that is an optional or an error union, which the spike did not do.
+- A rule that the call breaks fails a new check, `[invariant]`. The report gives it at the line of
+  the function, as it gives a leak.
+- `sapo.any_new_slice(T, len_max)` gives a slice of new memory, of any length up to `len_max`. No
+  other value shares the memory. CBMC gives it with `__CPROVER_allocate`, which the leak check does
+  not track. A replay takes the memory from a buffer of `sapo_replay.zig`. The spike did not build
+  the replay.
+
+On 2026-12-19, a spike built the proposal in a scratch tree. It left out the replay, the name
+`[invariant]` and the place of the report. It ran the automatic proofs of a scratch module of 9
+functions on x86-64 Linux, with CBMC 6.11.0 and MiniSat. Each proof took less than 0.5 s.
+
+- `Range` has the fields `low` and `high`, both `u32`, and the rule `low <= high`. `Span` has the
+  same fields and no rule.
+- `Reader` has the fields `bytes`, a `[]const u8`, and `index`. Its rule is
+  `index <= bytes.len`. Its `sapo_any` takes the bytes from one static array of 4 bytes, through
+  `sapo.any_slice`.
+- `FreshReader` is the same type, with its bytes from `sapo.any_new_slice(u8, 4)`.
+
+| Function | Result | Why |
+| --- | --- | --- |
+| `width(range: Range) u32` | PROVED | The rule keeps `range.high - range.low` from an overflow. |
+| `span_width(span: Span) u32` | FAILED | `[integer_overflow]` at `span.high - span.low`. |
+| `between(low: u32, high: u32) Range` | PROVED | The result keeps its rule. |
+| `narrow(range: *Range, amount: u32) void` | FAILED | The low end can pass the high end. |
+| `next(reader: *Reader) ?u8` | PROVED | The reader keeps its rule after the call. |
+| `remaining(reader: Reader) usize` | PROVED | The rule keeps `len - index` from an overflow. |
+| `skip(reader: *Reader, count: usize) void` | FAILED | The index can pass the length. |
+| `first_equal(a: Reader, b: Reader) void` | PROVED | The function has a slip, which the next row finds. |
+| `fresh_first_equal(a: FreshReader, b: FreshReader) void` | FAILED | The first bytes can differ. |
+
+Each of the last two functions asserts that the first bytes of its two readers are equal. That
+assertion is false for two readers whose bytes differ. Both values of `Reader` take their bytes
+from one static array, so their bytes are always equal, and the proof cannot fail. The values of
+`FreshReader` have new memory each, and CBMC gives `02` and `00` as their first bytes.
+
+The spike reported the rule that `narrow` breaks at a line of `sapo_automatic.zig`:
+
+```text
+../sapo_any/src/sapo_automatic.zig:219:20: error: [assert] the function keeps the invariant of argument 1
+    input u32 (2 values) = 2147483648, 2147483648 at argument 1 of narrow
+    input u32 = 2194014395 (0x82c600bb) at argument 2 of narrow
+    in check_invariants at ../sapo_any/src/sapo_automatic.zig:219
+```
+
+The proposal writes it at the line of `narrow`, line 22 of the scratch module:
+
+```text
+ranges.zig:22: error: [invariant] narrow breaks the invariant of argument 1
+    input u32 (2 values) = 2147483648, 2147483648 at argument 1 of narrow
+    input u32 = 2194014395 (0x82c600bb) at argument 2 of narrow
+```
+
+Decision 31's ruling 2 stays: an automatic set proves the functions of its module, and no method
+of a type. With a rule, a method can get a value that keeps the rule of its type. A later decision
+can prove the methods of a type that declares one.
+
+The rulings asked:
+
+1. The form. Proposed: two declarations, each one optional. `sapo_invariant` states the rule, and
+   `sapo_any` makes the values of a type that holds memory or that has its own set of values. The
+   alternatives:
+   - `sapo_any` alone, which assumes the rule itself. sapo then does not know the rule, so no
+     automatic proof can check it after a call.
+   - `sapo_invariant` alone. sapo then gives no value of a type that holds a slice or a pointer.
+   - `sapo.any_where(T, predicate)` alone, in a proof that a user writes. Each proof then states
+     the rule again, and an automatic proof has no predicate.
+2. The names. Proposed: `sapo_any` and `sapo_invariant`. The prefix keeps them apart from the
+   names of the type's own API. The alternative is `any` and `invariant`, which a type can declare
+   already for its own use. Kani's names sit in the namespace of a trait, and Zig has no traits.
+3. The check after a call. Proposed: an automatic proof checks the rule of each value that the
+   call can change, as `[invariant]`. The alternatives:
+   - No check, so the rule only limits the inputs. Then `narrow` and `skip` are PROVED, and the
+     next function gets a value that the rule says no caller makes.
+   - Also a check of the rule of each value inside a changed value. That adds a walk of the type
+     of each field, and a check for each value that has a rule.
+4. The memory of a type that holds a slice. Proposed: `sapo.any_new_slice(T, len_max)`, with new
+   memory for each value. The alternatives:
+   - Static storage that the type declares, which works with no new name. Two values of the type
+     then share their bytes, so a proof misses each failure that needs two different values. The
+     row of `first_equal` shows it.
+   - `sapo.allocator` in `sapo_any`. An allocation can fail, so `sapo_any` would return an error.
+     Also, the leak check would report the memory, since no code frees it.
