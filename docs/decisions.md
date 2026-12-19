@@ -2106,7 +2106,8 @@ What the build does:
 
 ## 41. Shapes through aliases and imports (2026-12-19)
 
-**owner**: the four rulings below wait on the owner.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
+of it is built yet.
 
 Decision 34 reads the shape of each parameter of a generic function from the source of the set's
 module. It reads each function that a container declares with `fn`. A module can also name a
