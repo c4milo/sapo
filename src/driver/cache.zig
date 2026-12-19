@@ -324,6 +324,7 @@ test "open reads the bytes of cbmc and the version of zig, and says when it cann
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "cbmc", .data = "first cbmc" });
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "zig", .data = "#!/bin/sh\necho 0.16.0\n", .flags = .{ .permissions = .executable_file } });
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "old-zig", .data = "#!/bin/sh\necho 0.15.2\n", .flags = .{ .permissions = .executable_file } });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "failing-zig", .data = "#!/bin/sh\nexit 1\n", .flags = .{ .permissions = .executable_file } });
     var environ: Environ.Map = .init(arena);
     try environ.put("PATH", try std.mem.concat(arena, u8, &.{ "/no/such/directory:", root }));
     var reason: []const u8 = "";
@@ -341,9 +342,9 @@ test "open reads the bytes of cbmc and the version of zig, and says when it cann
     try testing.expectEqual(null, try open(arena, testing.io, "/c", missing, &environ, .{}, &reason));
     try testing.expectEqualStrings("cannot find no-such-cbmc", reason);
     var failing = programs;
-    failing.zig = "/bin/false";
+    failing.zig = try std.fs.path.join(arena, &.{ root, "failing-zig" });
     try testing.expectEqual(null, try open(arena, testing.io, "/c", failing, &environ, .{}, &reason));
-    try testing.expectEqualStrings("/bin/false version failed", reason);
+    try testing.expectEqualStrings(try std.fmt.allocPrint(arena, "{s} version failed", .{failing.zig}), reason);
 }
 
 test "find takes a path as it is, and else the first directory of PATH that holds the program" {
