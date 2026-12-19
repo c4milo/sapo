@@ -2214,3 +2214,109 @@ What the build does:
 - On 4 x86-64 cores, with an empty cache of results, four runs of `zig build examples` took
   113.4 s to 121.1 s. At the commit before the build, a run took 124.2 s. The build adds 8
   proofs: the 4 of `examples/aliases.zig`, for each architecture.
+
+## 42. Float conversions under CBMC (2026-12-19)
+
+**owner**: the four rulings below wait on the owner.
+
+Zig 0.16.0's C backend writes each conversion between an integer and a float as a call of a
+function of compiler-rt. It also writes each cast between two float types as such a call. `zig.h`
+declares each function with its macro `zig_convert_builtin`. For example:
+
+- `__floatunsidf` for `@floatFromInt` of a `u32` to an `f64`;
+- `__fixunsdfsi` for `@intFromFloat` of an `f64` to a `u32`;
+- `__truncdfsf2` for `@floatCast` of an `f64` to an `f32`;
+- `__extendsfdf2` for an `f32` that becomes an `f64`.
+
+An integer of 8 or 16 bits converts through the function of 32 bits.
+
+CBMC 6.11.0 has a body for none of them. It takes each result as any value. So the proof fails at
+`[no-body]`, and also at each check that reads the result. A proof that a `u16` comes back through
+an `f64` fails, though Zig gives it back for each value. In the census of decision 41, the proof of
+`std.math.log(u8)` failed at `[no-body] no body for callee __floatunsidf`.
+
+On 2026-12-19 a census proved 86 small proofs on x86-64:
+
+- a conversion from and to each of `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64`
+  and `i128`, for `f32` and for `f64`;
+- each cast between `f32` and `f64`;
+- 14 math builtins, `@mod`, `@rem`, `@mulAdd`, `@min` and a division, for `f32` and for `f64`;
+- an addition of 1 and a conversion from a `u32`, for `f16`, `f80` and `f128`.
+
+The census gave:
+
+- 47 FAILED. 45 fail at a conversion or a cast, at each width. The proofs of `@tan` fail at
+  `[no-body]` for `tan` and `tanf`: CBMC's library has no `tan`.
+- 38 PROVED: the arithmetic of `f16`, `f32`, `f64` and `f128`, and each other math builtin. These
+  are `@sqrt`, `@floor`, `@ceil`, `@trunc`, `@round`, `@abs`, `@sin`, `@cos`, `@exp`, `@exp2`,
+  `@log`, `@log2`, `@log10`, `@mod`, `@rem`, `@mulAdd` and `@min`.
+- 1 VACUOUS: the proof that adds 1 to an `f80`, since no value of `sapo.any(f80)` is between 1 and
+  4.
+
+CBMC's own models of the math library hold two kinds of function (`src/ansi-c/library/math.c` at
+the tag `cbmc-6.11.0`):
+
+- Exact models: `fabs`, `sqrt`, `floor`, `ceil`, `trunc`, `round`, `fmod`, `fmin`, `fmax` and
+  `fma`.
+- Bounds: `sin` and `cos` give any value from -1 to 1, with `sin(0)` 0 and `cos(0)` 1. `exp`, `log`,
+  `log2`, `log10` and `pow` give any value between two bounds of an approximation, such as
+  Schraudolph's of 1999 for `exp`. `exp2` calls `pow`. So a proof that `@exp(0)` is 1 fails, and
+  proofs that `@sin(0)` is 0 and `@log(1)` is 0 pass.
+
+An `f80` is not the type of the machine under CBMC. On x86-64, `zig.h` names an `f80` `long double`,
+since `LDBL_MANT_DIG` is 64 under `zig cc`. CBMC 6.11.0 sets the width of `long double` to 128 bits
+on x86-64 (`set_arch_spec_x86_64` in `src/util/config.cpp`). It holds such a type as an IEEE
+binary128 (`long_double_type` in `src/util/c_types.cpp`). So CBMC computes an `f80` with 113 bits of
+significand in place of 64. The x87 bits of 1.0, `0x3fff8000000000000000`, are another value under
+CBMC, so `sapo.any(f80)` covers no value above 0.5. On aarch64, `zig.h` has no type for an `f80`
+and calls compiler-rt for its arithmetic and its comparisons, such as `__addxf3` and `__gexf2`.
+CBMC has no body for them.
+
+A spike gave the prelude of the driver a body for each conversion of `zig.h`. Each body is the C
+cast: `zig_f64 __floatunsidf(uint32_t arg) { return (zig_f64)arg; }`. It wrote 80 bodies. Each of
+`f16`, `f32`, `f64`, `f80` and `f128` has 12 conversions, from and to an integer of 32, 64 or 128
+bits, signed or not. The other 20 are the casts between two of them. Each is under
+`zig.h`'s `#if zig_has_f<bits>`, and the 128-bit ones also under `zig_has_int128`. The prelude
+follows the C of `zig.h`, so its types and its tests are known there. On 4 x86-64 cores:
+
+- 83 of the 86 proofs PROVED. The 2 proofs of `@tan` still failed, and the `f80` proof stayed
+  VACUOUS.
+- CBMC gives the value that Zig gives, since it computes a C cast as IEEE 754 does. A `u32` of
+  16777217 rounds to the even 16777216.0 in an `f32`, and the largest `u64` rounds up to 2^64 in
+  an `f64`. The least `i128` is exact. `@intFromFloat` of -2.9 gives -2. `@floatCast` of `1 +
+  2^-24` gives 1.0 in an `f32`. A proof that each `u32` comes back through an `f64` PROVED. The
+  proof for a `u64` FAILED at `0xfffffffffffffeaa`, which an `f64` does not hold.
+- An `f64` out of the range of a `u8` failed at `[float_to_int_out_of_bounds]` alone, at the Zig
+  line: Zig's own check is before the call, and CBMC writes no check of its own in the cast.
+- On aarch64, the same proofs gave the same results, except the 2 proofs of an `f80`. Each failed
+  at `[no-body]`.
+- The proof of `std.math.log(u8)` failed at its preconditions alone, `x != 0` among them.
+- The 4 proofs of `examples/basic.zig` convert no float. Three runs of them took 1.69 s to
+  1.92 s, and 1.71 s to 1.91 s without the bodies.
+
+The proposal:
+
+- The prelude holds a body for each conversion and each cast of `zig.h`, as the spike wrote them.
+- `sapo.any(f80)` refuses at compile time, with the reason, and a set skips a function with a
+  parameter of type `f80`.
+- `tan`, `tanf` and `tanl` get bodies in the form of CBMC's `sin`.
+- The guide and the README's trusted base list the functions that CBMC models by bounds.
+- An example shows a proof of a conversion, and a slip that it finds.
+
+The rulings asked:
+
+1. The conversions that get a body. Proposed: each conversion and each cast that `zig.h` declares,
+   for each float type that the C has, as the spike wrote them. The alternative: those of `f32`
+   and `f64` alone, 24 conversions and 2 casts, the widths that CBMC computes with the bits of the
+   machine.
+2. `f80`. Proposed: `sapo.any(f80)` refuses at compile time, and a set skips a function with an
+   `f80` parameter. The guide says that CBMC computes an `f80` as a binary128 on x86-64. The
+   alternative: the guide alone, so `sapo.any(f80)` stays and gives only values near 0.
+3. `@tan`. Proposed: a body in the form of CBMC's `sin`: NaN for NaN or an infinity, 0 for 0, and
+   any value for each other input. Then a proof that reaches `@tan` only for a check of memory
+   passes. The alternative: no body, so each proof that reaches `@tan` fails at `[no-body]`, which
+   says that CBMC has no model of it.
+4. A failure through a function that CBMC models by bounds, such as `@exp`. Proposed: the guide
+   and the README's trusted base name each such function. They say that the replay test of a
+   failure shows whether the failure is real. The alternative: the report also writes a note at
+   each failure whose trace calls one of them.
