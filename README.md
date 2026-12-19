@@ -24,6 +24,7 @@ with `!`.
 - [Replay a failure](#replay-a-failure)
 - [Proofs of private functions](#proofs-of-private-functions)
 - [Automatic proofs](#automatic-proofs)
+- [Types that state their values](#types-that-state-their-values)
 - [Stubs and contracts](#stubs-and-contracts)
 - [Loop invariants](#loop-invariants)
 - [Line coverage](#line-coverage)
@@ -313,8 +314,8 @@ The check names:
   line of the proof. It puts each other check that fails inside `sapo.allocator`, such as a
   double free, at the innermost call outside sapo and Zig's standard library. Each input `bool`
   of the allocator is at that line too, and it is `TRUE` where the allocation fails.
-- `requires`, `ensures`, `modifies` and `contract` come from a contract, and `invariant` from a
-  loop invariant.
+- `requires`, `ensures`, `modifies` and `contract` come from a contract. `invariant` comes from a
+  loop invariant, or from the rule of a type that a call breaks in an automatic proof.
 - Each other name is a check of CBMC's own, such as `pointer_dereference`.
 
 A note `[coverage]` is no check: it names a line that no input reaches, when the build asks for
@@ -418,6 +419,8 @@ examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow
   returns `noreturn` or a type. It also skips a function with more than 16 parameters, or with a
   parameter of another type. The report names each one, with the reason.
 - An error that the function returns is a result, and not a failure.
+- A type can state its rule and make its own values, as
+  [Types that state their values](#types-that-state-their-values) shows.
 - A failed automatic proof fails the run, as each other proof does. Exclude a function whose caller
   must meet a precondition, and write its proof with the `sapo.assume` that states it.
 - The replay test of a failure calls `bytes.proof("average")`.
@@ -452,6 +455,77 @@ all, on a machine of 4 x86-64 cores, with CBMC 6.11.0 and MiniSat. 24 proofs pas
 - `findIgnoreCasePosLinear` overflows at `haystack.len - needle.len` when `needle` is longer
   than `haystack`. The proof takes the name of the deprecated alias that std declares first,
   `indexOfIgnoreCasePosLinear`.
+
+## Types that state their values
+
+A struct, an enum or a union can tell sapo how to make its values, as Kani's `Arbitrary` and
+`Invariant` traits do. It declares one or two public functions:
+
+- `pub fn sapo_invariant(value: T) bool` states the rule that each value of the type keeps. It
+  can take a `*const T` in place of a `T`. `sapo.any(T)` gives any value in each field, and then
+  keeps only the values that the rule takes.
+- `pub fn sapo_any() T` makes the values of the type. `sapo.any(T)` calls it, and then keeps the
+  values that the rule takes. A type that holds a slice or a pointer declares it.
+
+A range states its rule ([`examples/type_values_ranges.zig`](examples/type_values_ranges.zig)):
+
+```zig
+/// A range of indexes, from `low` to `high`. Its low end is at most its high end.
+pub const Range = struct {
+    low: u32,
+    high: u32,
+
+    pub fn sapo_invariant(range: Range) bool {
+        return range.low <= range.high;
+    }
+};
+```
+
+A reader holds a slice, so it also makes its values. It takes the memory of the slice from
+`sapo.any_new_slice(T, len_max)`:
+
+```zig
+/// A reader of bytes. Its index is at most the count of its bytes.
+pub const Reader = struct {
+    bytes: []const u8,
+    index: usize,
+
+    /// A reader of up to 4 bytes, on memory that no other reader shares.
+    pub fn sapo_any() Reader {
+        return .{ .bytes = sapo.any_new_slice(u8, 4), .index = sapo.any(usize) };
+    }
+
+    pub fn sapo_invariant(reader: Reader) bool {
+        return reader.index <= reader.bytes.len;
+    }
+};
+```
+
+- Each function is `pub`, since Zig gives sapo no private declaration of another file. A
+  function of another type is a compile error.
+- A value inside another value keeps its rule, since `sapo.any` of a struct takes each field from
+  `sapo.any` of the type of the field.
+- `sapo.any_new_slice` gives new memory at each call, so two readers can hold different bytes. A
+  static array in `sapo_any` gives one memory to each value, and then a proof cannot find a
+  failure that needs two different values. CBMC's check of leaks does not count the new memory.
+- A build that does not call `sapo_any` does not need the module `sapo`, since Zig analyzes only
+  the functions that a build calls.
+
+An [automatic proof](#automatic-proofs) takes an argument of such a type, or a pointer to one.
+After the call, it checks the rule of each value that the call can change: the value at each
+pointer argument that is not `const`, and the result, or the payload of a result that is an
+optional or an error union. A rule that the call breaks fails the check `[invariant]` at the line
+of the function ([`examples/type_values.zig`](examples/type_values.zig)):
+
+```text
+sapo: automatic_narrow: FAILED in 0.31 s, 82 checks, 39 MiB
+examples/type_values_ranges.zig:27: error: [invariant] narrow breaks the invariant of argument 1
+    input u32 (2 values) = 2147483648, 2147483648 at argument 1 of narrow
+    input u32 = 3586588795 (0xd5c7007b) at argument 2 of narrow
+```
+
+The automatic proofs of `width` and `remaining` pass, since the rule keeps each subtraction from
+an overflow. A set still proves no method of a type.
 
 ## Stubs and contracts
 
@@ -648,6 +722,7 @@ seven proofs of `examples/`, the second run took about the time of the first
 | --- | --- |
 | `sapo.any(T)` | Any value of `T`. See the list below this table. |
 | `sapo.any_slice(T, storage)` | Fills `storage` with any values, and gives a slice of it of any length up to `storage.len`. |
+| `sapo.any_new_slice(T, len_max)` | A slice of new memory, with any values, of any length up to `len_max`. See [Types that state their values](#types-that-state-their-values). |
 | `sapo.assume(condition)` | Keeps only the inputs for which `condition` holds. |
 | `sapo.assert(condition, "message")` | A property with its own message, of at most 200 bytes. |
 | `sapo.cover(condition, "message")` | Reports whether an input reaches this line with `condition` true. |
@@ -670,10 +745,12 @@ seven proofs of `examples/`, the second run took about the time of the first
 - for an array, any value in each element;
 - for an optional, null or any value;
 - for an error union, any value or any error of its set;
-- for a tagged union, any field with any value.
+- for a tagged union, any field with any value;
+- for a struct, an enum or a union that declares `sapo_any`, a value that it makes, and for one
+  that declares `sapo_invariant`, only the values that its rule takes.
 
 A pointer, `anyerror` and an untagged union are compile errors. For a pointer, make the storage and
-fill it with `any`.
+fill it with `any`, or declare `sapo_any` in the type that holds it.
 
 ### Options of a proof
 
@@ -729,6 +806,8 @@ particular:
   own, far from each other object, so a proof checks one layout of memory.
 - Inline assembly other than a barrier makes a proof fail where the proof reaches it.
 - A proof runs on one thread. sapo does not check code that runs on several threads.
+- A value that the `sapo_any` of its type does not make, or that its `sapo_invariant` refuses, is
+  not checked.
 - A proof that passes because its assumptions remove each input checks nothing. A `sapo.cover`
   shows it, and [line coverage](#line-coverage) shows each line that no input reaches.
 

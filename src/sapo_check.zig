@@ -13,6 +13,8 @@ pub const cover_prefix = "sapo_cover_";
 pub const requires_prefix = "sapo_requires_";
 /// The prefix of the symbol that checks the `ensures` of a contract, in its `check`.
 pub const ensures_prefix = "sapo_ensures_";
+/// The prefix of the symbol that checks the rule of a type after a call (decision 32).
+pub const invariant_prefix = "sapo_invariant_";
 
 /// The C symbol of a check: `prefix`, then `message` in hexadecimal.
 pub fn symbol(comptime prefix: []const u8, comptime message: []const u8) [:0]const u8 {

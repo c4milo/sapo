@@ -3,7 +3,7 @@
 
 const std = @import("std");
 const sapo = @import("sapo.zig");
-const sapo_automatic = @import("sapo_automatic.zig");
+const sapo_automatic_manifest = @import("sapo_automatic_manifest.zig");
 
 /// The name of the struct in a source file that holds proofs of the file's private functions
 /// (decision 18). The manifest names it, so that the replay of such a proof calls
@@ -54,14 +54,14 @@ pub fn manifest(comptime File: type) []const u8 {
                 namespace,
             });
         }
-        return text ++ sapo_automatic.manifest(Proofs, namespace);
+        return text ++ sapo_automatic_manifest.manifest(Proofs, namespace);
     }
 }
 
 /// Each function of an automatic set that takes no proof, with the reason (decision 31). The
 /// proof root exports it as `sapo_skipped`.
 pub fn skipped(comptime File: type) []const u8 {
-    return sapo_automatic.skipped(Namespace(File));
+    return sapo_automatic_manifest.skipped(Namespace(File));
 }
 
 /// Refuses a limit of a proof's options that CBMC or the driver cannot take.
@@ -127,7 +127,7 @@ pub fn export_proofs(comptime File: type) void {
             export_invariants(name, proof_options(Proofs, name).loop_invariants);
             if (proof_options(Proofs, name).contract) |contract| export_contract(name, contract);
         }
-        sapo_automatic.export_proofs(Proofs);
+        sapo_automatic_manifest.export_proofs(Proofs);
     }
 }
 
@@ -190,7 +190,7 @@ pub fn Namespace(comptime File: type) type {
         @compileError("sapo: the proof file declares " ++ decl.name ++ " outside pub const " ++ namespace_name ++
             "; keep each proof of the file in the struct");
     }
-    for (sapo_automatic.sets(File)) |set| {
+    for (sapo_automatic_manifest.sets(File)) |set| {
         @compileError("sapo: the proof file declares the automatic set " ++ set ++ " outside pub const " ++
             namespace_name ++ "; keep each proof of the file in the struct");
     }

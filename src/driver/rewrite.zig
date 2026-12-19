@@ -29,7 +29,7 @@ pub const prelude =
     \\  __CPROVER_assert(0, "unrewritten|0|a safety check failed that sapo did not turn into a property");
     \\  __CPROVER_assume(0);
     \\}
-++ address_builtins ++ allocator_externs;
+++ address_builtins ++ allocator_externs ++ new_memory_extern;
 
 /// The builtins that zig.h writes for `@returnAddress()` and `@frameAddress()`, which CBMC has no
 /// body for (design §3). Each address is 0, the value that zig.h writes for a C compiler without
@@ -54,6 +54,16 @@ pub const allocator_externs =
     \\uint8_t *sapo_malloc(uintptr_t len) { void *memory = malloc(len); __CPROVER_assume(memory != 0); return memory; }
     \\void sapo_free(uint8_t *memory) { free(memory); }
     \\uintptr_t sapo_object_size(uint8_t const *memory) { return __CPROVER_OBJECT_SIZE(memory); }
+    \\
+;
+
+/// The body of the extern of `sapo.any_new_slice` (decision 32): an object of CBMC's own
+/// `__CPROVER_allocate`. CBMC's `malloc` records an object that it may report as a leak, and
+/// `__CPROVER_allocate` records none, so the check of leaks does not count this memory.
+pub const new_memory_extern =
+    \\
+    \\/* sapo: the extern of sapo.any_new_slice (decision 32). */
+    \\uint8_t *sapo_new_memory(uintptr_t len) { return __CPROVER_allocate(len, 0); }
     \\
 ;
 
@@ -380,6 +390,7 @@ test "the prelude gives each builtin of an address and each extern of sapo.alloc
     for ([_][]const u8{
         "__builtin_return_address(", "__builtin_extract_return_addr(", "__builtin_frame_address(",
         "uint8_t *sapo_malloc(",     "void sapo_free(",                "uintptr_t sapo_object_size(",
+        "uint8_t *sapo_new_memory(",
     }) |name| {
         const at = std.mem.indexOf(u8, prelude, name) orelse return error.TestUnexpectedResult;
         const line_end = std.mem.indexOfScalarPos(u8, prelude, at, '\n').?;

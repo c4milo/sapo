@@ -230,4 +230,44 @@ const cases = struct {
         pub const first = sapo.automatic(Module, .{});
         pub const second = sapo.automatic(Module, .{});
     };
+    pub const type_any_signature = struct {
+        pub fn proof_any() void {
+            _ = sapo.any(TakesAny);
+        }
+        comptime {
+            _ = &proof_any;
+        }
+    };
+    pub const type_invariant_signature = struct {
+        pub fn proof_rule() void {
+            _ = sapo.any(CountsRule);
+        }
+        comptime {
+            _ = &proof_rule;
+        }
+    };
+    pub const new_slice_no_bits = struct {
+        pub fn proof_new() void {
+            _ = sapo.any_new_slice(void, 2);
+        }
+        comptime {
+            _ = &proof_new;
+        }
+    };
+};
+
+/// A type whose `sapo_any` takes an argument.
+const TakesAny = struct {
+    value: u8,
+    pub fn sapo_any(value: u8) TakesAny {
+        return .{ .value = value };
+    }
+};
+
+/// A type whose `sapo_invariant` gives a count.
+const CountsRule = struct {
+    value: u8,
+    pub fn sapo_invariant(rule: CountsRule) u8 {
+        return rule.value;
+    }
 };

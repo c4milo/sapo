@@ -339,6 +339,7 @@ pub fn build(b: *std.Build) void {
         .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_below_high_fails", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
         .{ .file = "examples/private.zig", .test_name = "replay proof_sum_narrow_overflows", .panic = "panic: integer overflow" },
         .{ .file = "examples/automatic.zig", .test_name = "replay automatic_average", .panic = "panic: integer overflow" },
+        .{ .file = "examples/type_values.zig", .test_name = "replay automatic_narrow", .panic = "panic: sapo: narrow breaks the invariant of argument 1" },
     };
     for (replays) |replay| {
         const tests = replay_tests(b, module, .{ .root_source_file = b.path(replay.file) }, &.{replay.test_name});

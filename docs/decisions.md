@@ -994,7 +994,36 @@ go out of date when the module changes. The walk at compile time makes them agai
 
 ## 32. A type that states how sapo makes its values (2026-12-19)
 
-**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+**Ruled** on 2026-12-19. The owner took the proposed answer of rulings 1 to 4 at its end.
+`src/sapo_type.zig` reads the declarations of a type, and
+[`examples/type_values.zig`](../examples/type_values.zig) proves the types of
+[`examples/type_values_ranges.zig`](../examples/type_values_ranges.zig).
+
+What the build does:
+
+- `sapo.any(T)` calls `T.sapo_any()` when `T` declares it. It assumes `T.sapo_invariant` of each
+  value of a struct, an enum or a union that declares it, also of a packed struct. The rule can
+  take a `T` or a `*const T`.
+- A `sapo_any` or a `sapo_invariant` of another type stops the build with an error. Zig gives sapo
+  no private declaration of another file, so each one is `pub`. A build that does not call
+  `sapo_any` does not need the module `sapo`.
+- `sapo.any_new_slice(T, len_max)` calls the extern `sapo_new_memory`, whose body in the prelude
+  is `__CPROVER_allocate`. A replay takes the memory from a buffer of 64 KiB,
+  `replay_memory_bytes_max`, and panics when a proof needs more. A `T` with no bits stops the
+  build with an error.
+- After the call, an automatic proof checks the rule of the value at each pointer argument that
+  is not `const`, and of the result. It reads the payload of an optional or of an error union.
+- The check calls an extern with the prefix `sapo_invariant_` and the message in hexadecimal, as
+  `sapo.assert` does. Its message is `<function> breaks the invariant of argument <n>`, or
+  `<function> gives a result that breaks the invariant of its type`.
+- `[invariant]` already names a loop invariant that does not hold (decision 21). An automatic
+  proof has no loop invariant, so an `[invariant]` there is the check of a rule. The report gives
+  it at the line of the function, with no call, and writes its replay.
+
+On 2026-12-19, the example ran on x86-64 Linux with CBMC 6.11.0 and MiniSat. Of its 8 proofs, the
+automatic proofs of `narrow` and `skip` failed at `[invariant]`, and the other 6 passed.
+
+The proposal follows.
 
 `sapo.any(T)` gives any value in each field of a struct. Many types allow fewer values than their
 fields can hold. A range keeps its low end at most its high end. A reader keeps its index at most
@@ -1023,7 +1052,7 @@ The proposal:
 - A value inside another value keeps its rule, since `sapo.any` of a struct takes each field from
   `sapo.any` of the type of the field.
 - Inside `sapo_any`, a type takes each field from `sapo.any` of the type of the field. A call of
-  `sapo.any(T)` of its own type calls `sapo_any` again, with no end.
+  `sapo.any(T)` of its own type calls `sapo_any` again.
 - An automatic proof takes a parameter of a type that declares `sapo_any`, and a pointer to a
   value of such a type.
 - After the call, an automatic proof checks the rule of each value that the call can change. These

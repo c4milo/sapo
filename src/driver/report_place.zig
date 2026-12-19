@@ -69,13 +69,19 @@ pub fn is_leak(property: cbmc.Property) bool {
     return std.mem.eql(u8, property.check, memory_leak_class);
 }
 
+/// Whether `property` checks the rule of a type after the call of an automatic proof
+/// (decision 32). An automatic proof has no loop invariant, so its `[invariant]` is that check.
+pub fn is_rule(property: cbmc.Property) bool {
+    return std.mem.eql(u8, property.check, checks.invariant_check) and marker_step(property.trace) != null;
+}
+
 /// The place of `property`. A failed `requires` names the line of the function under contract,
 /// and a failed `ensures` names the call to `check`. A check of the allocator names the line of
 /// its caller outside sapo and Zig's standard library, and a leak names the line of the proof.
-/// An automatic proof is sapo's code, so its leak names the line of the function that it proves
-/// (decision 31).
+/// An automatic proof is sapo's code, so its leak and its check of the rule of a type name the line
+/// of the function that it proves (decisions 31 and 32).
 pub fn place_of(locator: *Locator, property: cbmc.Property) !Place {
-    if (is_leak(property)) return try proof_place(locator, property.trace) orelse own(property);
+    if (is_leak(property) or is_rule(property)) return try proof_place(locator, property.trace) orelse own(property);
     var buffer: [calls_max]Call = undefined;
     const calls = active_calls(property.trace, &buffer);
     if (is_clause(property)) return clause_place(calls, property.path) orelse own(property);
@@ -179,7 +185,8 @@ fn is_inside(path: []const u8, directory: []const u8) bool {
 
 /// The line of the declaration of the proof: the first function of the trace that is a Zig
 /// function. In an automatic proof, it is the first one after `call_marker`: the function that
-/// the proof proves. A leak fails after the proof returns, so no call is under way there.
+/// the proof proves. A leak fails after the proof returns, and the check of a rule after the
+/// function returns, so the call of the function is not under way there.
 fn proof_place(locator: *Locator, trace: []const cbmc.Step) !?Place {
     const start = if (marker_step(trace)) |index| index + 1 else 0;
     for (trace[start..]) |step| {
@@ -293,6 +300,29 @@ test "place_of puts a leak at the line of the proof" {
     try expect_place(.{ .path = "/w/bytes.zig", .line = 12, .column = 0 }, try place_of(&locator, failed_property(memory_leak_class, "", 0, "", &automatic)));
     // A trace with no Zig function keeps the leak's own place.
     try expect_place(own(property), try place_of(&locator, failed_property(memory_leak_class, "", 0, "", trace[0..1])));
+}
+
+test "place_of puts the rule of a type at the function that an automatic proof calls" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var locator: Locator = try .init(arena, testing.io, &.{});
+    const narrow: locate.Function = .{ .name = "narrow", .path = "/w/ranges.zig", .decl_line = 27, .last_line = 30, .source = undefined, .node = undefined };
+    try locator.functions.put(arena, "ranges_narrow__2", narrow);
+    const trace = [_]cbmc.Step{
+        .{ .kind = .call, .function = call_marker, .path = "/w/sapo_automatic.zig", .line = 195 },
+        .{ .kind = .@"return", .function = call_marker, .path = "/w/sapo_automatic.zig", .line = 9 },
+        .{ .kind = .call, .function = "ranges_narrow__2", .path = "/w/sapo_automatic.zig", .line = 196 },
+        .{ .kind = .@"return", .function = "ranges_narrow__2", .path = "/w/ranges.zig", .line = 30 },
+        .{ .kind = .failure, .function = "", .path = "/w/sapo_type.zig", .line = 68 },
+    };
+    const rule = failed_property(checks.invariant_check, "/w/sapo_type.zig", 68, "f_body__1", &trace);
+    try testing.expect(is_rule(rule));
+    try expect_place(.{ .path = "/w/ranges.zig", .line = 27, .column = 0 }, try place_of(&locator, rule));
+    // A loop invariant runs in a proof with no marker, and keeps its own place.
+    const loop = failed_property(checks.invariant_check, "/w/loop.zig", 12, "f_count__1", trace[2..]);
+    try testing.expect(!is_rule(loop));
+    try expect_place(own(loop), try place_of(&locator, loop));
 }
 
 test "input_place puts an input of the allocator at its caller, and another input at its call" {

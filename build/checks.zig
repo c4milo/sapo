@@ -31,6 +31,9 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "automatic_slice_zero", .error_text = "sapo.automatic: .slice_len_max must be 1 or more" },
     .{ .name = "automatic_and_proofs", .error_text = "sapo: the proof file declares the automatic set module outside pub const proofs; keep each proof of the file in the struct" },
     .{ .name = "automatic_twice", .error_text = "sapo.automatic: two sets prove a function named doubled; exclude it from one of them" },
+    .{ .name = "type_any_signature", .error_text = "sapo: sapo_refused_test.TakesAny.sapo_any must be a function that takes nothing and gives a sapo_refused_test.TakesAny" },
+    .{ .name = "type_invariant_signature", .error_text = "sapo: sapo_refused_test.CountsRule.sapo_invariant must be a function that takes a sapo_refused_test.CountsRule or a *const sapo_refused_test.CountsRule and gives a bool" },
+    .{ .name = "new_slice_no_bits", .error_text = "sapo.any_new_slice: void has no bits, so it needs no memory" },
 };
 
 /// An example file: the count of its proofs, and the line that the report writes for each failure
@@ -124,6 +127,25 @@ pub const feature_examples = [_]CheckedExample{
             // The solver chooses which later allocation fails, but each leak needs the first.
             "examples/automatic_bytes.zig:41: error: [leak] the proof ends with memory that it allocated and did not free\n",
             "    input bool = FALSE at examples/automatic_bytes.zig:42\n",
+        },
+    },
+    // A type that states its rule, and one that also makes its values on new memory. An automatic
+    // proof gives each broken rule at the line of the function, with no call (decision 32).
+    .{
+        .file = "examples/type_values.zig",
+        .proofs = 8,
+        .failed = 2,
+        .failures = &.{
+            "examples/type_values.zig:24:15: note: [cover] two readers can start with different bytes: SATISFIED\n",
+            "sapo: proof_between_gives_the_range_back: PROVED in ",
+            "sapo: automatic_width: PROVED in ",
+            "examples/type_values_ranges.zig:27: error: [invariant] narrow breaks the invariant of argument 1\n",
+            " at argument 2 of narrow\n    replay:",
+            "    sapo.replay(ranges_proofs.proof(\"narrow\"), &.{",
+            "sapo: automatic_next: PROVED in ",
+            "sapo: automatic_remaining: PROVED in ",
+            "examples/type_values_ranges.zig:61: error: [invariant] skip breaks the invariant of argument 1\n",
+            " at argument 2 of skip\n    replay:",
         },
     },
     // The report names the line that an assume keeps each input from, and the body that a

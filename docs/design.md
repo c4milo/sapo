@@ -35,6 +35,11 @@
   start there.
 - `sapo.any(T)` calls the externs `sapo_nondet_<type>`. The driver adds a body for each to the C:
   it returns an uninitialized local, which CBMC takes as any value.
+- `sapo.any(T)` of a struct, an enum or a union that declares `pub fn sapo_any() T` calls it. It
+  assumes `sapo_invariant` of each value of such a type that declares it (decision 32).
+- `sapo.any_new_slice` calls the extern `sapo_new_memory`. The driver gives it the body
+  `__CPROVER_allocate(len, 0)`. CBMC's `malloc` records an object that the check of leaks can
+  report, and `__CPROVER_allocate` records none.
 - The driver also adds a body for each builtin of an address that CBMC lacks (§3). Each address
   is 0, as zig.h writes for a C compiler without the builtins (decision 27).
 - `sapo.allocator` calls the externs `sapo_malloc`, `sapo_free` and `sapo_object_size`. The
@@ -57,6 +62,9 @@
 - An automatic proof calls the empty C function `sapo_argument_<n>` before it makes argument
   `n`, and `sapo_argument_0` before it calls the function. The driver names each input after
   the last marker before it, and an input after `sapo_argument_0` keeps its line.
+- After the call, an automatic proof checks the rule of each value that the call can change. The
+  check calls an extern whose name is `sapo_invariant_` and the message in hexadecimal, as
+  `sapo.assert` does (decision 32).
 
 ## 3. The C that Zig 0.16.0 writes
 
@@ -162,6 +170,9 @@ shows the inline function's line. Each check keeps its own property; only its po
   allocator takes from `sapo.any` takes the line of its caller the same way. CBMC's check of a leak
   has no line, and fails after the proof returns, so the report names it `[leak]` at the line of
   the proof (decision 26).
+- An automatic proof has no loop invariant, so its property `invariant` is the check of the rule
+  of a type. The function returned before the check, so the report gives it at the line of the
+  function, with no call (decision 32).
 
 ## 6. Inline assembly
 
@@ -279,11 +290,13 @@ gives the proof the values that CBMC chose, and the proof runs natively under `z
 - In a replay, `assume` and `assert` panic when their condition is false, and `cover` does
   nothing. A replay that takes more values than it holds panics, and so does a proof that ends.
 - The driver writes one replay for each proof that fails, against `should_fail` alone, and only
-  for a Zig safety check, an assert or a contract's `ensures`. CBMC's own checks, such as a
+  for a Zig safety check, an assert, a contract's `ensures` or the check of the rule of a type. CBMC's own checks, such as a
   pointer check or an unwinding assertion, are not in the native code. Inline assembly runs there
   as the CPU runs it.
 - The replay of an automatic proof calls `<set>.proof("<function>")`, the body of the proof. A
   marker of an argument does nothing in a native build.
+- In a replay, `sapo.any_new_slice` takes its memory from a buffer of 64 KiB,
+  `replay_memory_bytes_max`, and panics when a proof needs more (decision 32).
 - `add_replays` builds the proof file's tests for the host in Debug and runs them.
 - In a replay, `sapo.allocator` takes each allocation that does not fail from
   `std.testing.allocator`. That allocator panics at a double free, and fails the test at a free
@@ -392,6 +405,8 @@ checks prints no replay.
 - A path where `sapo.allocator` resizes or remaps memory in place: it refuses each one, so the
   caller allocates new memory and copies (decision 26).
 - More loop passes than `.unwind` allows: the unwinding assertion fails instead.
+- A value that the `sapo_any` of its type does not make, or that its `sapo_invariant` refuses
+  (decision 32).
 - Threads, and a proof with an argument.
 - A clause of a contract that writes memory. The clauses run in Zig, outside the function under
   the contract, so DFCC does not check their writes (§9).

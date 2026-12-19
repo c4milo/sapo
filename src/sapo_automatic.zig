@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const sapo = @import("sapo.zig");
+const sapo_type = @import("sapo_type.zig");
 const proof_build = @import("sapo_replay.zig").proof_build;
 
 /// The prefix of the name of each automatic proof: `automatic_<function>`.
@@ -66,8 +67,10 @@ fn kind_of(comptime T: type) ?Kind {
     };
 }
 
-/// Whether `sapo.any` gives a value of `T`.
+/// Whether `sapo.any` gives a value of `T`. A type that makes its own values gives one
+/// (decision 32).
 fn value_supported(comptime T: type) bool {
+    if (sapo_type.has_any(T)) return true;
     return switch (@typeInfo(T)) {
         .void, .bool, .int, .float, .@"enum" => true,
         .@"struct" => |info| info.backing_integer != null or fields_supported(info.fields),
@@ -175,7 +178,7 @@ fn Storage(comptime F: type, comptime slice_len_max: usize) type {
 /// The proof of `function`: `body` runs it in a test, and `run` is the C entry of a proof build.
 /// `name` makes the type of each proof its own, so that two names of one function get two
 /// exports, which the C backend writes with a `#define` each.
-fn Entry(comptime function: anytype, comptime slice_len_max: usize, comptime name: []const u8) type {
+pub fn Entry(comptime function: anytype, comptime slice_len_max: usize, comptime name: []const u8) type {
     return struct {
         const proof_name = name;
         pub fn run() callconv(.c) void {
@@ -200,9 +203,23 @@ fn Entry(comptime function: anytype, comptime slice_len_max: usize, comptime nam
                 }
             }
             mark(0);
-            release(F, @call(.auto, function, arguments), arguments);
+            const result = @call(.auto, function, arguments);
+            check_rules(F, name[proof_prefix.len..], &storage, result);
+            release(F, result, arguments);
         }
     };
+}
+
+/// Checks the rule of each value that the call of `function` can change: the value at each
+/// pointer argument that is not `const`, and the result (decision 32).
+inline fn check_rules(comptime F: type, comptime function: []const u8, storage: anytype, result: anytype) void {
+    inline for (@typeInfo(F).@"fn".params, 0..) |param, index| {
+        const T = param.type.?;
+        if (comptime kind_of(T).? == .one and !@typeInfo(T).pointer.is_const) {
+            sapo_type.check_argument(function, index + 1, storage[index]);
+        }
+    }
+    sapo_type.check_result(function, result);
 }
 
 /// Frees a slice that `function` returns when it took an allocator: the caller owns that slice.
@@ -242,100 +259,11 @@ inline fn mark(comptime index: usize) void {
     Marker(index).call();
 }
 
-fn Marker(comptime index: usize) type {
+pub fn Marker(comptime index: usize) type {
     return struct {
         const marker_index = index;
         pub fn call() callconv(.c) void {}
     };
-}
-
-/// Each automatic set of `Proofs`: its public declarations whose type holds
-/// `sapo_automatic_module`, with their names.
-pub fn sets(comptime Proofs: type) []const []const u8 {
-    comptime {
-        var found: []const []const u8 = &.{};
-        for (@typeInfo(Proofs).@"struct".decls) |decl| {
-            if (@TypeOf(@field(Proofs, decl.name)) != type) continue;
-            const value = @field(Proofs, decl.name);
-            if (@typeInfo(value) != .@"struct") continue;
-            if (@hasDecl(value, "sapo_automatic_module")) found = found ++ .{decl.name};
-        }
-        return found;
-    }
-}
-
-/// The manifest lines of each automatic proof of `Proofs`, as `sapo.manifest` writes a proof's,
-/// with `automatic=<set>/<function>`. `namespace` is the struct of the proof file that holds them.
-pub fn manifest(comptime Proofs: type, comptime namespace: []const u8) []const u8 {
-    comptime {
-        check_names(Proofs);
-        var text: []const u8 = "";
-        for (sets(Proofs)) |set| {
-            const Set = @field(Proofs, set);
-            const options = Set.sapo_automatic_options;
-            const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
-            for (functions(Set.sapo_automatic_module, options)) |function| {
-                if (function.refused != null) continue;
-                text = text ++ std.fmt.comptimePrint("{s}{s} unwind={?d} should_fail=false solver={s} memory_mib={?d} object_bits={?d} stubs=0 invariants= contract=null namespace={s} automatic={s}/{s}\n", .{
-                    proof_prefix, function.name, options.unwind, solver, options.memory_mib, options.object_bits, namespace, set, function.name,
-                });
-            }
-        }
-        return text;
-    }
-}
-
-/// Each function of each set of `Proofs` that takes no proof, one line each: the proof's name,
-/// a tab, and the reason.
-pub fn skipped(comptime Proofs: type) []const u8 {
-    comptime {
-        var text: []const u8 = "";
-        for (sets(Proofs)) |set| {
-            const Set = @field(Proofs, set);
-            for (functions(Set.sapo_automatic_module, Set.sapo_automatic_options)) |function| {
-                const reason = function.refused orelse continue;
-                text = text ++ proof_prefix ++ function.name ++ "\t" ++ reason ++ "\n";
-            }
-        }
-        return text;
-    }
-}
-
-/// Refuses two automatic proofs of one name, from two sets.
-fn check_names(comptime Proofs: type) void {
-    var names: []const []const u8 = &.{};
-    for (sets(Proofs)) |set| {
-        const Set = @field(Proofs, set);
-        for (functions(Set.sapo_automatic_module, Set.sapo_automatic_options)) |function| {
-            if (function.refused != null) continue;
-            for (names) |other| {
-                if (std.mem.eql(u8, other, function.name)) @compileError("sapo.automatic: two sets prove a function named " ++
-                    function.name ++ "; exclude it from one of them");
-            }
-            names = names ++ .{function.name};
-        }
-    }
-}
-
-/// Exports each automatic proof of `Proofs` as `sapo_automatic_<function>`, and the markers of
-/// the arguments when the file holds a set.
-pub fn export_proofs(comptime Proofs: type) void {
-    comptime {
-        if (sets(Proofs).len == 0) return;
-        for (0..arguments_max + 1) |index| {
-            @export(&Marker(index).call, .{ .name = std.fmt.comptimePrint("{s}{d}", .{ argument_prefix, index }) });
-        }
-        for (sets(Proofs)) |set| {
-            const Set = @field(Proofs, set);
-            const options = Set.sapo_automatic_options;
-            for (functions(Set.sapo_automatic_module, options)) |function| {
-                if (function.refused != null) continue;
-                const name = proof_prefix ++ function.name;
-                const Proof = Entry(@field(Set.sapo_automatic_module, function.name), options.slice_len_max, name);
-                @export(&Proof.run, .{ .name = sapo.export_prefix ++ name });
-            }
-        }
-    }
 }
 
 const testing = std.testing;
@@ -413,23 +341,6 @@ test "functions gives each public function once, and the reason of each that tak
     try testing.expectEqualStrings("it takes a variable count of arguments", comptime refusal(fn (c_int, ...) callconv(.c) c_int).?);
 }
 
-test "manifest writes a line for each proof of each set, and skipped one for each skip" {
-    const Proofs = struct {
-        pub var count: u32 = 0;
-        pub const sample = Automatic(Sample, .{ .unwind = 4, .memory_mib = 512, .exclude = &(.{"maybe_copy"} ++ sample_refused[0..3].*) });
-        // A second set skips a function of the first: a skip proves no name twice.
-        pub const again = Automatic(Sample, .{ .exclude = &(.{ "add", "copy", "maybe_copy" } ++ sample_refused[0..3].* ++ sample_refused[4..].*) });
-    };
-    try testing.expectEqualStrings(
-        "automatic_add unwind=4 should_fail=false solver=null memory_mib=512 object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=sample/add\n" ++
-            "automatic_copy unwind=4 should_fail=false solver=null memory_mib=512 object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=sample/copy\n",
-        comptime manifest(Proofs, "proofs"),
-    );
-    const call = "automatic_call\tsapo makes no argument of type *const fn () void\n";
-    try testing.expectEqualStrings(call ++ "automatic_zeros\tit is generic\n", (comptime skipped(Proofs))[0 .. call.len + "automatic_zeros\tit is generic\n".len]);
-    try testing.expect(std.mem.endsWith(u8, comptime skipped(Proofs), "\n" ++ call));
-}
-
 test "a proof gives each argument its inputs, a pointer one value and a slice its storage" {
     const Set = Automatic(Sample, .{});
     try testing.expectEqual(7, replay_taken(Set.proof("add"), &.{ 7, 300, 1, 2, 3, 4, 2 }));
@@ -446,4 +357,57 @@ test "a proof frees the slice that a function returns from the allocator that it
     try testing.expectEqual(6, replay_taken(Set.proof("maybe_copy"), &.{ 1, 2, 3, 4, 3, 0 }));
     // The allocation fails, and the function gives null.
     try testing.expectEqual(6, replay_taken(Set.proof("maybe_copy"), &.{ 1, 2, 3, 4, 3, 1 }));
+}
+
+/// A module of the tests whose type makes its values on new memory and keeps a rule.
+const Held = struct {
+    pub const Bytes = struct {
+        items: []const u8,
+
+        pub fn sapo_any() Bytes {
+            return .{ .items = sapo.any_new_slice(u8, 2) };
+        }
+
+        pub fn sapo_invariant(bytes: Bytes) bool {
+            return bytes.items.len > 0;
+        }
+    };
+    pub var seen: usize = 0;
+
+    pub fn count(bytes: *Bytes) void {
+        seen = bytes.items.len;
+    }
+};
+
+/// A module of the tests whose rule counts its calls.
+const Watched = struct {
+    pub const Mark = struct {
+        value: u8,
+        pub var calls: u32 = 0;
+
+        pub fn sapo_invariant(_: Mark) bool {
+            calls += 1;
+            return true;
+        }
+    };
+
+    pub fn touch(changed: *Mark, kept: *const Mark) Mark {
+        changed.value +%= kept.value;
+        return changed.*;
+    }
+};
+
+test "a proof checks the rule of a mutable argument and of the result after the call" {
+    const Set = Automatic(Watched, .{});
+    Watched.Mark.calls = 0;
+    try testing.expectEqual(2, replay_taken(Set.proof("touch"), &.{ 1, 2 }));
+    // Two values that sapo.any makes, the mutable argument after the call, and the result.
+    try testing.expectEqual(4, Watched.Mark.calls);
+}
+
+test "a proof makes an argument of a type that makes its own values, and keeps its rule" {
+    try testing.expectEqual(null, comptime refusal(fn (Held.Bytes) void));
+    const Set = Automatic(Held, .{});
+    try testing.expectEqual(3, replay_taken(Set.proof("count"), &.{ 4, 5, 1 }));
+    try testing.expectEqual(1, Held.seen);
 }

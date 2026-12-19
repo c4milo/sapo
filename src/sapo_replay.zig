@@ -8,14 +8,33 @@ const sapo = @import("sapo.zig");
 /// that calls `replay`, `any` takes its values from the replay (decision 14).
 pub const proof_build = @hasDecl(@import("root"), "sapo_proof_root");
 
-/// The values of a replay, and how many the proof took.
+/// The bytes of new memory that one replay can give `sapo.any_new_slice` (decision 32).
+pub const replay_memory_bytes_max = 64 * 1024;
+/// The largest alignment of an element that a replay gives `sapo.any_new_slice`.
+pub const replay_memory_alignment_max = 64;
+
+/// The values of a replay, how many the proof took, and the bytes of new memory it took.
 const Replay = struct {
     values: []const u64 = &.{},
     taken: usize = 0,
+    memory_len: usize = 0,
 };
 
 /// The replay that runs now. Only `replay` sets it, and a test runs one proof at a time.
 var replay_state: Replay = .{};
+/// The new memory of the replay that runs now.
+var replay_memory_bytes: [replay_memory_bytes_max]u8 align(replay_memory_alignment_max) = undefined;
+
+/// New memory for `len_max` values of `T`, which no earlier call of the replay gave.
+pub fn replay_memory(comptime T: type, comptime len_max: usize) [*]T {
+    if (@alignOf(T) > replay_memory_alignment_max) @compileError("sapo.any_new_slice: a replay gives no alignment above replay_memory_alignment_max");
+    const start = std.mem.alignForward(usize, replay_state.memory_len, @alignOf(T));
+    if (start + len_max * @sizeOf(T) > replay_memory_bytes_max) {
+        @panic("sapo.replay: the proof takes more new memory than replay_memory_bytes_max");
+    }
+    replay_state.memory_len = start + len_max * @sizeOf(T);
+    return @ptrCast(@alignCast(replay_memory_bytes[start..].ptr));
+}
 
 pub fn replay_next(comptime Unsigned: type) Unsigned {
     if (replay_state.taken == replay_state.values.len) {
@@ -74,4 +93,46 @@ test "replay gives a slice its elements, then its length" {
     try std.testing.expectEqual(4, replay_taken(Proof.run, &.{ 5, 6, 7, 2 }));
     try std.testing.expectEqual(2, Proof.len);
     try std.testing.expectEqual(11, Proof.total);
+}
+
+test "replay gives each new slice memory of its own" {
+    const Proof = struct {
+        var first: []u16 = &.{};
+        var second: []u16 = &.{};
+        fn run() void {
+            first = sapo.any_new_slice(u16, 2);
+            second = sapo.any_new_slice(u16, 2);
+        }
+    };
+    try std.testing.expectEqual(6, replay_taken(Proof.run, &.{ 5, 6, 2, 7, 8, 1 }));
+    try std.testing.expectEqualSlices(u16, &.{ 5, 6 }, Proof.first);
+    try std.testing.expectEqualSlices(u16, &.{7}, Proof.second);
+    try std.testing.expect(@intFromPtr(Proof.first.ptr) + 2 * @sizeOf(u16) <= @intFromPtr(Proof.second.ptr));
+    try std.testing.expectEqual(0, @intFromPtr(Proof.first.ptr) % @alignOf(u16));
+}
+
+test "replay aligns each new slice for its type, and gives the whole buffer" {
+    const Proof = struct {
+        var word: []u64 = &.{};
+        fn run() void {
+            _ = sapo.any_new_slice(u8, 1);
+            word = sapo.any_new_slice(u64, 1);
+        }
+    };
+    try std.testing.expectEqual(4, replay_taken(Proof.run, &.{ 1, 1, 9, 1 }));
+    try std.testing.expectEqual(0, @intFromPtr(Proof.word.ptr) % @alignOf(u64));
+    try std.testing.expectEqualSlices(u64, &.{9}, Proof.word);
+    // A block makes its own value and takes no input, so one slice of them fills the buffer.
+    const Block = struct {
+        bytes: [1024]u8,
+        pub fn sapo_any() @This() {
+            return .{ .bytes = @splat(0) };
+        }
+    };
+    const Full = struct {
+        fn run() void {
+            _ = sapo.any_new_slice(Block, replay_memory_bytes_max / @sizeOf(Block));
+        }
+    };
+    try std.testing.expectEqual(1, replay_taken(Full.run, &.{0}));
 }

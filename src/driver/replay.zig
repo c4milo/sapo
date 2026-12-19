@@ -7,6 +7,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const checks = @import("checks.zig");
+const report_place = @import("report_place.zig");
 const manifest = @import("manifest.zig");
 
 /// The values that the test writes on one line.
@@ -15,12 +16,14 @@ pub const values_per_line = 8;
 /// The variable CBMC assigns the return value of a `sapo_nondet_` function to.
 const value_prefix = "goto_symex$$return_value$$sapo_nondet_";
 
-/// Whether a native run can give the failure again: a Zig safety check and an assert can, but
-/// CBMC's own checks, such as a pointer check or an unwinding assertion, are not in the native
-/// code, and inline assembly runs there as the CPU runs it.
+/// Whether a native run can give the failure again: a Zig safety check, an assert and the check of
+/// the rule of a type after a call can. CBMC's own checks, such as a pointer check or an unwinding
+/// assertion, are not in the native code, and inline assembly runs there as the CPU runs it.
 pub fn replays(property: cbmc.Property) bool {
     if (std.mem.eql(u8, property.check, checks.assert_check)) return true;
     if (std.mem.eql(u8, property.check, checks.ensures_check)) return true;
+    // A loop invariant fails on CBMC's abstraction of the loop, which a native run does not give.
+    if (report_place.is_rule(property)) return true;
     for (checks.kinds) |kind| {
         if (std.mem.eql(u8, property.check, kind.check)) return true;
     }

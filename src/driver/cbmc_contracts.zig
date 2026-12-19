@@ -23,6 +23,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const cbmc_steps = @import("cbmc_steps.zig");
+const checks = @import("checks.zig");
 const invariants = @import("invariants.zig");
 const invariants_json = @import("invariants_json.zig");
 const preprocess = @import("preprocess.zig");
@@ -36,7 +37,7 @@ pub const write_set_loop = "__CPROVER_contracts_write_set_check_assigns_clause_i
 pub const static_none = "^$";
 
 /// The check that the report gives a failed property of a loop invariant.
-pub const invariant_check = "invariant";
+pub const invariant_check = checks.invariant_check;
 /// The check that the report gives a write that a contract does not allow.
 pub const modifies_check = "modifies";
 /// The check that the report gives a proof that DFCC cannot check against its contract.

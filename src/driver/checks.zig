@@ -58,6 +58,9 @@ pub const cover_check = "cover";
 pub const requires_check = "requires";
 /// The check name of a contract's `ensures`, which its `check` asserts.
 pub const ensures_check = "ensures";
+/// The check name of a loop invariant that does not hold (decision 21), and of the rule of a type
+/// that a call breaks in an automatic proof (decision 32).
+pub const invariant_check = "invariant";
 
 const panic_prefix = "sapo_panic_";
 const debug_assert_prefix = "debug_assert__";
@@ -69,6 +72,7 @@ const asserted = [_]struct { prefix: []const u8, check: []const u8 }{
     .{ .prefix = "sapo_assert_", .check = assert_check },
     .{ .prefix = "sapo_requires_", .check = requires_check },
     .{ .prefix = "sapo_ensures_", .check = ensures_check },
+    .{ .prefix = "sapo_invariant_", .check = invariant_check },
 };
 
 /// The string literals of the C file, `__anon_<id> = {"..."}`, by id, as C writes them. An

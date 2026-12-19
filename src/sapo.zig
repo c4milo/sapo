@@ -82,6 +82,7 @@ const sapo_check = @import("sapo_check.zig");
 const sapo_invariant = @import("sapo_invariant.zig");
 const sapo_allocator = @import("sapo_allocator.zig");
 const sapo_automatic = @import("sapo_automatic.zig");
+const sapo_type = @import("sapo_type.zig");
 const proof_build = sapo_replay.proof_build;
 const replay_next = sapo_replay.replay_next;
 
@@ -116,11 +117,15 @@ extern fn sapo_nondet_u32() u32;
 extern fn sapo_nondet_u64() u64;
 extern fn sapo_assume(condition: bool) void;
 extern fn sapo_unrewritten() void;
+extern fn sapo_new_memory(len: usize) [*]u8;
 
 /// Any value of type `T`: CBMC proves the proof for each value that `T` can hold. An enum gives
 /// only its named values, and a struct gives any value in each field. A pointer has no storage
-/// to point at, so a slice comes from `any_slice`.
+/// to point at, so a slice comes from `any_slice`. A struct, an enum or a union that declares
+/// `pub fn sapo_any() T` makes its own values, and one that declares `pub fn sapo_invariant(value:
+/// T) bool` keeps only the values that the function takes (decision 32).
 pub inline fn any(comptime T: type) T {
+    if (comptime sapo_type.has_any(T)) return sapo_type.make(T);
     switch (@typeInfo(T)) {
         .void => return {},
         .bool => return nondet_bool(),
@@ -161,11 +166,15 @@ pub inline fn any(comptime T: type) T {
 /// its backing integer.
 inline fn any_struct(comptime T: type) T {
     const info = @typeInfo(T).@"struct";
-    if (info.backing_integer) |Backing| return @bitCast(any(Backing));
     var value: T = undefined;
-    inline for (info.fields) |field| {
-        if (!field.is_comptime) @field(value, field.name) = any(field.type);
+    if (info.backing_integer) |Backing| {
+        value = @bitCast(any(Backing));
+    } else {
+        inline for (info.fields) |field| {
+            if (!field.is_comptime) @field(value, field.name) = any(field.type);
+        }
     }
+    sapo_type.assume_invariant(T, value);
     return value;
 }
 
@@ -176,6 +185,19 @@ pub inline fn any_slice(comptime T: type, storage: []T) []T {
     const len = any(usize);
     assume(len <= storage.len);
     return storage[0..len];
+}
+
+/// A slice of new memory, of any length up to `len_max`, with any value in each element. No
+/// other value shares its memory, so two slices from two calls can hold different values. A
+/// type's `sapo_any` takes the memory of a slice that it holds from here (decision 32). CBMC's
+/// check of leaks does not count the memory, and a replay takes it from a buffer of its own.
+pub inline fn any_new_slice(comptime T: type, comptime len_max: usize) []T {
+    if (@sizeOf(T) == 0) @compileError("sapo.any_new_slice: " ++ @typeName(T) ++ " has no bits, so it needs no memory");
+    const memory: [*]T = if (proof_build)
+        @ptrCast(@alignCast(sapo_new_memory(len_max * @sizeOf(T))))
+    else
+        sapo_replay.replay_memory(T, len_max);
+    return any_slice(T, memory[0..len_max]);
 }
 
 /// Keeps only the inputs for which `condition` holds. A check after it is proved for those
@@ -248,7 +270,9 @@ inline fn any_enum(comptime T: type) T {
         inline for (info.fields) |field| named = named or tag == field.value;
         assume(named);
     }
-    return @enumFromInt(tag);
+    const value: T = @enumFromInt(tag);
+    sapo_type.assume_invariant(T, value);
+    return value;
 }
 
 inline fn any_union(comptime T: type) T {
@@ -257,7 +281,11 @@ inline fn any_union(comptime T: type) T {
         "a field by: " ++ @typeName(T));
     const tag = any(Tag);
     inline for (info.fields) |field| {
-        if (tag == @field(Tag, field.name)) return @unionInit(T, field.name, any(field.type));
+        if (tag == @field(Tag, field.name)) {
+            const value = @unionInit(T, field.name, any(field.type));
+            sapo_type.assume_invariant(T, value);
+            return value;
+        }
     }
     unreachable;
 }
@@ -373,4 +401,6 @@ test {
     _ = sapo_invariant;
     _ = sapo_allocator;
     _ = sapo_automatic;
+    _ = @import("sapo_automatic_manifest.zig");
+    _ = sapo_type;
 }
