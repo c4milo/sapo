@@ -1488,3 +1488,80 @@ What the build does:
   error at `examples/generic_items.zig:20:12`.
 - The library's tests and the refused proof files read an empty table,
   `src/sapo_tables_empty.zig`, so `zig build test` runs neither step.
+
+## 36. A cache of proof results (2026-12-19)
+
+**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+
+Each build runs CBMC on each proof again, also when nothing changed. A warm `zig build examples`
+took 1 min 37 s on 4 x86-64 cores, and Zig's own cache served each compile. The same build with a
+`cbmc` that answered at once took 7.3 s. So the runs of CBMC took 90 s of the build.
+
+On 2026-12-19, a spike measured what a key and a stored result cost, on the same machine:
+
+- The three proofs of `examples/parse_integer.zig` read the same preprocessed C, byte for byte:
+  309 KB. The proof file decides the C, and the proof decides the arguments of CBMC.
+- `proof_parse_matches_the_reference` took 1.0 s in CBMC. Two runs wrote the same JSON report,
+  byte for byte. The report held 3.6 MB, most of it the traces of two covers. Deflate at its
+  fastest level made it 143 KB.
+- SHA-256 took 0.024 s over the 19 MB of `cbmc`, and 0.9 s over the 172 MB of `zig`.
+- The C backend gives each function a number after its name. A helper added before two functions
+  renamed the second one from `m_second__212` to `m_second__213`, though its code did not change.
+  The `#line` of each function also moves with an edit above it.
+
+The proposal:
+
+- The driver keeps the result of each run of CBMC in the project's Zig cache, under
+  `.zig-cache/sapo/results/`. The key of a result is the SHA-256 of these inputs:
+  - the text of each file that a step of the run reads: the preprocessed C, and the contracts of
+    a proof with loop invariants or a contract;
+  - the arguments of each step, with the path of each file replaced by its text's hash;
+  - the bytes of each program of the run: `cbmc`, `kissat`, `goto-cc` and `goto-instrument`;
+  - the version that `zig version` prints, since CBMC reads the C of its own library with
+    `zig cc` (decision 25);
+  - a version of the format of the cache.
+- The result is CBMC's own output: its standard output and its standard error, how it ended, its
+  peak and its seconds. The driver writes it with stdx's gzip encoder at level 1, to a file of a
+  new name. It then renames the file, so two drivers do not write one file at once. A run of
+  coverage is a run of its own, with a key of its own (decision 30).
+- Before it runs a proof, the driver reads the result of its key. The driver then reads that
+  output as it reads the output of a run. So the code of the current driver writes its report. A
+  proof whose result is in the cache takes no slot of memory.
+- The report of such a proof adds `, from the cache` to its line:
+  `sapo: proof_midpoint_stays_between: PROVED in 0.26 s, 4 checks, 37 MiB, from the cache`. The
+  seconds and the peak are those of the stored run.
+- `.cache = false` in the options of `add_proofs` turns the cache off. The driver run by hand keeps
+  no result unless `--cache=<directory>` names one. The cache removes no file, as Zig's cache
+  removes none.
+
+What it leaves out:
+
+- The steps of decisions 34 and 35 still run in each build, and so does the rewrite of the C. They
+  took part of the 7.3 s of the build above.
+- A change to any line of a proof file changes its C, and each proof of the file runs again.
+- A proof that a limit of time or memory stopped runs again in each build.
+
+The rulings asked:
+
+1. What the key reads. Proposed: the preprocessed C of the whole proof file, with the arguments
+   and the programs above. The alternative reads only the C functions that the proof reaches. An
+   edit to one function would then run only the proofs that reach it. But the driver must give
+   each function a name without the C backend's number. It must also give each `#line` a line
+   that does not move. That is a second reader of the C backend's text, and a mistake in it gives
+   a stale verdict.
+2. The report of a result from the cache. Proposed: the line of the stored run, with
+   `, from the cache` at its end. The alternatives:
+   - The line of the stored run as it is. The report does not change, but a reader cannot tell
+     that CBMC did not run.
+   - A line with no seconds and no peak: `PROVED, from the cache`. The peak then no longer helps
+     to set `.memory_mib`.
+3. What the cache keeps. Proposed: each run that CBMC completed, whose verdict is PROVED, FAILED or
+   NOT DECIDED by CBMC's own checks. It keeps no run that a limit stopped, no run that did not
+   start, and no run whose output holds no result. The alternative also keeps a run that a limit
+   stopped, under a key that holds the limit. A proof that ran out of time would then not take
+   its 600 s in each build. But the time of a run depends on the machine and its load.
+4. Where the cache is, and whether it is on. Proposed: in the project's Zig cache, on by default,
+   with `.cache = false` to turn it off. The alternatives:
+   - Off by default, with `.cache = true` to turn it on.
+   - In Zig's global cache, which each project of the user shares, as the memory slots of
+     decision 20 are.
