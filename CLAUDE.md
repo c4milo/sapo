@@ -122,7 +122,8 @@ does not compile counts as neither.
   `examples/`. Each holds a function, a slip in it, a proof of the function and a proof with
   `should_fail` that finds the slip. `task_examples` in `build/checks.zig` names the line of each
   failure and the count of each file's proofs, so a change to an example's lines changes that table.
-  The README's table lists them, and each of its Zig blocks quotes an example as it is.
+  The README's table lists them. Each Zig block of the README and of `docs/guide.md` quotes an
+  example as it is.
 - `build/checks.zig`: the tables of sapo's own checks, which only sapo's own build reads: the
   error of each refused proof file, and the report lines of each example.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
@@ -134,6 +135,9 @@ does not compile counts as neither.
   sapo, to check where its build takes CBMC from. `.github/workflows/bundle_check.yml` runs it on
   the three machines. `.github/workflows/examples.yml` runs `zig build test examples` on the three
   machines.
+- `README.md`: what sapo is, a first proof, the install, and what a proof covers and trusts.
+  `docs/guide.md`: each feature in detail, and the reference of the library and its options. A
+  new feature takes a section in the guide and a row in the README's table of features.
 - `docs/design.md`: how sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.
