@@ -1696,7 +1696,8 @@ What the build does:
 
 ## 38. Vacuous proofs (2026-12-19)
 
-**owner**: the four rulings below wait on the owner.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
+of it is built yet.
 
 A proof passes when no input makes one of its checks fail. It also passes when no input reaches
 its checks. Such a proof is vacuous: it proves nothing, and the report still says PROVED. Each of
