@@ -64,6 +64,18 @@ pub fn skipped(comptime File: type) []const u8 {
     return sapo_automatic_manifest.skipped(Namespace(File));
 }
 
+/// Each instance of a generic function that each automatic set of `File` makes, which the root of
+/// `sapo refusals` exports as `sapo_instances` (decision 35).
+pub fn instances(comptime File: type) []const u8 {
+    return sapo_automatic_manifest.instances(Namespace(File));
+}
+
+/// Exports the proof of the instance at `path` of the automatic set `set` of `File`, alone, for
+/// a root of `sapo refusals` (decision 35).
+pub fn export_instance(comptime File: type, comptime set: []const u8, comptime path: []const u8) void {
+    sapo_automatic_manifest.export_instance(Namespace(File), set, path);
+}
+
 /// Refuses a limit of a proof's options that CBMC or the driver cannot take.
 fn check_limits(comptime name: []const u8, comptime options: sapo.Options) void {
     if (options.memory_mib == 0) @compileError("sapo: proof " ++ name ++ " sets .memory_mib to 0; give it the MiB that CBMC may hold, or null");

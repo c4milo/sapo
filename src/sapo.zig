@@ -105,6 +105,8 @@ pub const manifest = sapo_proofs.manifest;
 pub const allocator = sapo_allocator.allocator;
 pub const export_proofs = sapo_proofs.export_proofs;
 pub const skipped = sapo_proofs.skipped;
+pub const instances = sapo_proofs.instances;
+pub const export_instance = sapo_proofs.export_instance;
 /// A set of automatic proofs: one proof for each public function of a module, which calls it with
 /// any value for each parameter (decision 31).
 pub const automatic = sapo_automatic.Automatic;

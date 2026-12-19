@@ -89,7 +89,8 @@ does not compile counts as neither.
   `sapo_automatic_generic.zig` makes the instances of each generic function in the walk,
   `sapo_automatic_instance.zig` plans and calls each instance from the shapes of its parameters,
   and `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type.
-  `sapo_shapes_empty.zig` is the import `sapo_shapes` of the library's tests.
+  `sapo_tables_empty.zig` is the file of the imports `sapo_shapes` and `sapo_refusals` of the
+  library's tests.
 - `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
   compiles each one and expects the error that `build.zig` names.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
@@ -97,7 +98,10 @@ does not compile counts as neither.
 - `src/driver/`: the driver. `main.zig` runs the steps of a verify, `main_arguments.zig` reads the
   arguments, `main_programs.zig` checks that each program the proofs need starts,
   `main_runs.zig` keeps up to `--jobs` runs of CBMC going at once within
-  `--memory-total`, `manifest.zig` reads the proofs from the C,
+  `--memory-total`, `manifest.zig` reads the proofs from the C, `refusals.zig` runs `sapo
+  refusals`, which writes the instances that Zig refuses, `refusals_graph.zig` reads the module
+  graph of each proof file and writes the arguments of each compile, `refusals_compile.zig` runs
+  the compiles within the limits of a run,
   `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
   jumps, `rewrite.zig` writes the C that CBMC reads, `shapes.zig` runs `sapo shapes`, which
@@ -142,6 +146,9 @@ does not compile counts as neither.
 - `build/checks.zig`: the tables of sapo's own checks, which only sapo's own build reads: the
   error of each refused proof file, the report lines of each example, and the documents and the
   files that their Zig blocks quote.
+- `build/tables.zig`: the steps that write the tables of the automatic sets, which sapo's module
+  imports: `sapo shapes` and `sapo refusals`, and the arguments that each run of `add_proofs`
+  gives them.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `tools/cbmc_bundle.sh` builds the bundle of CBMC and Kissat for the machine that runs it

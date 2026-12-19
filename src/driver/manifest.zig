@@ -103,7 +103,7 @@ pub fn architecture(arena: Allocator, c_text: []const u8) Error![]const u8 {
 /// internal name, and `#define <internal> <symbol>` gives that name. Zig 0.16.0's C backend
 /// writes an array of fewer than 4096 bytes as `{"<literal>"}`, and a longer one as
 /// `{{'\x61','\xa',...}}`.
-fn exported_bytes(arena: Allocator, c_text: []const u8, symbol: []const u8) Error![]const u8 {
+pub fn exported_bytes(arena: Allocator, c_text: []const u8, symbol: []const u8) Error![]const u8 {
     const name = internal_name(c_text, symbol) orelse return error.ManifestMissing;
     var lines = std.mem.splitScalar(u8, c_text, '\n');
     while (lines.next()) |line| {

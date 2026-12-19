@@ -6,6 +6,7 @@ const sapo_automatic = @import("sapo_automatic.zig");
 const sapo_type = @import("sapo_type.zig");
 const sapo_automatic_generic = @import("sapo_automatic_generic.zig");
 const AutomaticOptions = sapo_automatic.AutomaticOptions;
+const Tables = sapo_automatic.Tables;
 
 /// The deepest type that the walk enters: a type of the module has depth 1, and a type inside it
 /// depth 2 (decision 33, ruling 2).
@@ -43,21 +44,37 @@ pub fn symbol(comptime path: []const u8) []const u8 {
 /// that the module declares and that states a rule. A name that holds the function of an earlier
 /// name, such as a deprecated alias, is left out, and so is each alias of an excluded name. A
 /// generic function gives an instance for each choice of its types, from the parameters that
-/// `shapes` holds for it (decision 34).
-pub fn functions(comptime Module: type, comptime options: AutomaticOptions, comptime shapes: type) []const Function {
+/// `tables.shapes` holds for it (decision 34). An instance that `tables.refusals` holds takes no
+/// proof (decision 35).
+pub fn functions(comptime Module: type, comptime options: AutomaticOptions, comptime tables: Tables) []const Function {
+    return walk_module(.{ .module = Module, .options = options, .tables = tables, .made = true });
+}
+
+/// The functions of `functions`, with no instance made: each instance has a path and no reason.
+/// `sapo refusals` compiles each instance on its own from this list, since Zig stops at an
+/// instance that it refuses (decision 35).
+pub fn listed(comptime Module: type, comptime options: AutomaticOptions, comptime tables: Tables) []const Function {
+    return walk_module(.{ .module = Module, .options = options, .tables = tables, .made = false });
+}
+
+fn walk_module(comptime set: Walked) []const Function {
     comptime {
         // The walk of a module of a few dozen functions passes Zig's default quota.
         @setEvalBranchQuota(1_000_000);
-        check_exclude(Module, options);
-        sapo_automatic_generic.check_options(Module, options, shapes);
-        return walk(Module, "", 0, true, .{ .options = options, .shapes = shapes });
+        check_exclude(set.module, set.options);
+        sapo_automatic_generic.check_options(set.module, set.options, set.tables.shapes);
+        return walk(set.module, "", 0, true, set);
     }
 }
 
-/// What the walk of a set reads: its options and the shapes of its generic functions.
-const Walked = struct {
+/// What the walk of a set reads.
+pub const Walked = struct {
+    /// The module of the set, whose `@typeName` keys its entries of `tables.refusals`.
+    module: type,
     options: AutomaticOptions,
-    shapes: type,
+    tables: Tables,
+    /// Whether the walk makes each instance, to read why it takes no proof.
+    made: bool,
 };
 
 /// The functions of `Container`, whose path from the module is `prefix`, at `depth`. `proved`
@@ -81,7 +98,7 @@ fn walk(comptime Container: type, comptime prefix: []const u8, comptime depth: u
         const path = prefix ++ decl.name;
         const refused = sapo_automatic.refusal(@TypeOf(value));
         if (refused != null and std.mem.eql(u8, refused.?, sapo_automatic.generic_reason)) {
-            found = found ++ sapo_automatic_generic.instances(Container, decl.name, path, set.options, set.shapes);
+            found = found ++ sapo_automatic_generic.instances(Container, decl.name, path, set);
             continue;
         }
         found = found ++ .{Function{ .path = path, .name = symbol(path), .refused = refused }};
@@ -176,9 +193,6 @@ pub fn last_name(comptime path: []const u8) []const u8 {
 const testing = std.testing;
 const replay_taken = @import("sapo_replay.zig").replay_taken;
 
-/// The shapes of a build that read no generic function.
-const no_shapes = struct {};
-
 /// A module of the tests: types with a rule and with none, at several depths, and aliases.
 const Typed = struct {
     pub fn top(a: u8) u8 {
@@ -246,15 +260,15 @@ fn expect_paths(comptime expected: []const []const u8, comptime found: []const F
 }
 
 test "functions walks each type that the module declares, and proves the types with a rule" {
-    const found = comptime functions(Typed, .{}, no_shapes);
+    const found = comptime functions(Typed, .{}, .{});
     try expect_paths(&.{ "top", "Counter.add", "Counter.Step.grow", "Plain.Inside.flip" }, found);
     try testing.expectEqualStrings("Counter_Step_grow", found[2].name);
     try testing.expectEqual(null, found[1].refused);
 }
 
 test "functions excludes a function by its path, and a type with each function inside it" {
-    try expect_paths(&.{ "top", "Counter.Step.grow", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter.add"} }, no_shapes));
-    try expect_paths(&.{ "top", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter"} }, no_shapes));
+    try expect_paths(&.{ "top", "Counter.Step.grow", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter.add"} }, .{}));
+    try expect_paths(&.{ "top", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter"} }, .{}));
     try testing.expect(comptime has_path(Typed, "Plain.Inside.flip"));
     try testing.expect(comptime !has_path(Typed, "Plain.Inside.flop"));
     try testing.expect(comptime !has_path(Typed, "top.x"));
@@ -318,10 +332,10 @@ fn Generic(comptime T: type) type {
 
 test "functions enters types to a depth of types_depth_max, and no instance of a generic type" {
     comptime std.debug.assert(types_depth_max == 4);
-    try expect_paths(&.{ "One.get", "One.Two.get", "One.Two.Three.get", "One.Two.Three.Four.get" }, comptime functions(Deep, .{}, no_shapes));
+    try expect_paths(&.{ "One.get", "One.Two.get", "One.Two.Three.get", "One.Two.Three.Four.get" }, comptime functions(Deep, .{}, .{}));
     // A set over the instance proves its functions, as a set over a type proves each of its own.
-    try expect_paths(&.{"get"}, comptime functions(Generic(u8), .{}, no_shapes));
-    try expect_paths(&.{ "sum", "Inside.flip" }, comptime functions(Typed.Plain, .{}, no_shapes));
+    try expect_paths(&.{"get"}, comptime functions(Generic(u8), .{}, .{}));
+    try expect_paths(&.{ "sum", "Inside.flip" }, comptime functions(Typed.Plain, .{}, .{}));
 }
 
 test "symbol writes one _ for each run of other characters, and none at the end" {
@@ -341,7 +355,7 @@ test "Holder and last_name find the function at a path" {
 }
 
 test "a set gives the proof of a method by its path" {
-    const Set = sapo_automatic.AutomaticWith(Typed, .{}, no_shapes);
+    const Set = sapo_automatic.AutomaticWith(Typed, .{}, .{});
     // grow takes one Step, whose size keeps the rule.
     try testing.expectEqual(1, replay_taken(Set.proof("Counter.Step.grow"), &.{3}));
 }

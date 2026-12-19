@@ -4,20 +4,22 @@
 
 1. The build runs `sapo shapes`, which reads the source of the module of each automatic set and
    writes the shapes of its generic functions as a Zig file (§2, decision 34).
-2. The build compiles the proof file to C with Zig's C backend, for `x86_64-freestanding-none` in
+2. The build runs `sapo refusals`. It compiles each instance of each generic function on its own,
+   and writes each one that Zig refuses to a Zig file (§2, decision 35).
+3. The build compiles the proof file to C with Zig's C backend, for `x86_64-freestanding-none` in
    Debug, or for `aarch64-freestanding-none` when `.architecture` names it (decision 7). The root of that build is `src/root.zig`, and the proof file is its module
    `proofs`.
-3. The driver reads the manifest of the proofs from the C (§2).
-4. The driver indexes the `.zig` files of each module root, and of Zig's `std`, to find the Zig
+4. The driver reads the manifest of the proofs from the C (§2).
+5. The driver indexes the `.zig` files of each module root, and of Zig's `std`, to find the Zig
    function of each C function (§4).
-5. The driver rewrites the C: a property at each check call and a comparison of addresses at
+6. The driver rewrites the C: a property at each check call and a comparison of addresses at
    each order of two pointers (§5), C in place of each `asm` (§6), and a `#line` before each line
    of a function it found (§4). It writes the result to
    `proofs.sapo.c`.
-6. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
+7. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
    proof's entry point, `sapo_<name>`, and reads CBMC's JSON (§7). A proof with loop invariants
    first goes through CBMC's `goto-cc` and `goto-instrument` (§10).
-7. The driver writes one verdict for each proof, and the failed properties at their Zig lines.
+8. The driver writes one verdict for each proof, and the failed properties at their Zig lines.
 
 ## 2. The proof build
 
@@ -85,7 +87,26 @@
 - sapo's build gives its module one run of `sapo shapes`, whose output is the import
   `sapo_shapes`. `add_proofs` and `add_replays` give that run each proof file and the root file of
   each import. The run has side effects, so it runs on each build, since it reads files that the
-  build does not know of. The library's tests import `src/sapo_shapes_empty.zig` in its place.
+  build does not know of. The library's tests import `src/sapo_tables_empty.zig` in its place.
+- `sapo refusals` finds the instances that Zig refuses (decision 35). The build gives it a group
+  of arguments for each run of `add_proofs`. A group holds `--group=<architecture>`, a
+  `--module=<index>=<file>` for each module of the proof file's graph, a
+  `--dep=<index>:<name>:<index>` for each import, and `--sapo=<index>`. Module 0 is the proof
+  file. The graph leaves out the import `sapo_refusals` of sapo's module, which the step writes.
+  Each compile gives sapo a file with no refusal in its place (`src/driver/refusals_graph.zig`).
+- For each group whose proof file calls `<x>.automatic(...)`, the step compiles a root that
+  exports `sapo_instances`, the list that `sapo.instances` writes. Each line holds the set, the
+  `@typeName` of its module, and the path of an instance. The list walks the sets without
+  `Instance`, so a refused instance does not stop it. The step then compiles a root for each
+  instance, which calls `sapo.export_instance`, with `-fno-emit-bin`. Each compile runs as the
+  proof build compiles: in Debug, to C, for the baseline CPU of the architecture. An instance of
+  one architecture, module and path compiles once.
+- The step runs at most `--jobs` compiles at once. Each compile holds one memory slot, under a
+  memory limit of 1024 MiB and a time limit of 600 s (`src/driver/refusals_compile.zig`). It
+  writes Zig's first error of each compile that fails as `pub const @"<path>" = "<error>";`.
+  Each line goes in a struct for the module, inside a struct for the architecture. The walk of
+  a set reads that table, and gives the reason `Zig refuses it: <error>` before it makes the
+  instance. A compile that the step stops at a limit refuses nothing.
 - An automatic proof calls the empty C function `sapo_argument_<n>` before it makes argument
   `n`, and `sapo_argument_0` before it calls the function. The driver names each input after
   the last marker before it, and an input after `sapo_argument_0` keeps its line. The proof of an

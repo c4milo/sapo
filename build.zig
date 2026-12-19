@@ -17,6 +17,7 @@
 
 const std = @import("std");
 const checks = @import("build/checks.zig");
+const tables = @import("build/tables.zig");
 
 /// What `add_proofs` proves, and how.
 pub const ProofOptions = struct {
@@ -104,7 +105,7 @@ fn replay_tests(
     options: ProofOptions,
     filters: []const []const u8,
 ) *std.Build.Step.Compile {
-    add_shapes(b, module, options);
+    tables.add_shapes(b, module, options.root_source_file, options.imports);
     return b.addTest(.{ .filters = filters, .root_module = b.createModule(.{
         .root_source_file = options.root_source_file,
         .target = b.graph.host,
@@ -120,36 +121,14 @@ fn with_sapo(b: *std.Build, imports: []const std.Build.Module.Import, module: *s
     }) catch @panic("OOM");
 }
 
-/// Gives the proof file of `options` and its imports to the step that reads the shapes of the
-/// generic functions, whose file the import `sapo_shapes` of `module` holds (decision 34).
-fn add_shapes(b: *std.Build, module: *std.Build.Module, options: ProofOptions) void {
-    const shapes = module.import_table.get(shapes_import).?;
-    const run = shapes.root_source_file.?.generated.file.step.cast(std.Build.Step.Run).?;
-    run.addPrefixedFileArg("--proofs=", options.root_source_file);
-    for (options.imports) |import| {
-        if (import.module.root_source_file) |path| run.addPrefixedFileArg(b.fmt("--import={s}=", .{import.name}), path);
-    }
-}
-
-/// The name of the import of sapo's module that holds the shapes of the generic functions.
-const shapes_import = "sapo_shapes";
-
-/// The module of the file that `sapo shapes` writes: the parameters of each generic function of
-/// the modules of the automatic sets, read from their source (decision 34). `add_proofs` and
-/// `add_replays` give the step each proof file.
-fn shapes_module(b: *std.Build, driver: *std.Build.Step.Compile) *std.Build.Module {
-    const run = b.addRunArtifact(driver);
-    run.setName("sapo shapes");
-    // The step reads each module that a set names, and the build knows none of them.
-    run.has_side_effects = true;
-    run.addArg("shapes");
-    run.addPrefixedDirectoryArg("--zig-lib=", .{ .cwd_relative = b.graph.zig_lib_directory.path orelse "." });
-    const output = run.addPrefixedOutputFileArg("--output=", "sapo_shapes.zig");
-    return b.createModule(.{ .root_source_file = output });
+/// The directory of the slots of memory that the runs of every driver share (decision 20). Every
+/// build of the user shares Zig's global cache, so every driver shares these slots.
+fn memory_slots_path(b: *std.Build) []const u8 {
+    return b.graph.global_cache_root.join(b.allocator, &.{ "sapo", "memory-slots" }) catch @panic("OOM");
 }
 
 fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Build.Step.Run {
-    add_shapes(b, parts.module, options);
+    tables.add_shapes(b, parts.module, options.root_source_file, options.imports);
     const cpu_arch: std.Target.Cpu.Arch = switch (options.architecture) {
         .x86_64 => .x86_64,
         .aarch64 => .aarch64,
@@ -159,6 +138,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
         .root_source_file = options.root_source_file,
         .imports = with_sapo(b, options.imports, parts.module),
     });
+    tables.add_refusals(b, parts.module, proofs, @tagName(options.architecture));
     const root = b.createModule(.{
         .root_source_file = parts.proof_root,
         .target = c_target,
@@ -178,9 +158,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     run.addPrefixedDirectoryArg("--zig-lib=", .{ .cwd_relative = b.graph.zig_lib_directory.path orelse "." });
     // The driver's gcc runs this zig's zig cc on the C (decision 25).
     run.addArg(b.fmt("--zig={s}", .{b.graph.zig_exe}));
-    // Every build of the user shares Zig's global cache, so every driver shares these slots.
-    const slots = b.graph.global_cache_root.join(b.allocator, &.{ "sapo", "memory-slots" }) catch @panic("OOM");
-    run.addArg(b.fmt("--memory-slots={s}", .{slots}));
+    run.addArg(b.fmt("--memory-slots={s}", .{memory_slots_path(b)}));
     run.addPrefixedFileArg("--module=", options.root_source_file);
     run.addPrefixedFileArg("--module=", parts.proof_root);
     if (parts.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);
@@ -310,7 +288,8 @@ pub fn build(b: *std.Build) void {
         }),
     });
     b.installArtifact(driver);
-    module.addImport(shapes_import, shapes_module(b, driver));
+    module.addImport(tables.shapes_import, tables.shapes_module(b, driver));
+    module.addImport(tables.refusals_import, tables.refusals_module(b, driver, memory_slots_path(b)));
 
     // Each step below is sapo's own. A project that depends on sapo stops here, before the lint
     // asks for pepegrillo.
@@ -321,11 +300,18 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(add_lint_step(b, pepegrillo.module("pepegrillo")));
         test_step.dependOn(add_lint_tests(b, pepegrillo.module("pepegrillo")));
     }
+    // The library's tests and the refused proof files read no table of a build.
+    const empty_tables = b.createModule(.{ .root_source_file = b.path("src/sapo_tables_empty.zig") });
+    const table_imports: []const std.Build.Module.Import = &.{
+        .{ .name = tables.shapes_import, .module = empty_tables },
+        .{ .name = tables.refusals_import, .module = empty_tables },
+    };
     const library_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/sapo.zig"),
         .target = b.graph.host,
-        .imports = &.{.{ .name = shapes_import, .module = b.createModule(.{ .root_source_file = b.path("src/sapo_shapes_empty.zig") }) }},
+        .imports = table_imports,
     }) });
+    const untabled = b.createModule(.{ .root_source_file = b.path("src/sapo.zig"), .imports = table_imports });
     test_step.dependOn(&b.addRunArtifact(library_tests).step);
     const driver_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/driver/main.zig"),
@@ -340,7 +326,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("src/sapo_refused_test.zig"),
             .target = b.graph.host,
             .imports = &.{
-                .{ .name = "sapo", .module = module },
+                .{ .name = "sapo", .module = untabled },
                 .{ .name = "refused", .module = options.createModule() },
             },
         }) });

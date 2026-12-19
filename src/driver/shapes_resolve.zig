@@ -78,7 +78,7 @@ const File = struct {
     root: []const u8,
 };
 
-fn is_automatic(tree: *const Ast, call: Ast.full.Call) bool {
+pub fn is_automatic(tree: *const Ast, call: Ast.full.Call) bool {
     if (call.ast.params.len == 0 or tree.nodeTag(call.ast.fn_expr) != .field_access) return false;
     const name_token = tree.nodeData(call.ast.fn_expr).node_and_token[1];
     return std.mem.eql(u8, tree.tokenSlice(name_token), "automatic");

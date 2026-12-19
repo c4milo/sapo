@@ -415,11 +415,10 @@ instance (decision 34). The proof file names the types
 
 ```zig
 /// A proof of each instance of each public function of `generic_items.zig`. `last` takes `u8`
-/// alone, and the set leaves out `is_even(i16)`, which does not compile.
+/// alone. Zig refuses `is_even(i16)`, and the set skips it with Zig's error (decision 35).
 pub const items = sapo.automatic(@import("generic_items.zig"), .{
     .types = &.{ u8, i16 },
     .types_of = &.{.{ "last", &.{u8} }},
-    .exclude = &.{"is_even(i16)"},
 });
 ```
 
@@ -437,6 +436,7 @@ pub fn last(comptime T: type, items: []const T) T {
 The report names each instance by its types:
 
 ```text
+sapo: automatic_is_even_i16: skipped, since Zig refuses it: examples/generic_items.zig:20:12: error: remainder division with 'i16' and 'comptime_int': signed integers and floats must use @rem or @mod
 sapo: automatic_midpoint: skipped, since sapo reads no shape of argument 2
 sapo: automatic_last_u8: FAILED in 0.39 s, 52 checks, 39 MiB
 examples/generic_items.zig:8:28: error: [integer_overflow] integer overflow
@@ -457,8 +457,18 @@ sapo: automatic_prefix_2_i16: PROVED in 0.35 s, 54 checks, 39 MiB
   `prefix(2, i16)`. Its proof takes the path with `_` for each run of other characters than
   letters, digits and `_`: `automatic_prefix_2_i16`. Its replay test calls
   `items.proof("last(u8)")`.
-- Zig stops the build at a type that a function does not compile for. Exclude each such instance
-  by its path, as `is_even(i16)`. The set makes no instance that it excludes.
+- Zig refuses an instance when its function does not compile for its types, as `is_even(i16)`.
+  Zig stops a build at the first instance that it refuses. So the build first compiles each
+  instance on its own. The set skips each one that Zig refuses, with Zig's first error
+  (decision 35).
+- That step compiles each instance with the module graph of the proof file: the root file of each
+  module, and its imports. An instance that needs another flag of a module, such as an include
+  path of an `@cImport`, gets Zig's error, and the set skips it. When the proof file does not
+  compile, the step skips no instance, and the build stops at Zig's error.
+- The step runs in each build of a proof file that holds a set. On 4 x86-64 cores, it took 0.8 s
+  for a set over `std.math` with `u8`, whose 51 instances it compiled.
+- Exclude an instance by its path when it has a precondition, or when you want no proof of it. The
+  set makes no instance that it excludes, and the step compiles none.
 - `@typeInfo` gives no type to a parameter whose type names an earlier parameter. So the build
   reads the source of each set's module and finds the shape of each such parameter: `T`,
   `[]const T`, `[]T`, `*const T`, `*T` or `?T`, where `T` is a `comptime` type parameter.

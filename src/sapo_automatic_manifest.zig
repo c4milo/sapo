@@ -38,7 +38,7 @@ pub fn manifest(comptime Proofs: type, comptime namespace: []const u8) []const u
             const Set = @field(Proofs, set);
             const options = Set.sapo_automatic_options;
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
-            for (functions(Set.sapo_automatic_module, options, Set.sapo_automatic_shapes)) |function| {
+            for (functions(Set.sapo_automatic_module, options, Set.sapo_automatic_tables)) |function| {
                 if (function.refused != null) continue;
                 text = text ++ std.fmt.comptimePrint("{s}{s} unwind={?d} should_fail=false solver={s} memory_mib={?d} object_bits={?d} stubs=0 invariants= contract=null namespace={s} automatic={s}/{s}\n", .{
                     proof_prefix, function.name, options.unwind, solver, options.memory_mib, options.object_bits, namespace, set, function.path,
@@ -56,7 +56,7 @@ pub fn skipped(comptime Proofs: type) []const u8 {
         var text: []const u8 = "";
         for (sets(Proofs)) |set| {
             const Set = @field(Proofs, set);
-            for (functions(Set.sapo_automatic_module, Set.sapo_automatic_options, Set.sapo_automatic_shapes)) |function| {
+            for (functions(Set.sapo_automatic_module, Set.sapo_automatic_options, Set.sapo_automatic_tables)) |function| {
                 const reason = function.refused orelse continue;
                 text = text ++ proof_prefix ++ function.name ++ "\t" ++ reason ++ "\n";
             }
@@ -65,12 +65,42 @@ pub fn skipped(comptime Proofs: type) []const u8 {
     }
 }
 
+/// Each instance of a generic function that each set of `Proofs` makes, one line each: the name
+/// of the set, a tab, the `@typeName` of its module, a tab, and the path of the instance. The list
+/// makes no instance, so it compiles where an instance does not (decision 35).
+pub fn instances(comptime Proofs: type) []const u8 {
+    comptime {
+        var text: []const u8 = "";
+        for (sets(Proofs)) |set| {
+            const Set = @field(Proofs, set);
+            const Module = Set.sapo_automatic_module;
+            for (sapo_automatic_walk.listed(Module, Set.sapo_automatic_options, Set.sapo_automatic_tables)) |function| {
+                // Only an instance has its types in its path, and the list gives it no reason.
+                if (std.mem.indexOfScalar(u8, function.path, '(') == null) continue;
+                text = text ++ set ++ "\t" ++ @typeName(Module) ++ "\t" ++ function.path ++ "\n";
+            }
+        }
+        return text;
+    }
+}
+
+/// Exports the proof of the instance at `path` of the set `set` of `Proofs`, as `export_proofs`
+/// does. `sapo refusals` compiles it on its own to learn whether Zig refuses it (decision 35).
+pub fn export_instance(comptime Proofs: type, comptime set: []const u8, comptime path: []const u8) void {
+    comptime {
+        const Set = @field(Proofs, set);
+        const options = Set.sapo_automatic_options;
+        const Proof = Entry(Call(Set.sapo_automatic_module, options, Set.sapo_automatic_tables.shapes, path), options.slice_len_max, proof_prefix ++ path);
+        @export(&Proof.run, .{ .name = sapo.export_prefix ++ proof_prefix ++ sapo_automatic_walk.symbol(path) });
+    }
+}
+
 /// Refuses two automatic proofs of one name, from two sets.
 fn check_names(comptime Proofs: type) void {
     var names: []const []const u8 = &.{};
     for (sets(Proofs)) |set| {
         const Set = @field(Proofs, set);
-        for (functions(Set.sapo_automatic_module, Set.sapo_automatic_options, Set.sapo_automatic_shapes)) |function| {
+        for (functions(Set.sapo_automatic_module, Set.sapo_automatic_options, Set.sapo_automatic_tables)) |function| {
             if (function.refused != null) continue;
             for (names) |other| {
                 if (std.mem.eql(u8, other, function.name)) @compileError("sapo.automatic: two sets prove a function named " ++
@@ -92,9 +122,9 @@ pub fn export_proofs(comptime Proofs: type) void {
         for (sets(Proofs)) |set| {
             const Set = @field(Proofs, set);
             const options = Set.sapo_automatic_options;
-            for (functions(Set.sapo_automatic_module, options, Set.sapo_automatic_shapes)) |function| {
+            for (functions(Set.sapo_automatic_module, options, Set.sapo_automatic_tables)) |function| {
                 if (function.refused != null) continue;
-                const Proof = Entry(Call(Set.sapo_automatic_module, options, Set.sapo_automatic_shapes, function.path), options.slice_len_max, proof_prefix ++ function.path);
+                const Proof = Entry(Call(Set.sapo_automatic_module, options, Set.sapo_automatic_tables.shapes, function.path), options.slice_len_max, proof_prefix ++ function.path);
                 @export(&Proof.run, .{ .name = sapo.export_prefix ++ proof_prefix ++ function.name });
             }
         }
@@ -102,9 +132,6 @@ pub fn export_proofs(comptime Proofs: type) void {
 }
 
 const testing = std.testing;
-
-/// The shapes of a build that read no generic function.
-const no_shapes = struct {};
 
 /// A module of the tests: two functions that a set proves, and two that it skips.
 const Sample = struct {
@@ -130,9 +157,9 @@ const Sample = struct {
 test "manifest writes a line for each proof of each set, and skipped one for each skip" {
     const Proofs = struct {
         pub var count: u32 = 0;
-        pub const sample = sapo_automatic.AutomaticWith(Sample, .{ .unwind = 4, .memory_mib = 512 }, no_shapes);
+        pub const sample = sapo_automatic.AutomaticWith(Sample, .{ .unwind = 4, .memory_mib = 512 }, .{});
         // A second set skips a function of the first: a skip proves no name twice.
-        pub const again = sapo_automatic.AutomaticWith(Sample, .{ .exclude = &.{ "add", "copy" } }, no_shapes);
+        pub const again = sapo_automatic.AutomaticWith(Sample, .{ .exclude = &.{ "add", "copy" } }, .{});
     };
     try testing.expectEqualStrings(
         "automatic_add unwind=4 should_fail=false solver=null memory_mib=512 object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=sample/add\n" ++
@@ -160,10 +187,48 @@ const Methods = struct {
 
 test "manifest names the proof of a method after its path" {
     const Proofs = struct {
-        pub const typed = sapo_automatic.AutomaticWith(Methods, .{}, no_shapes);
+        pub const typed = sapo_automatic.AutomaticWith(Methods, .{}, .{});
     };
     try testing.expectEqualStrings(
         "automatic_Counter_add unwind=8 should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=typed/Counter.add\n",
         comptime manifest(Proofs, "proofs"),
+    );
+}
+
+/// A module of the tests with generic functions: `half` takes no `bool`, and `zeros` has no
+/// shapes.
+const Halves = struct {
+    pub fn half(value: anytype) @TypeOf(value) {
+        return value / 2;
+    }
+    pub fn pick(comptime T: type, value: T) T {
+        return value;
+    }
+    pub fn zeros(comptime len: u8) [len]u8 {
+        return @splat(0);
+    }
+    pub fn plain(value: u8) u8 {
+        return value;
+    }
+};
+
+const halves_shapes = struct {
+    pub const @"sapo_automatic_manifest.Halves" = struct {
+        pub const half = .{.{.{ .kind = .any, .of = 0 }}};
+        pub const pick = .{.{ .{ .kind = .comptime_type, .of = 0 }, .{ .kind = .value, .of = 0 } }};
+    };
+};
+
+test "instances lists each instance of each set with its module, makes none, and leaves out an excluded one" {
+    const Proofs = struct {
+        pub const halves = sapo_automatic.AutomaticWith(Halves, .{ .types = &.{ u8, bool }, .exclude = &.{"pick(bool)"} }, .{ .shapes = halves_shapes });
+        pub const sample = sapo_automatic.AutomaticWith(Sample, .{}, .{});
+    };
+    // half(bool) does not compile, and the list makes no instance.
+    try testing.expectEqualStrings(
+        "halves\tsapo_automatic_manifest.Halves\thalf(u8)\n" ++
+            "halves\tsapo_automatic_manifest.Halves\thalf(bool)\n" ++
+            "halves\tsapo_automatic_manifest.Halves\tpick(u8)\n",
+        comptime instances(Proofs),
     );
 }

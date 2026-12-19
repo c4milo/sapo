@@ -35,108 +35,138 @@ pub const Proved = struct {
     coverage: ?coverage.Coverage = null,
 };
 
-/// The runs of CBMC, at most `jobs` at once (decision 12). Each run holds the slots of its memory
-/// limit while it goes on (decisions 19 and 20). Each run has an arena of its own, since runs go on
-/// at once, and the report reads the runs in the order of the proofs.
-pub const Runs = struct {
+/// The runs of CBMC, at most `jobs` at once (decision 12), which the report reads in the order of
+/// the proofs.
+pub const Runs = RunsOf(cbmc.Options, cbmc.RunError!Proved, prove);
+
+/// The slots of memory that the runs of one driver hold, a list for each run (decisions 19 and
+/// 20).
+pub const Held = struct {
     arena: Allocator,
     io: Io,
-    jobs: u32,
     slots: *memory_slots.Slots,
-    arenas: []std.heap.ArenaAllocator,
-    futures: []Io.Future(cbmc.RunError!Proved),
     /// The slots that each run holds while it goes on.
     held: [][]Io.File,
     /// Room for the slots of the next run, until the run holds them.
     trial: []Io.File,
     /// The tries of one wait for the slots that other drivers hold.
     wait_tries_max: usize = memory_wait_tries_max,
-    /// The runs started so far: runs `0..started`.
-    started: usize = 0,
 
-    pub fn init(arena: Allocator, io: Io, count: usize, jobs: u32, slots: *memory_slots.Slots) Allocator.Error!Runs {
-        std.debug.assert(jobs > 0);
+    pub fn init(arena: Allocator, io: Io, count: usize, slots: *memory_slots.Slots) Allocator.Error!Held {
         std.debug.assert(slots.count > 0);
         const held = try arena.alloc([]Io.File, count);
         @memset(held, &.{});
-        return .{
-            .arena = arena,
-            .io = io,
-            .jobs = jobs,
-            .slots = slots,
-            .arenas = try arena.alloc(std.heap.ArenaAllocator, count),
-            .futures = try arena.alloc(Io.Future(cbmc.RunError!Proved), count),
-            .held = held,
-            .trial = try arena.alloc(Io.File, slots.count),
-        };
+        return .{ .arena = arena, .io = io, .slots = slots, .held = held, .trial = try arena.alloc(Io.File, slots.count) };
     }
 
-    /// Locks the slots of `memory_mib` for the next run: all of them or none (decision 20). True
+    /// Locks the slots of `memory_mib` for run `index`: all of them or none (decision 20). True
     /// when the run holds them.
-    pub fn take_memory(runs: *Runs, memory_mib: u32) (memory_slots.TakeError || Allocator.Error)!bool {
-        std.debug.assert(runs.started < runs.futures.len);
-        std.debug.assert(runs.held[runs.started].len == 0);
-        const trial = runs.trial[0..memory_slots.slots_of(memory_mib)];
-        if (!try runs.slots.take(runs.io, trial)) return false;
-        errdefer Io.File.closeMany(runs.io, trial);
-        runs.held[runs.started] = try runs.arena.dupe(Io.File, trial);
+    pub fn take(held_slots: *Held, index: usize, memory_mib: u32) (memory_slots.TakeError || Allocator.Error)!bool {
+        std.debug.assert(held_slots.held[index].len == 0);
+        const trial = held_slots.trial[0..memory_slots.slots_of(memory_mib)];
+        if (!try held_slots.slots.take(held_slots.io, trial)) return false;
+        errdefer Io.File.closeMany(held_slots.io, trial);
+        held_slots.held[index] = try held_slots.arena.dupe(Io.File, trial);
         return true;
     }
 
-    /// Locks the slots of `memory_mib` for the next run while no run of this driver goes on: the
+    /// Locks the slots of `memory_mib` for run `index` while no run of this driver goes on: the
     /// slots that are not free belong to other drivers. It tries again every `memory_wait_ms`, and
     /// writes once that it waits.
-    pub fn wait_for_memory(runs: *Runs, errors: *Io.Writer, memory_mib: u32) !void {
-        for (0..runs.wait_tries_max) |tries| {
-            if (try runs.take_memory(memory_mib)) return;
+    pub fn wait(held_slots: *Held, errors: *Io.Writer, index: usize, memory_mib: u32) !void {
+        for (0..held_slots.wait_tries_max) |tries| {
+            if (try held_slots.take(index, memory_mib)) return;
             if (tries == 0) {
                 try errors.print("sapo: waiting for memory that other runs of sapo hold\n", .{});
                 try errors.flush();
             }
-            const wait: Io.Clock.Duration = .{ .raw = .fromMilliseconds(memory_wait_ms), .clock = .awake };
-            try wait.sleep(runs.io);
+            const pause: Io.Clock.Duration = .{ .raw = .fromMilliseconds(memory_wait_ms), .clock = .awake };
+            try pause.sleep(held_slots.io);
         }
-        const seconds = runs.wait_tries_max * memory_wait_ms / std.time.ms_per_s;
+        const seconds = held_slots.wait_tries_max * memory_wait_ms / std.time.ms_per_s;
         try errors.print("sapo: waited {d} s for memory that other runs of sapo hold\n", .{seconds});
         return error.MemoryWaitTooLong;
     }
 
-    /// Starts the next run, which holds the slots of its memory limit. A host with no room for
-    /// another task runs it before this returns.
-    pub fn start(runs: *Runs, options: cbmc.Options) void {
-        std.debug.assert(runs.started < runs.futures.len);
-        std.debug.assert(runs.held[runs.started].len == memory_slots.slots_of(options.memory_mib));
-        const index = runs.started;
-        runs.arenas[index] = .init(std.heap.page_allocator);
-        const arena_state = &runs.arenas[index];
-        runs.futures[index] = runs.io.concurrent(prove, .{ arena_state, runs.io, options }) catch .{
-            .any_future = null,
-            .result = prove(arena_state, runs.io, options),
-        };
-        runs.started += 1;
-    }
-
-    pub fn finish(runs: *Runs, index: usize) cbmc.RunError!Proved {
-        std.debug.assert(index < runs.started);
-        return runs.futures[index].await(runs.io);
-    }
-
-    /// Frees what run `index` read, once the report holds it, and unlocks its slots.
-    pub fn release(runs: *Runs, index: usize) void {
-        std.debug.assert(index < runs.started);
-        runs.arenas[index].deinit();
-        Io.File.closeMany(runs.io, runs.held[index]);
-        runs.held[index] = &.{};
-    }
-
-    /// Stops each run from `first` on that started, and frees what each read.
-    pub fn cancel(runs: *Runs, first: usize) void {
-        for (first..runs.started) |index| {
-            if (runs.futures[index].cancel(runs.io)) |_| {} else |_| {}
-            runs.release(index);
-        }
+    /// Unlocks the slots of run `index`.
+    pub fn release(held_slots: *Held, index: usize) void {
+        Io.File.closeMany(held_slots.io, held_slots.held[index]);
+        held_slots.held[index] = &.{};
     }
 };
+
+/// Runs of `work`, one for each task, at most `jobs` at once. Each run holds the slots of the
+/// memory limit of its task, `memory_mib`, while it goes on (decisions 19 and 20). Each run has an
+/// arena of its own, since runs go on at once.
+pub fn RunsOf(comptime Task: type, comptime Done: type, comptime work: fn (*std.heap.ArenaAllocator, Io, Task) Done) type {
+    return struct {
+        io: Io,
+        jobs: u32,
+        arenas: []std.heap.ArenaAllocator,
+        futures: []Io.Future(Done),
+        memory: Held,
+        /// The runs started so far: runs `0..started`.
+        started: usize = 0,
+
+        pub fn init(arena: Allocator, io: Io, count: usize, jobs: u32, slots: *memory_slots.Slots) Allocator.Error!@This() {
+            std.debug.assert(jobs > 0);
+            return .{
+                .io = io,
+                .jobs = jobs,
+                .arenas = try arena.alloc(std.heap.ArenaAllocator, count),
+                .futures = try arena.alloc(Io.Future(Done), count),
+                .memory = try .init(arena, io, count, slots),
+            };
+        }
+
+        /// Locks the slots of `memory_mib` for the next run, as `Held.take` does.
+        pub fn take_memory(runs: *@This(), memory_mib: u32) (memory_slots.TakeError || Allocator.Error)!bool {
+            std.debug.assert(runs.started < runs.futures.len);
+            return runs.memory.take(runs.started, memory_mib);
+        }
+
+        /// Locks the slots of `memory_mib` for the next run, as `Held.wait` does.
+        pub fn wait_for_memory(runs: *@This(), errors: *Io.Writer, memory_mib: u32) !void {
+            std.debug.assert(runs.started < runs.futures.len);
+            return runs.memory.wait(errors, runs.started, memory_mib);
+        }
+
+        /// Starts the next run, which holds the slots of its memory limit. A host with no room for
+        /// another task runs it before this returns.
+        pub fn start(runs: *@This(), options: Task) void {
+            std.debug.assert(runs.started < runs.futures.len);
+            std.debug.assert(runs.memory.held[runs.started].len == memory_slots.slots_of(options.memory_mib));
+            const index = runs.started;
+            runs.arenas[index] = .init(std.heap.page_allocator);
+            const arena_state = &runs.arenas[index];
+            runs.futures[index] = runs.io.concurrent(work, .{ arena_state, runs.io, options }) catch .{
+                .any_future = null,
+                .result = work(arena_state, runs.io, options),
+            };
+            runs.started += 1;
+        }
+
+        pub fn finish(runs: *@This(), index: usize) Done {
+            std.debug.assert(index < runs.started);
+            return runs.futures[index].await(runs.io);
+        }
+
+        /// Frees what run `index` read, once the report holds it, and unlocks its slots.
+        pub fn release(runs: *@This(), index: usize) void {
+            std.debug.assert(index < runs.started);
+            runs.arenas[index].deinit();
+            runs.memory.release(index);
+        }
+
+        /// Stops each run from `first` on that started, and frees what each read.
+        pub fn cancel(runs: *@This(), first: usize) void {
+            for (first..runs.started) |index| {
+                if (runs.futures[index].cancel(runs.io)) |_| {} else |_| {}
+                runs.release(index);
+            }
+        }
+    };
+}
 
 fn prove(arena_state: *std.heap.ArenaAllocator, io: Io, options: cbmc.Options) cbmc.RunError!Proved {
     const started = Io.Timestamp.now(io, .awake);
@@ -204,7 +234,7 @@ pub fn memory_limits(context: *const main.Context, given: main.Arguments, select
 
 /// Half of the machine's memory in MiB, at most what the memory slots hold: the default of
 /// `--memory-total`. Null when the system does not say.
-fn half_of_machine() ?u32 {
+pub fn half_of_machine() ?u32 {
     const bytes = memory.machine_bytes() orelse return null;
     const mib = bytes / memory_total_divisor / memory.mib_bytes;
     return @intCast(@min(@max(mib, 1), memory_slots.memory_total_mib_max));
@@ -256,7 +286,7 @@ test "Runs holds the slots of a run until its release, and waits for slots that 
     var other: memory_slots.Slots = try .open(testing.io, path, two_slots);
     defer other.close(testing.io);
     var runs: Runs = try .init(arena, testing.io, 2, 2, &slots);
-    runs.wait_tries_max = test_wait_tries_max;
+    runs.memory.wait_tries_max = test_wait_tries_max;
     // /bin/sh runs the preprocessed empty file as a script, and exits at once.
     const options: cbmc.Options = .{
         .program = "/bin/sh",
@@ -311,7 +341,7 @@ test "wait_for_memory stops after its tries while another driver keeps the slots
 
     var runs: Runs = try .init(arena, testing.io, 1, 1, &slots);
     // Ten tries of 100 ms: a wait of 1 s.
-    runs.wait_tries_max = 10;
+    runs.memory.wait_tries_max = 10;
     var errors_buffer: [160]u8 = undefined;
     var errors: Io.Writer = .fixed(&errors_buffer);
     try testing.expectError(error.MemoryWaitTooLong, runs.wait_for_memory(&errors, memory_slots.slot_mib));
@@ -354,7 +384,7 @@ test "start_runs waits for the slots of the first run, and stops at a later run 
     };
     const proof: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false };
     var runs: Runs = try .init(arena, testing.io, 2, 2, &slots);
-    runs.wait_tries_max = test_wait_tries_max;
+    runs.memory.wait_tries_max = test_wait_tries_max;
 
     const Unlock = struct {
         fn after_a_while(io: Io, files: []Io.File) void {

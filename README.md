@@ -234,7 +234,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Line coverage](docs/guide.md#line-coverage) | Reports each line that no input reaches. | main |
 | [Types that state their values](docs/guide.md#types-that-state-their-values) | Lets a type state the rule of its values, and make them, for `sapo.any` and for automatic proofs. | main |
 | [Methods of a type](docs/guide.md#methods-of-a-type) | Proves each method of each type of a module that states a rule, from the set of the module. | main |
-| [Generic functions](docs/guide.md#generic-functions) | Proves each generic function of a module for each type of a list, from the set of the module. | main |
+| [Generic functions](docs/guide.md#generic-functions) | Proves each generic function of a module for each type of a list, and skips each instance that Zig refuses. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.

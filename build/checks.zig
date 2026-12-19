@@ -143,6 +143,8 @@ pub const feature_examples = [_]CheckedExample{
         .failed = 1,
         .failures = &.{
             "sapo: automatic_midpoint: skipped, since sapo reads no shape of argument 2\n",
+            // The step of decision 35 finds the instance that Zig refuses.
+            "sapo: automatic_is_even_i16: skipped, since Zig refuses it: examples/generic_items.zig:20:12: error: remainder division with 'i16' and 'comptime_int': signed integers and floats must use @rem or @mod\n",
             "examples/generic_items.zig:8:28: error: [integer_overflow] integer overflow\n",
             " at argument 2 of last(u8)\n",
             "    sapo.replay(items.proof(\"last(u8)\"), &.{",

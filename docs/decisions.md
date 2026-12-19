@@ -1383,15 +1383,16 @@ What the build does:
   `last(u8)` fails at its overflow, and the set skips `midpoint`, whose second parameter is
   `@TypeOf(a)`.
 - A set over `std.math` with no exclusion stops the build at `std/math.zig:249`, in `sin`, which
-  refuses `u8`. The user excludes `sin(u8)` and each other instance that Zig refuses.
+  refuses `u8`. The user excludes `sin(u8)` and each other instance that Zig refuses. Decision 35
+  changes this: the set skips each instance that Zig refuses.
 - A function that the module names from another file, as `pub const gcd =
   @import("math/gcd.zig").gcd;`, gets no shapes, since the step reads the functions that the file
   declares. Its set skips it.
 
 ## 35. Instances that Zig refuses (2026-12-19)
 
-**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
-of it is built yet.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Built on
+2026-12-19, as "What the build does" at the end of this entry says.
 
 Decision 34 gives each `comptime` type parameter and each `anytype` parameter each type of
 `.types`, and the user excludes each instance that Zig refuses. Zig stops the proof build at the
@@ -1464,3 +1465,26 @@ The rulings asked:
    - A line in the form of a compiler note, at the place of the error:
      `/root/zig/lib/std/math.zig:249:17: note: [refused] Zig refuses sin(u8): expected vector of
      floats or float type, found 'u8'`.
+
+What the build does:
+
+- `sapo refusals`, a command of the driver, runs before each proof build. Each run of
+  `add_proofs` gives it the module graph of its proof file, for its architecture. The graph holds
+  each import that the modules have when `add_proofs` runs.
+- For each proof file that calls `<x>.automatic(...)`, the step compiles a list of the instances
+  of its sets. The list walks each set without making an instance, so it compiles where an
+  instance does not. The step then compiles each instance on its own. An instance of one
+  architecture, module and path compiles once.
+- Each compile holds one slot of memory, under a memory limit of 1024 MiB and a time limit of
+  600 s. Decisions 19 and 20 bound a run of CBMC the same way. The step runs at most `--jobs`
+  compiles at once, the number of CPUs. The proposal said only the number of cores.
+- The step writes Zig's first error of each refused instance, in a struct for its module inside a
+  struct for its architecture. One step serves each proof build of a build, the two architectures
+  among them. A set skips each instance of the table before it makes it, with the reason
+  `Zig refuses it: <first error>`. A compile that the step stops at a limit refuses nothing.
+- On a dependent's set over `std.math` with `u8` and no exclusion, the step found the 13 refusals
+  of the spike. It took 0.8 s on 4 x86-64 cores. The proof build then compiled, and ran 37 proofs.
+- `examples/generic.zig` excludes no instance now. Its report skips `is_even(i16)` with Zig's
+  error at `examples/generic_items.zig:20:12`.
+- The library's tests and the refused proof files read an empty table,
+  `src/sapo_tables_empty.zig`, so `zig build test` runs neither step.
