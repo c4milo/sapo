@@ -1151,3 +1151,86 @@ The rulings asked:
      row of `first_equal` shows it.
    - `sapo.allocator` in `sapo_any`. An allocation can fail, so `sapo_any` would return an error.
      Also, the leak check would report the memory, since no code frees it.
+
+## 33. Automatic proofs of the methods of a type (2026-12-19)
+
+**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+
+Decision 31 proves the public functions of a module, and no method of a type (its ruling 2). A
+method of a type with no rule gets any value in each field. So it can fail on a value that no
+caller makes. Decision 32 lets a type state its rule, and `sapo.any` keeps only the values
+that keep it. So a method can now take a proof that starts from a value that a caller can make.
+
+On 2026-12-19, a spike ran today's code on a scratch module of two types, on x86-64 Linux with
+CBMC 6.11.0 and MiniSat:
+
+- `Counter` has the fields `count` and `limit`, both `u8`, and the rule `count <= limit`. Its
+  methods are `init`, `add`, `left` and `reset`. The slip: `add` can count past the limit.
+- `Window` holds a slice from `sapo.any_new_slice(u8, 4)`, and the fields `start` and `end`. Its
+  rule is `start <= end` and `end <= bytes.len`. Its methods are `init`, `len`, `first` and
+  `drop`. The slip: `drop` can move the start past the end.
+
+Zig reads a type as it reads a file, so `sapo.automatic(counters.Counter, .{})` works today:
+
+- Each method got a value that keeps the rule, and the set checked the rule after each call.
+  `add` and `drop` failed at `[type_invariant]`, at the line of the method, with a replay. The
+  other 5 proofs passed. Each proof took less than 0.5 s.
+- `left` subtracts `count` from `limit`. Without the rule, `left` failed at `[integer_overflow]`,
+  and `add` passed.
+- The set also proved `sapo_invariant`, as `automatic_sapo_invariant`. Its input comes from
+  `sapo.any`, which calls the rule already, so the proof calls the rule twice.
+- A second set, over `Window`, stopped the build. Both types declare `init` and `sapo_invariant`,
+  and two sets may not prove two functions of one name (decision 31).
+
+On 2026-12-19, the reference page of Kani's autoharness, on Kani's main branch, said:
+
+- Kani takes "free functions, inherent methods, trait-implementation methods, and trait methods
+  with default implementations". So it takes the methods of each type, with or without an
+  `Invariant`.
+- It names a function by its path, such as `my_crate::foo`, and its patterns of `--include` and
+  `--exclude` match that path.
+- Its `--check-invariants` checks the conditions that it mines from a type's methods, on the
+  returned value alone. It does not "check modified input arguments". sapo checks the rule of
+  `sapo_invariant` on the result and on each argument that the call can change (decision 32).
+
+The proposal:
+
+- The set of a module also proves the public functions of each type that the module declares,
+  when the type declares `sapo_invariant` or `sapo_any`. It walks the types inside a declared
+  type the same way, to a depth of 4.
+- A module declares a type when the type's name is the module's name, a dot, and the name of the
+  declaration. On 2026-12-19, Zig 0.16 named `pub const Self = @This();` as its own type. It
+  named `pub const Allocator = std.mem.Allocator;` as `mem.Allocator`. So an alias and a type of
+  another module take no second proof.
+- A proof of a method takes the path of the method from the set's module, as
+  `automatic_Counter_add`. `proof("Counter.add")` gives it to a replay. `.exclude` takes
+  `Counter.add`, or `Counter` for each function of the type. A message of the report names
+  `Counter.add`.
+- `sapo_any` and `sapo_invariant` take no proof, in the set of a module or of a type.
+- A set over a type keeps working, for an instance of a generic type such as `List(u8)`, or for a
+  type of another module.
+
+What it leaves out:
+
+- A function that returns a type, such as `fn List(comptime T: type) type`, makes no type that
+  the walk can enter. An instance of it needs a set of its own.
+- The walk proves no method of a type with no rule. A set over the type proves them, with any
+  value in each field.
+
+The rulings asked:
+
+1. Which types the set of a module walks. Proposed: each type that the module declares, when the
+   type declares `sapo_invariant` or `sapo_any`. The alternatives:
+   - Each public struct, enum and union type, as Kani's autoharness does. A method of a type with
+     no rule then gets any value in each field, which decision 31's ruling 2 refused.
+   - No walk. A user writes a set over each type, as today's code allows.
+2. The depth of the walk. Proposed: the types inside the declared types, to a depth of 4, with
+   the test of ruling 1 at each depth. The alternative walks the types of the module alone.
+3. The names of the proofs. Proposed: the path from the set's module, as `automatic_Counter_add`.
+   The alternatives:
+   - The name of the set first, as `automatic_counter_proofs_add`. Two sets never clash, but each
+     name of decision 31 changes.
+   - `automatic_<function>` alone. Two methods of one name are then a compile error, as two sets
+     are today.
+4. The declarations of decision 32. Proposed: `sapo_any` and `sapo_invariant` take no proof. The
+   alternative proves them as each other function, as today's code does.
