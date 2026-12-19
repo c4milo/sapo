@@ -1861,3 +1861,116 @@ What the build does:
   adds `examples/vacuous.zig`, whose 4 proofs run for each architecture.
 - `src/driver/manifest.zig` passed 500 lines. The reading of the bytes of the manifest moved to
   `src/driver/manifest_bytes.zig`.
+
+## 39. Contracts in automatic proofs (2026-12-19)
+
+**owner**: the four rulings below wait on the owner.
+
+An automatic proof (decision 31) calls its function with each value of its arguments. A function
+with a precondition then fails at a check that its caller keeps from failing. The user excludes
+the function, or writes its proof by hand with a `sapo.assume`. `examples/automatic.zig` excludes
+`at`, whose caller gives an index below the length. Decision 31's set of `std.ascii` failed at
+the precondition of `lowerString` and of `upperString`.
+
+A contract (decisions 15 and 22) already states a precondition, `requires`. A proof checks it
+with `<contract>.check(arguments)` and the option `.contract = <contract>.checked`. But a set
+cannot use it.
+
+On 2026-12-19 a spike read what Kani does, in its guide to autoharness on Kani's main at commit
+9bf41c8 (`docs/src/reference/experimental/autoharness.md`):
+
+- When a function has a contract, autoharness makes a `#[kani::proof_for_contract]` harness in
+  place of a `#[kani::proof]` one.
+- The harness assumes each `#[kani::requires]` at the entry of the function, and checks each
+  `#[kani::ensures]` on its return. Kani's other checks run too.
+- Under `--constructor-args`, Kani covers the call to the function, and fails a harness that no
+  input reaches as vacuous. It assumes `requires` inside the call, after that cover. So a
+  `requires` that no input meets does not make the harness vacuous.
+
+The spike then gave the options of a set a list of contracts, `.contracts`. For a function with a
+contract there, the proof called the contract's `check` in place of the function, and its
+manifest line gave the contract's places, as a hand proof's does. It ran on 4 x86-64 cores, with
+CBMC 6.11.0 and MiniSat:
+
+- The set of `examples/automatic_bytes.zig`, with a contract of `at` that requires
+  `index < bytes.len` and ensures `result == bytes[index]`: `automatic_at` was PROVED in
+  0.76 s. With `ensures` changed to `result == bytes[0]`, it FAILED at `[ensures]`. The report
+  put the check in `src/sapo_automatic.zig`, at the call of `check`, and named sapo's `check` in
+  the trail.
+- A contract of `increment` that states `modifies` and `old`: PROVED in 0.66 s. With no
+  `modifies`, it FAILED at `[modifies]` at the line of the write, `examples/automatic_bytes.zig:20`.
+- With `requires` changed to `index < bytes.len and bytes.len > 8`, which no slice of
+  `.slice_len_max` 4 meets, `automatic_at` was PROVED. The spike called the marker of the call
+  before `check`, so the reach check of decision 38 came before the assume of `requires`.
+- The set of `std.ascii`, with a contract of `lowerString` that requires
+  `output.len >= ascii_string.len`, modifies `output` and ensures `result.len ==
+  ascii_string.len`: `automatic_lowerString` was PROVED in 4.21 s, at 360 MiB. `upperString`,
+  with no contract, still FAILED at its assert, `std/ascii.zig:322`.
+- `check` gives no result. So the spike checked no rule of the result (decision 32), and freed no
+  slice that the function returned.
+- A contract takes the steps of goto-instrument. In three runs each, a hand proof of `at` with
+  `sapo.assume(index < bytes.len)` took 0.29 to 0.36 s, and the same proof through the contract
+  0.56 to 0.64 s.
+
+The proposal:
+
+- `.contracts` in the options of `sapo.automatic` lists contracts, each as `<contract>.checked`:
+
+  ```zig
+  const at_contract = sapo.Contract(bytes_module.at, struct {
+      pub fn requires(bytes: []const u8, index: usize) bool {
+          return index < bytes.len;
+      }
+      pub fn ensures(result: u8, bytes: []const u8, index: usize) bool {
+          return result == bytes[index];
+      }
+  });
+
+  pub const bytes = sapo.automatic(bytes_module, .{ .contracts = &.{at_contract.checked} });
+  ```
+
+- The proof of a function with a contract there checks the contract: it assumes `requires`,
+  calls the function, checks `ensures`, and checks `modifies` through goto-instrument, as a hand
+  proof with `.contract` does. Then it checks the rule of each value that the call can change,
+  and frees a returned slice, as each automatic proof does. The library needs a form of `check`
+  that gives the result.
+- The report puts a failed `[ensures]` at the line of the function, as it puts
+  `[type_invariant]`, since the call of `check` is in sapo's code. The trail leaves out sapo's
+  `check`.
+- A contract whose function the set does not prove stops the build with an error, as an unknown
+  name of `.exclude` does. So does a contract of a function that `.exclude` names.
+- A method takes a contract as a function does: `sapo.Contract(Counter.add, ...)`.
+
+What it leaves out:
+
+- A generic function. `sapo.Contract` takes one function, and an instance such as `last(u8)` has
+  no name that it takes. The set proves each instance with a plain call, as before.
+- A function that several sets prove takes the contract of each set that lists it.
+- A contract that the module declares itself. The contract stays in the proof file, as decision 15
+  put it (ruling 1).
+
+The rulings asked:
+
+1. Where a set finds the contract of a function. Proposed: `.contracts` in the options of the
+   set, as a hand proof names its contract in `.contract`. The module then needs no sapo. The
+   alternatives:
+   - Each `pub` contract of the proof file, with no option. A contract that is not `pub`, as each
+     one of `examples/contract.zig` is, stays out, and the report cannot say why.
+   - A clause that the module declares beside its function, as Kani reads `#[kani::requires]` on
+     the function, such as `pub fn sapo_requires_at(bytes: []const u8, index: usize) bool`. Each
+     set over the module then uses it, but the module names sapo's clauses among its public
+     declarations.
+2. What the proof of a function with a contract checks. Proposed: the whole contract, as `check`
+   does, and the rules of the values that the call changes. The alternative: `requires` alone, as
+   an assume before the call. The proof then takes no steps of goto-instrument, but a hand proof
+   must still check `ensures` and `modifies`.
+3. A `requires` that no input of the set meets. Proposed: the proof is VACUOUS. The reach check
+   of the call comes after the assume of `requires` (decision 38). Such a `requires` can come from
+   a `.slice_len_max` that is too small, as in the spike. The alternative: as Kani, the reach
+   check comes before the assume, and such a proof is PROVED.
+4. The stub of the contract. Proposed: the automatic proof checks the contract, so another proof
+   of the file may use its stub, as decision 15 lets a proof do when a hand proof checks the
+   contract. The alternatives:
+   - A hand proof must still check the contract before another proof uses its stub.
+   - Each other proof of the set uses the stub too, at each call of the function, so a set
+     proves its functions one at a time.
