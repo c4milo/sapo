@@ -29,6 +29,7 @@ with `!`.
 - [Line coverage](#line-coverage)
 - [Reference](#reference)
 - [What a proof does not cover](#what-a-proof-does-not-cover)
+- [Trusted base](#trusted-base)
 - [sapo, Lean and TLA+](#sapo-lean-and-tla)
 - [How sapo works](#how-sapo-works)
 
@@ -765,6 +766,54 @@ The two parser times and the product were measured on a machine of 4 x86-64 core
 So fix a length or an operand where the code allows it. A length that the proof leaves free makes
 each index a choice among all the bytes. On a slow proof, try each `.solver`: one solver can be
 much faster than another.
+
+## Trusted base
+
+A verdict depends on the programs that give it. A fault in one of the programs below can hide a
+failure, or report a failure that is not there. A proof trusts each one:
+
+- Zig 0.16.0's compiler and its C backend. The proof checks the C that the backend writes, in
+  Debug. A release build of your program comes from another backend, often in another mode. So
+  sapo trusts that the C has the behavior of the Zig, and that your build has the same behavior.
+- `zig cc`. It runs the preprocessor on the C of each proof, and on the C of CBMC's own library.
+- sapo's library. `sapo.any` gives each input, and the panic handler makes each Zig safety check a
+  call that the driver finds.
+- sapo's driver. It reads the proofs from the C, and writes a property at each check. It reads
+  CBMC's result with the JSON decoder that it links
+  ([decision 17](docs/decisions.md#17-the-driver-reads-cbmcs-report-with-stdxs-json-2026-12-17)).
+- CBMC 6.11.0. It reads the C, models the C library and the architecture, and writes the formula
+  of each proof. For a proof with a contract or a loop invariant, `goto-cc` and `goto-instrument`
+  apply them first.
+- The SAT solver. CBMC links MiniSat and CaDiCaL, and runs Kissat as a program of its own.
+- The bundle, when `PATH` holds no `cbmc`. `tools/cbmc_bundle.sh` builds CBMC and Kissat from
+  their sources at pinned commits, and `build.zig.zon` pins each archive by its hash. A `cbmc` on
+  `PATH` takes the place of the bundle, and a proof then trusts that program.
+- Your proof. Each `sapo.assume` removes inputs. Each `sapo.stub` replaces a function, and no proof
+  checks the replacement against the function. A contract's stub is the exception, since a proof
+  of the same file checks the contract. sapo does not check that the clauses of a contract write no
+  memory.
+
+A trusted program can be wrong. CBMC 6.11.0 misreads a digit after an octal escape in a string,
+and Zig's C backend writes such strings. A proof of `std.unicode.utf8ValidateSlice` then failed on
+a check that holds. The driver now writes each such digit as an escape of its own, and
+[`examples/std_unicode.zig`](examples/std_unicode.zig) holds the proof
+([`docs/design.md`](docs/design.md) §7).
+
+sapo tests these programs where it can:
+
+- A test pins each fact of the C backend's text that the driver reads, and a Zig update checks
+  each fact again ([`docs/design.md`](docs/design.md) §3).
+- `zig build examples` proves each example for x86-64 and for aarch64, and each proof must give the
+  verdict that it expects. CI runs it on x86-64 Linux, arm64 Linux and arm64 macOS, with the bundle
+  of each machine.
+
+Three checks of your own lower what a verdict trusts:
+
+- Break the code on purpose, and require the proof to fail with `.should_fail = true`. Each
+  example of [Proofs of common tasks](#proofs-of-common-tasks) holds such a proof.
+- Ask for [line coverage](#line-coverage), and read each line that no input reaches.
+- Run the replay test of a failure, where the report prints one. It runs the failure again in a
+  native build, with no CBMC, and stops at Zig's own panic.
 
 ## sapo, Lean and TLA+
 
