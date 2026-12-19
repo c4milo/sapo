@@ -1260,7 +1260,10 @@ The rulings asked:
 
 ## 34. Automatic proofs of generic functions (2026-12-19)
 
-**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+**Ruled** on 2026-12-19. The owner took the proposed answer of rulings 1, 2 and 4, and the
+alternative of ruling 3: sapo gives an `anytype` parameter each type of `.types`, and an integer
+`comptime` parameter the value 2. A user excludes each function that refuses. Nothing of it is
+built yet.
 
 Decision 31 skips a generic function with the reason "it is generic". On 2026-12-19, the
 reference page of Kani's autoharness said that Kani makes an instance of a generic function with
