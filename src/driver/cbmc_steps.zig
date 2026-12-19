@@ -8,6 +8,7 @@ const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const cbmc_process = @import("cbmc_process.zig");
 const memory = @import("memory.zig");
+const cache = @import("cache.zig");
 
 /// The most lines of a step's output that the error of a failed step holds.
 pub const error_lines_max = 8;
@@ -20,6 +21,14 @@ pub const Steps = struct {
     peak_bytes: u64 = 0,
     /// Why the last step did not give a result.
     failure: []const u8 = "",
+    /// The key of the last step when the cache holds no result for it, so that `keep` can keep
+    /// the result (decision 36).
+    key: ?cache.Key = null,
+    /// The seconds of the stored run, when the result of the last step came from the cache.
+    cached_seconds: ?f64 = null,
+    /// The work directory of the proof, with its separator, which the key and a stored output
+    /// read as a word.
+    work: []const u8 = "",
 
     /// The steps of the proof that `options` names, whose time starts now.
     pub fn start(arena: Allocator, io: Io, options: cbmc.Options) Steps {
@@ -56,6 +65,42 @@ pub const Steps = struct {
         return result;
     }
 
+    /// Runs the last step, CBMC on the file at `input_path`, or gives the result that the cache
+    /// holds for it (decision 36). A file that the driver cannot read runs the step as it is.
+    pub fn run_last(steps: *Steps, argv: []const []const u8, input_path: []const u8) cbmc.RunError!?cbmc_process.Result {
+        const results = steps.options.cache orelse return steps.run(argv, false);
+        const input = Io.Dir.cwd().readFileAlloc(steps.io, input_path, steps.arena, .limited(cache.input_len_max)) catch |failure| switch (failure) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return steps.run(argv, false),
+        };
+        steps.work = try work_of(steps.arena, steps.options.c_path);
+        const found = cache.key(results, argv, input_path, input, steps.work);
+        if (try cache.read(steps.arena, steps.io, results, found, steps.work)) |stored| {
+            steps.peak_bytes = stored.peak_bytes;
+            steps.cached_seconds = stored.seconds();
+            return stored.result();
+        }
+        steps.key = found;
+        return steps.run(argv, false);
+    }
+
+    /// Keeps the result of the last step, which `run_last` ran, when its report holds a result:
+    /// `complete`. A step that a limit stopped gives no result to keep.
+    pub fn keep(steps: *Steps, result: cbmc_process.Result, complete: bool) Allocator.Error!void {
+        const results = steps.options.cache orelse return;
+        const found = steps.key orelse return;
+        if (!complete) return;
+        std.debug.assert(result.ending == .exited);
+        const elapsed: u64 = @intCast(steps.started.untilNow(steps.io, .awake).nanoseconds);
+        try cache.write(steps.arena, steps.io, results, found, .{
+            .stdout = result.stdout,
+            .stderr = result.stderr,
+            .succeeded = result.succeeded,
+            .peak_bytes = steps.peak_bytes,
+            .nanoseconds = elapsed,
+        }, steps.work);
+    }
+
     /// The seconds that the proof's time limit leaves, 0 for no limit, or null when none is left.
     fn seconds_left(steps: *const Steps) ?u32 {
         const limit = steps.options.timeout_seconds;
@@ -75,6 +120,13 @@ pub const Steps = struct {
         };
     }
 };
+
+/// The directory of the C of a proof, the work directory, with its separator; empty for a C with
+/// no directory.
+fn work_of(arena: Allocator, c_path: []const u8) Allocator.Error![]const u8 {
+    const directory = std.fs.path.dirname(c_path) orelse return "";
+    return std.mem.concat(arena, u8, &.{ directory, std.fs.path.sep_str });
+}
 
 /// The last `count` lines of `text`.
 fn last_lines(text: []const u8, count: usize) []const u8 {
@@ -128,4 +180,36 @@ test "a step runs in the environment of the options" {
 test "last_lines keeps the end of a long output" {
     try testing.expectEqualStrings("c\nd\n", last_lines("a\nb\nc\nd\n", 2));
     try testing.expectEqualStrings("a\nb\n", last_lines("a\nb\n", 8));
+}
+
+test "run_last gives the result that keep kept, with no second run, and keep keeps no result that is not complete" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const runs_path = try std.fs.path.join(arena, &.{ root, "runs" });
+    const script = try std.fmt.allocPrint(arena, "echo run >> '{s}'; echo '[]'", .{runs_path});
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "first.i", .data = "int x;" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "second.i", .data = "int y;" });
+    const results: cache.Cache = .{ .directory = try std.fs.path.join(arena, &.{ root, "results" }), .identity = @splat(1), .kissat_program = "kissat", .features = .{} };
+    const options: cbmc.Options = .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .timeout_seconds = 10, .memory_mib = 64, .features = .{}, .cache = &results };
+    const first = try std.fs.path.join(arena, &.{ root, "first.i" });
+    const second = try std.fs.path.join(arena, &.{ root, "second.i" });
+    var ran: Steps = .start(arena, testing.io, options);
+    const result = (try ran.run_last(&.{ "/bin/sh", "-c", script, first }, first)).?;
+    try testing.expectEqual(null, ran.cached_seconds);
+    try ran.keep(result, true);
+    var stored: Steps = .start(arena, testing.io, options);
+    const again = (try stored.run_last(&.{ "/bin/sh", "-c", script, first }, first)).?;
+    try testing.expect(stored.cached_seconds != null);
+    try testing.expectEqualStrings(result.stdout, again.stdout);
+    try testing.expectEqual(result.peak_bytes, stored.peak_bytes);
+    var incomplete: Steps = .start(arena, testing.io, options);
+    try incomplete.keep(try incomplete.run_last(&.{ "/bin/sh", "-c", script, second }, second) orelse unreachable, false);
+    var later: Steps = .start(arena, testing.io, options);
+    _ = try later.run_last(&.{ "/bin/sh", "-c", script, second }, second);
+    try testing.expectEqual(null, later.cached_seconds);
+    try testing.expectEqualStrings("run\nrun\nrun\n", try tmp.dir.readFileAlloc(testing.io, "runs", arena, .limited(64)));
 }

@@ -37,7 +37,7 @@ pub fn write_proof(
     seconds: f64,
 ) !Verdict {
     const verdict = verdict_of(proof, outcome);
-    try write_header(out, proof.name, verdict, seconds, zig_checks(outcome), outcome.peak_bytes);
+    try write_header(out, proof.name, verdict, seconds, zig_checks(outcome), outcome.peak_bytes, outcome.cached_seconds != null);
     for (outcome.errors) |text| try out.print("sapo: cbmc: {s}\n", .{std.mem.trimEnd(u8, text, "\n")});
     // One replay for the proof: a native run stops at its first failure. A test cannot apply the
     // stubs of a proof, so a proof with stubs gets none (decision 15).
@@ -131,10 +131,17 @@ fn write_place(out: *Io.Writer, cwd: []const u8, place: Place) !void {
 
 /// Writes the line of a proof's verdict, its time, the count of its checks and the peak memory of
 /// its run of CBMC, in MiB rounded up (decision 19).
-fn write_header(out: *Io.Writer, name: []const u8, verdict: Verdict, seconds: f64, count: usize, peak_bytes: u64) !void {
+/// The first line of a proof's report. A result from the cache ends it with `cached_mark`
+/// (decision 36).
+fn write_header(out: *Io.Writer, name: []const u8, verdict: Verdict, seconds: f64, count: usize, peak_bytes: u64, cached: bool) !void {
     const peak_mib = std.math.divCeil(u64, peak_bytes, memory.mib_bytes) catch unreachable;
-    try out.print("sapo: {s}: {s} in {d:.2} s, {d} {s}, {d} MiB\n", .{ name, verdict.text(), seconds, count, if (count == 1) "check" else "checks", peak_mib });
+    try out.print("sapo: {s}: {s} in {d:.2} s, {d} {s}, {d} MiB{s}\n", .{
+        name, verdict.text(), seconds, count, if (count == 1) "check" else "checks", peak_mib, if (cached) cached_mark else "",
+    });
 }
+
+/// The end of the first line of a proof whose result came from the cache (decision 36).
+pub const cached_mark = ", from the cache";
 
 /// The calls that led to the failure, the innermost first, for each function that maps to Zig.
 fn write_calls(out: *Io.Writer, locator: *Locator, cwd: []const u8, property: cbmc.Property) !void {
@@ -268,14 +275,16 @@ test "write_proof leaves out an undecided check at the line of a check that fail
     try testing.expectEqual(1, std.mem.count(u8, text, "q.zig:29:16: note: [assert] the item keeps its value (not decided)\n"));
 }
 
-test "write_header names one check and more as checks, and gives the peak in MiB rounded up" {
-    var buffer: [128]u8 = undefined;
+test "write_header names one check and more as checks, gives the peak in MiB rounded up, and marks a result from the cache" {
+    var buffer: [256]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);
-    try write_header(&out, "proof_a", .proved, 0.5, 1, 412 * memory.mib_bytes);
-    try write_header(&out, "proof_b", .failed, 2, 3, 412 * memory.mib_bytes + 1);
+    try write_header(&out, "proof_a", .proved, 0.5, 1, 412 * memory.mib_bytes, false);
+    try write_header(&out, "proof_b", .failed, 2, 3, 412 * memory.mib_bytes + 1, false);
+    try write_header(&out, "proof_c", .proved, 0.26, 4, 37 * memory.mib_bytes, true);
     try testing.expectEqualStrings(
         \\sapo: proof_a: PROVED in 0.50 s, 1 check, 412 MiB
         \\sapo: proof_b: FAILED in 2.00 s, 3 checks, 413 MiB
+        \\sapo: proof_c: PROVED in 0.26 s, 4 checks, 37 MiB, from the cache
         \\
     , out.buffered());
 }

@@ -1491,8 +1491,8 @@ What the build does:
 
 ## 36. A cache of proof results (2026-12-19)
 
-**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
-of it is built yet.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Built on
+2026-12-19, as "What the build does" at the end of this entry says.
 
 Each build runs CBMC on each proof again, also when nothing changed. A warm `zig build examples`
 took 1 min 37 s on 4 x86-64 cores, and Zig's own cache served each compile. The same build with a
@@ -1566,3 +1566,39 @@ The rulings asked:
    - Off by default, with `.cache = true` to turn it on.
    - In Zig's global cache, which each project of the user shares, as the memory slots of
      decision 20 are.
+
+What the build does:
+
+- The key reads the file that CBMC's last step reads: the preprocessed C, or the goto program of
+  a proof with contracts. The goto program holds what goto-cc and goto-instrument made of the C,
+  so the key reads neither program. The proposal also read their bytes and each file of each
+  step. The key reads the bytes of `cbmc` and of `kissat`, the version of `zig`, and a version of
+  the format.
+- The key reads the arguments of the last step. It reads the path of `cbmc`, of `kissat` and of
+  the input as words. Zig gives a run of the driver a new work directory when its options or its
+  checks change, and the C's `#line` holds that path. So the key reads each path of the work
+  directory in the input as a word too. A stored output holds a NUL byte in place of that path,
+  and a read writes the path of the current run back.
+- The driver keeps each run that CBMC completed, and each run of coverage that gave its goals. A
+  file of a new name takes the bytes, and a link then gives it the key's name. When two drivers
+  keep one key, the first result stays.
+- A proof finds its result only at the last step, so it holds its slots of memory while the steps
+  before it run. The proposal said that it takes no slot.
+- The number after a name in Zig's C changes between two compiles of the same inputs. One type
+  ended in `_805306368` in one compile and in `_268435457` in another. Three compiles of
+  `examples/basic.zig` gave three C files, and with `-j1` they gave one. A build cannot give its
+  compile step `-j1`. So a result serves while Zig keeps the C that it compiled. An edit to
+  `examples/bounds.zig` and its undo ran its proofs again on one of two architectures.
+- The tables of decisions 34 and 35 take a copy at a path that their bytes decide. One run of
+  `sapo refusals` reads each proof file. So an edit to one proof file moved the tables, Zig
+  compiled each proof file again, and each result missed. `zig build test` checks that two
+  tables with the same bytes get one path.
+- When the driver cannot read `cbmc` or run `zig version`, it says
+  `sapo: runs each proof without the cache: <reason>`, and runs each proof.
+- `zig build examples` runs `examples/basic.zig` and `examples/loop_invariant.zig` a second time.
+  Each proof of the second run must take its result from the cache.
+- On the 4 x86-64 cores above, a warm `zig build examples` with no change took 21.6 s, against
+  1 min 37 s. Each proof took its result from the cache. After a change to the driver, the build
+  took 54.8 s, and each proof took its result from the cache. After an edit to
+  `examples/bounds.zig`, it took 53.1 s, and the 6 proofs of that file ran on each architecture.
+  Both of these builds also compiled the driver again.

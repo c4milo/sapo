@@ -11,6 +11,7 @@ const cbmc_trace = @import("cbmc_trace.zig");
 const invariants = @import("invariants.zig");
 const contract_check = @import("contract_check.zig");
 const preprocess = @import("preprocess.zig");
+const cache = @import("cache.zig");
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
 /// The most bytes of CBMC's output the driver reads. A trace of a large proof is long.
@@ -86,6 +87,8 @@ pub const Options = struct {
     goto_path: ?[]const u8 = null,
     /// Whether a second run of CBMC gives the lines that the proof reaches (decision 30).
     coverage: bool = false,
+    /// The cache of results, or null to keep none (decision 36).
+    cache: ?*const cache.Cache = null,
 };
 
 /// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC 6.11.0 links
@@ -206,6 +209,8 @@ pub const Outcome = struct {
     peak_bytes: u64 = 0,
     /// The C or the goto program that CBMC read, which a run of coverage reads (decision 30).
     program_path: []const u8 = "",
+    /// The seconds of the stored run, when the result came from the cache (decision 36).
+    cached_seconds: ?f64 = null,
 };
 
 /// Runs the preprocessor and then CBMC, and reads CBMC's report. A proof with loop contracts runs
@@ -215,10 +220,12 @@ pub fn run(arena: Allocator, io: Io, options: Options) RunError!Outcome {
     var steps: cbmc_steps.Steps = .start(arena, io, options);
     var preprocessed = options;
     preprocessed.c_path = try preprocess.write(&steps, "") orelse return steps.failed();
-    const result = try steps.run(try argv(arena, preprocessed), false) orelse return steps.failed();
+    const result = try steps.run_last(try argv(arena, preprocessed), preprocessed.c_path) orelse return steps.failed();
     var outcome = try outcome_of(arena, result, options);
+    try steps.keep(result, outcome.complete);
     outcome.peak_bytes = steps.peak_bytes;
     outcome.program_path = preprocessed.c_path;
+    outcome.cached_seconds = steps.cached_seconds;
     return outcome;
 }
 
@@ -338,20 +345,9 @@ fn status_of(text: []const u8) Status {
     return .other;
 }
 
-pub fn string_of(value: json.Value, key: []const u8) ?[]const u8 {
-    const field = value.get(key) orelse return null;
-    return if (field == .string) field.string else null;
-}
-
-fn number_of(value: json.Value, key: []const u8) u32 {
-    const text = string_of(value, key) orelse return 0;
-    return std.fmt.parseInt(u32, text, 10) catch 0;
-}
-
-pub fn bool_of(value: json.Value, key: []const u8) bool {
-    const field = value.get(key) orelse return false;
-    return field == .boolean and field.boolean;
-}
+pub const string_of = json.string_of;
+const number_of = json.number_of;
+pub const bool_of = json.bool_of;
 
 // Tests.
 

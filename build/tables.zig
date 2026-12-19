@@ -14,10 +14,14 @@ pub fn add_shapes(b: *std.Build, module: *std.Build.Module, proofs: std.Build.La
     }
 }
 
-/// The step that writes the root file of the import `name` of `module`.
+/// The run that writes the root file of the import `name` of `module`. The root file is the copy
+/// that `stable_path` makes of the run's output.
 fn step_of_import(module: *std.Build.Module, name: []const u8) *std.Build.Step.Run {
     const imported = module.import_table.get(name).?;
-    return imported.root_source_file.?.generated.file.step.cast(std.Build.Step.Run).?;
+    const step = imported.root_source_file.?.generated.file.step;
+    std.debug.assert(step.id == .custom);
+    const copy: *TableCopy = @fieldParentPtr("step", step);
+    return copy.source.generated.file.step.cast(std.Build.Step.Run).?;
 }
 
 /// Gives the step that finds the instances that Zig refuses the module graph of `proofs`, for
@@ -68,7 +72,7 @@ pub fn shapes_module(b: *std.Build, driver: *std.Build.Step.Compile) *std.Build.
     run.addArg("shapes");
     run.addPrefixedDirectoryArg("--zig-lib=", .{ .cwd_relative = b.graph.zig_lib_directory.path orelse "." });
     const output = run.addPrefixedOutputFileArg("--output=", "sapo_shapes.zig");
-    return b.createModule(.{ .root_source_file = output });
+    return b.createModule(.{ .root_source_file = stable_path(b, output, "sapo_shapes.zig") });
 }
 
 /// The module of the file that `sapo refusals` writes: each instance of a generic function of an
@@ -88,5 +92,92 @@ pub fn refusals_module(b: *std.Build, driver: *std.Build.Step.Compile, memory_sl
     run.addArg(b.fmt("--memory-slots={s}", .{memory_slots}));
     _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo_refusals");
     const output = run.addPrefixedOutputFileArg("--output=", "sapo_refusals.zig");
-    return b.createModule(.{ .root_source_file = output });
+    return b.createModule(.{ .root_source_file = stable_path(b, output, "sapo_refusals.zig") });
 }
+
+/// A copy of `output` at a path that its bytes alone decide. The run's output moves when the
+/// driver's binary or a proof file changes. Zig then compiles each proof file again, and two
+/// compiles can give the functions of the C other names, so each result in the cache would miss
+/// (decision 36).
+fn stable_path(b: *std.Build, output: std.Build.LazyPath, name: []const u8) std.Build.LazyPath {
+    const copy = b.allocator.create(TableCopy) catch @panic("OOM");
+    copy.* = .{
+        .step = .init(.{ .id = .custom, .name = b.fmt("copy {s}", .{name}), .owner = b, .makeFn = TableCopy.make }),
+        .source = output,
+        .name = name,
+        .output = .{ .step = &copy.step },
+    };
+    output.addStepDependencies(&copy.step);
+    return .{ .generated = .{ .file = &copy.output } };
+}
+
+/// The most bytes of a table that a copy reads.
+const table_len_max = 64 * 1024 * 1024;
+
+/// A step that copies a table to `o/<digest>/<name>` in the project's Zig cache. The digest is the
+/// SHA-256 of the table's bytes in hexadecimal, which is longer than the names that Zig gives.
+const TableCopy = struct {
+    step: std.Build.Step,
+    source: std.Build.LazyPath,
+    name: []const u8,
+    output: std.Build.GeneratedFile,
+
+    fn make(step: *std.Build.Step, options: std.Build.Step.MakeOptions) !void {
+        _ = options;
+        const copy: *TableCopy = @fieldParentPtr("step", step);
+        const b = step.owner;
+        const io = b.graph.io;
+        try step.addWatchInput(copy.source);
+        const source = copy.source.getPath3(b, step);
+        const bytes = try source.root_dir.handle.readFileAlloc(io, source.sub_path, b.allocator, .limited(table_len_max));
+        var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
+        const sub_path = b.pathJoin(&.{ "o", &std.fmt.bytesToHex(digest, .lower), copy.name });
+        copy.output.path = try b.cache_root.join(b.allocator, &.{sub_path});
+        // The bytes decide the path, so a file at the path holds these bytes.
+        step.result_cached = true;
+        b.cache_root.handle.access(io, sub_path, .{}) catch {
+            step.result_cached = false;
+            // Another build can write the same file at the same time, and the first one stays.
+            var atomic = try b.cache_root.handle.createFileAtomic(io, sub_path, .{ .make_path = true, .replace = false });
+            defer atomic.deinit(io);
+            try atomic.file.writeStreamingAll(io, bytes);
+            atomic.link(io) catch |err| if (err != error.PathAlreadyExists) return err;
+        };
+    }
+};
+
+/// A step of sapo's own tests: two tables with the same bytes at two paths get one copy, and a
+/// table with other bytes gets another (decision 36).
+pub fn add_copy_check(b: *std.Build) *std.Build.Step {
+    const text = "pub const table = 1;\n";
+    const check = b.allocator.create(CopyCheck) catch @panic("OOM");
+    check.* = .{
+        .step = .init(.{ .id = .custom, .name = "check the copies of a table", .owner = b, .makeFn = CopyCheck.make }),
+        .copies = .{
+            stable_path(b, b.addWriteFiles().add("first/sapo_table.zig", text), "sapo_table.zig"),
+            stable_path(b, b.addWriteFiles().add("second/sapo_table.zig", text), "sapo_table.zig"),
+            stable_path(b, b.addWriteFiles().add("first/sapo_table.zig", text ++ "\n"), "sapo_table.zig"),
+        },
+    };
+    for (check.copies) |copy| copy.addStepDependencies(&check.step);
+    return &check.step;
+}
+
+/// The step of `add_copy_check`. The first two copies hold the same bytes, and the third other
+/// bytes.
+const CopyCheck = struct {
+    step: std.Build.Step,
+    copies: [3]std.Build.LazyPath,
+
+    fn make(step: *std.Build.Step, options: std.Build.Step.MakeOptions) !void {
+        _ = options;
+        const check: *CopyCheck = @fieldParentPtr("step", step);
+        const b = step.owner;
+        const first = check.copies[0].getPath2(b, step);
+        const second = check.copies[1].getPath2(b, step);
+        const other = check.copies[2].getPath2(b, step);
+        if (!std.mem.eql(u8, first, second)) return step.fail("two tables with the same bytes have two copies: {s} and {s}", .{ first, second });
+        if (std.mem.eql(u8, first, other)) return step.fail("two tables with other bytes have one copy: {s}", .{first});
+    }
+};

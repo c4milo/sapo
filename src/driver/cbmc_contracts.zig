@@ -111,10 +111,12 @@ pub fn run(arena: Allocator, io: Io, options: cbmc.Options) cbmc.RunError!cbmc.O
 
     var goto_options = options;
     goto_options.goto_path = instrumented_path;
-    const result = try steps.run(try cbmc.argv(arena, goto_options), false) orelse return steps.failed();
+    const result = try steps.run_last(try cbmc.argv(arena, goto_options), instrumented_path) orelse return steps.failed();
     var outcome = try cbmc.outcome_of(arena, result, options);
+    try steps.keep(result, outcome.complete);
     outcome.peak_bytes = steps.peak_bytes;
     outcome.program_path = instrumented_path;
+    outcome.cached_seconds = steps.cached_seconds;
     return outcome;
 }
 

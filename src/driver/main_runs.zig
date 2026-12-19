@@ -172,7 +172,8 @@ fn prove(arena_state: *std.heap.ArenaAllocator, io: Io, options: cbmc.Options) c
     const started = Io.Timestamp.now(io, .awake);
     const outcome = try cbmc.run(arena_state.allocator(), io, options);
     const elapsed = started.durationTo(Io.Timestamp.now(io, .awake));
-    const seconds = @as(f64, @floatFromInt(elapsed.nanoseconds)) / std.time.ns_per_s;
+    // A result from the cache reports the seconds of the run that the cache keeps (decision 36).
+    const seconds = outcome.cached_seconds orelse @as(f64, @floatFromInt(elapsed.nanoseconds)) / std.time.ns_per_s;
     // The run of coverage holds the same slots, so the runs keep their total of memory.
     if (!options.coverage or outcome.program_path.len == 0) return .{ .outcome = outcome, .seconds = seconds };
     const lines = try coverage.run(arena_state.allocator(), io, options, outcome.program_path);
@@ -244,6 +245,7 @@ pub fn half_of_machine() ?u32 {
 
 const testing = std.testing;
 const preprocess = @import("preprocess.zig");
+const cache = @import("cache.zig");
 
 test "memory_limits lowers the default limit to the total, and refuses a limit over the total" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -435,4 +437,36 @@ test "Runs runs up to jobs programs at once, and gives each result by its index"
     const elapsed = started.durationTo(Io.Timestamp.now(testing.io, .awake));
     // One run after another takes 4 s.
     try testing.expect(elapsed.nanoseconds < 3 * std.time.ns_per_s);
+}
+
+test "prove gives a result from the cache the seconds of the run that the cache keeps" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    // /bin/sh runs the preprocessed C as a script, which writes a report that holds a result.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proofs.c", .data = "sleep 0.1; echo '[{\"result\": []}]'\n" });
+    const results: cache.Cache = .{ .directory = try std.fs.path.join(arena, &.{ root, "results" }), .identity = @splat(1), .kissat_program = "kissat", .features = .{} };
+    const options: cbmc.Options = .{
+        .program = "/bin/sh",
+        .preprocessor = try preprocess.write_test_program(arena, testing.io, root),
+        .c_path = try std.fs.path.join(arena, &.{ root, "proofs.c" }),
+        .zig_lib = root,
+        .entry = "sapo_proof_a",
+        .features = .{},
+        .cache = &results,
+    };
+    var first_arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer first_arena.deinit();
+    const ran = try prove(&first_arena, testing.io, options);
+    try testing.expect(ran.outcome.complete);
+    try testing.expectEqual(null, ran.outcome.cached_seconds);
+    var second_arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer second_arena.deinit();
+    const stored = try prove(&second_arena, testing.io, options);
+    try testing.expect(stored.outcome.complete);
+    try testing.expectEqual(stored.outcome.cached_seconds.?, stored.seconds);
+    try testing.expect(stored.seconds >= 0.1);
 }

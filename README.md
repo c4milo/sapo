@@ -199,7 +199,8 @@ model, a round trip, one form for each value, and ghost state.
 Each proof gives one line with its verdict, its time, the count of checks that the proof reaches,
 and the most memory that CBMC held. Each failed check follows it, as
 `path:line:column: error: [check] message`, with the inputs and the calls that reach the check. A
-proof with `.should_fail` prints `note` in place of `error`.
+proof with `.should_fail` prints `note` in place of `error`. A line ends with `, from the cache`
+when CBMC did not run, and the [cache](docs/guide.md#the-cache-of-results) gave the result.
 
 | Verdict | Meaning |
 | --- | --- |
@@ -235,6 +236,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Types that state their values](docs/guide.md#types-that-state-their-values) | Lets a type state the rule of its values, and make them, for `sapo.any` and for automatic proofs. | main |
 | [Methods of a type](docs/guide.md#methods-of-a-type) | Proves each method of each type of a module that states a rule, from the set of the module. | main |
 | [Generic functions](docs/guide.md#generic-functions) | Proves each generic function of a module for each type of a list, and skips each instance that Zig refuses. | main |
+| [The cache of results](docs/guide.md#the-cache-of-results) | Gives a proof the result of its last run of CBMC, while its C and CBMC's arguments do not change. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.

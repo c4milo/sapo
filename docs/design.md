@@ -18,7 +18,9 @@
    `proofs.sapo.c`.
 7. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
    proof's entry point, `sapo_<name>`, and reads CBMC's JSON (§7). A proof with loop invariants
-   first goes through CBMC's `goto-cc` and `goto-instrument` (§10).
+   first goes through CBMC's `goto-cc` and `goto-instrument` (§10). With `--cache=<dir>`, the
+   driver first reads the result of the last step in that directory, and runs the step only when
+   the directory holds none (§7, decision 36).
 8. The driver writes one verdict for each proof, and the failed properties at their Zig lines.
 
 ## 2. The proof build
@@ -124,6 +126,10 @@ each one. A Zig update must check each fact again.
 - A function's C name is its fully qualified name, cut to 100 bytes, then `__` and a number. In
   the name, a letter, a digit and `_` stay; `.` and a space become `_`; each other byte becomes
   `_` and two hexadecimal digits. A name that starts with a digit takes a `_` in front.
+- The number after the name of a function or a type can change between two compiles of the same
+  inputs: one type ended in `_805306368` in one compile and in `_268435457` in another. With
+  `-j1`, three compiles of `examples/basic.zig` gave one C file. So a result in the cache serves
+  only while Zig keeps the C that it compiled (§7).
 - A fully qualified name starts with the path of the file relative to its module's root, with no
   extension and with `.` for `/`, and has no module name: `harness.midpoint`, `debug.assert`.
 - A function's definition starts at column 0, ends with `) {`, and ends with a line `}` alone.
@@ -325,6 +331,23 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - A line is reached when some block that holds it is satisfied. Most blocks that are not satisfied
   are the branch of a check that holds, and each such branch shares its line with a block that
   runs. The report gives each `.zig` file outside `std` and outside the directory of `sapo.zig`.
+- With `--cache=<dir>`, which `add_proofs` gives as `.zig-cache/sapo/results`, the driver keeps
+  the result of the last step of each run, the run of coverage too (`cache.zig`, decision 36). The
+  key is the SHA-256 of the format, the version that `zig version` prints, the bytes of `cbmc` and
+  of `kissat`, the arguments of the step, and the file that the step reads. That file is the `.i`
+  file, or a goto program. The key reads the paths of `cbmc`, of `kissat` and of that file as
+  words. It reads each path of the work directory in that file as another word, and each NUL byte
+  as a third.
+- A result is a line of its numbers, then the step's standard output and standard error in gzip at
+  level 1 (`cache_record.zig`). The numbers are the lengths of the two outputs, the run's peak,
+  whether it exited with status 0, and its nanoseconds. The outputs hold a NUL byte in place of
+  each path of the work directory, and a read writes the current path back. The driver keeps a run
+  whose JSON holds a result, and no run that a limit stopped.
+- A proof whose result is in the cache reads the stored outputs as the outputs of a run. Its line
+  in the report ends with `, from the cache`, and gives the seconds and the peak of the stored run.
+- The build gives the tables of §2 a copy at a path that their bytes decide (`build/tables.zig`).
+  Their run reads each proof file, so its output moves when any proof file changes. Zig then
+  compiles each proof file again, and the names in its C can change (§3).
 
 ## 8. Replay
 

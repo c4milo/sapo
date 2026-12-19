@@ -21,6 +21,7 @@ const memory_slots = @import("memory_slots.zig");
 const preprocess = @import("preprocess.zig");
 const shapes = @import("shapes.zig");
 const refusals = @import("refusals.zig");
+const cache = @import("cache.zig");
 const Runs = main_runs.Runs;
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
@@ -34,6 +35,7 @@ pub const exit_failed = 1;
 pub const exit_unusable = 2;
 
 pub const Arguments = main_arguments.Arguments;
+pub const cbmc_options = main_arguments.cbmc_options;
 
 pub const Context = struct {
     arena: Allocator,
@@ -225,7 +227,8 @@ fn run_proofs(
     const cwd = try std.process.currentPathAlloc(context.io, arena);
     const selected = try select(arena, proofs, arguments.proofs);
     if (!try check_programs(context, arguments, rewritten_path, selected)) return exit_unusable;
-    const limits = try main_runs.memory_limits(context, arguments, selected) orelse return exit_unusable;
+    var limits = try main_runs.memory_limits(context, arguments, selected) orelse return exit_unusable;
+    limits.arguments.cache = try open_cache(context, arguments);
     var slots = memory_slots.Slots.open(context.io, arguments.memory_slots, limits.total_mib) catch |failure| {
         try context.errors.print("sapo: cannot open the memory slots at {s}: {s}\n", .{ arguments.memory_slots, @errorName(failure) });
         return exit_unusable;
@@ -236,6 +239,21 @@ fn run_proofs(
         return exit_unusable;
     try context.out.print("sapo: {d} of {d} proofs gave the result they expect\n", .{ passed, selected.len });
     return if (passed == selected.len) exit_success else exit_failed;
+}
+
+/// The cache of results that `--cache` names, or null when it names none. When the driver cannot
+/// read a program of the key, it writes why and runs each proof without the cache (decision 36).
+fn open_cache(context: *const Context, arguments: Arguments) !?*const cache.Cache {
+    const directory = arguments.cache_directory orelse return null;
+    const programs: cache.Programs = .{ .cbmc = arguments.cbmc_program, .kissat = arguments.kissat_program, .zig = arguments.zig_program };
+    var reason: []const u8 = "";
+    const opened = try cache.open(context.arena, context.io, directory, programs, arguments.environ_map, context.features, &reason) orelse {
+        try context.errors.print("sapo: runs each proof without the cache: {s}\n", .{reason});
+        return null;
+    };
+    const kept = try context.arena.create(cache.Cache);
+    kept.* = opened;
+    return kept;
 }
 
 /// Runs each selected proof, writes its report, and then writes the LCOV file of the coverage.
@@ -301,37 +319,6 @@ fn jobs_of(arguments: Arguments) u32 {
     return @intCast(@min(count, std.math.maxInt(u32)));
 }
 
-pub fn cbmc_options(
-    arena: Allocator,
-    arguments: Arguments,
-    features: CpuFeatures,
-    c_path: []const u8,
-    proof: manifest.Proof,
-) Allocator.Error!cbmc.Options {
-    return .{
-        .program = arguments.cbmc_program,
-        .preprocessor = arguments.preprocessor,
-        .environ_map = arguments.environ_map,
-        .c_path = c_path,
-        .zig_lib = arguments.zig_lib,
-        .architecture = arguments.architecture,
-        .entry = try std.mem.concat(arena, u8, &.{ "sapo_", proof.name }),
-        .unwind = proof.unwind,
-        .object_bits = cbmc.object_bits_of(proof.object_bits, arguments.object_bits, proof.contracts.len > 0 or proof.function_contract != null),
-        .timeout_seconds = arguments.timeout_seconds,
-        .memory_mib = proof.memory_mib orelse arguments.memory_mib orelse cbmc.memory_mib_default,
-        .solver = proof.solver orelse arguments.solver,
-        .kissat = arguments.kissat_program,
-        .defines = proof.defines,
-        .features = features,
-        .contracts = proof.contracts,
-        .function_contract = proof.function_contract,
-        .goto_cc = try cbmc_contracts.suite_program(arena, arguments.cbmc_program, "goto-cc"),
-        .goto_instrument = try cbmc_contracts.suite_program(arena, arguments.cbmc_program, "goto-instrument"),
-        .coverage = arguments.coverage_path != null,
-    };
-}
-
 fn has_proof(proofs: []const manifest.Proof, name: []const u8) bool {
     for (proofs) |proof| {
         if (std.mem.eql(u8, proof.name, name)) return true;
@@ -355,6 +342,8 @@ test {
     _ = @import("assembly.zig");
     _ = shapes;
     _ = refusals;
+    _ = cache;
+    _ = @import("cache_record.zig");
     _ = @import("refusals_graph.zig");
     _ = @import("refusals_compile.zig");
     _ = @import("c_text.zig");
@@ -386,21 +375,6 @@ test {
 }
 
 const testing = std.testing;
-
-test "cbmc_options takes the solver of the proof first, then the solver of the arguments" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const arguments: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib", .solver = .kissat, .kissat_program = "/opt/kissat", .architecture = .aarch64 };
-    const chosen = try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_a", .unwind = 4, .should_fail = false, .solver = .cadical });
-    try testing.expectEqual(.cadical, chosen.solver);
-    try testing.expectEqual(.aarch64, chosen.architecture);
-    try testing.expectEqualStrings("sapo_proof_a", chosen.entry);
-    try testing.expectEqual(4, chosen.unwind.?);
-    const left = try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false });
-    try testing.expectEqual(.kissat, left.solver);
-    try testing.expectEqualStrings("/opt/kissat", left.kissat);
-}
 
 test "run stops before the first proof when a program that the proofs need does not start" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -455,31 +429,6 @@ test "read_architecture reads the architecture of the C, and refuses one that sa
     try testing.expectEqual(null, try read_architecture(&context, arguments, riscv64));
     try testing.expectEqualStrings("sapo: the proofs are built for riscv64; sapo proves C built for x86_64 or aarch64\n", errors.buffered());
     try testing.expectEqual(null, try read_architecture(&context, arguments, "int x;\n"));
-}
-
-test "cbmc_options takes the memory limit of the proof first, then of the arguments, then the default" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const proof: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false, .memory_mib = 300 };
-    const given: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib", .memory_mib = 700 };
-    try testing.expectEqual(300, (try cbmc_options(arena, given, .{}, "p.sapo.c", proof)).memory_mib);
-    const own_none: manifest.Proof = .{ .name = "proof_b", .unwind = null, .should_fail = false };
-    try testing.expectEqual(700, (try cbmc_options(arena, given, .{}, "p.sapo.c", own_none)).memory_mib);
-    const no_flag: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib" };
-    try testing.expectEqual(cbmc.memory_mib_default, (try cbmc_options(arena, no_flag, .{}, "p.sapo.c", own_none)).memory_mib);
-}
-
-test "cbmc_options gives a proof that checks a contract the object bits of a proof with contracts" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const given: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib" };
-    const contract: contract_check.FunctionContract = .{ .function = "f", .contract = "c", .declaration = "", .places_len = 1 };
-    const checked: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false, .function_contract = contract };
-    try testing.expectEqual(cbmc.object_bits_contracts_default, (try cbmc_options(arena, given, .{}, "p.sapo.c", checked)).object_bits);
-    const plain: manifest.Proof = .{ .name = "proof_b", .unwind = null, .should_fail = false };
-    try testing.expectEqual(cbmc.object_bits_default, (try cbmc_options(arena, given, .{}, "p.sapo.c", plain)).object_bits);
 }
 
 test "select keeps the proofs that the arguments name, in the order of the manifest" {

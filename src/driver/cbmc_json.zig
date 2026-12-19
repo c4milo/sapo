@@ -106,6 +106,24 @@ fn add(arena: Allocator, container: *Open, value: Value) Allocator.Error!void {
     }
 }
 
+/// The string of member `key` of `value`, or null when it holds no string.
+pub fn string_of(value: Value, key: []const u8) ?[]const u8 {
+    const field = value.get(key) orelse return null;
+    return if (field == .string) field.string else null;
+}
+
+/// The number that the string of member `key` of `value` writes, or 0 when it holds none.
+pub fn number_of(value: Value, key: []const u8) u32 {
+    const text = string_of(value, key) orelse return 0;
+    return std.fmt.parseInt(u32, text, 10) catch 0;
+}
+
+/// Whether member `key` of `value` is the boolean true.
+pub fn bool_of(value: Value, key: []const u8) bool {
+    const field = value.get(key) orelse return false;
+    return field == .boolean and field.boolean;
+}
+
 // Tests.
 
 const testing = std.testing;

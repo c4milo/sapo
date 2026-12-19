@@ -54,6 +54,9 @@ pub const CheckedExample = struct {
     /// The proofs that do not give the result they expect, which make the run exit with 1. Only
     /// an automatic proof has no `.should_fail` to give its failure.
     failed: u32 = 0,
+    /// A text that a second run of the file must write, after the first run kept its results
+    /// (decision 36). Empty for no second run.
+    cached: []const u8 = "",
 };
 
 /// The examples of common tasks, as the README's table lists them.
@@ -87,7 +90,8 @@ pub const feature_examples = [_]CheckedExample{
         "examples/contract.zig:187: note: [contract] the proof calls the function under its contract more than once; check one call in each proof\n",
     } },
     // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
-    .{ .file = "examples/loop_invariant.zig", .proofs = 7, .failures = &.{
+    // A second run gives a proof with loop contracts the result that the first run kept.
+    .{ .file = "examples/loop_invariant.zig", .proofs = 7, .cached = ", from the cache\nsapo: proof_count_passes_reads_a_global: PROVED in ", .failures = &.{
         "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n",
         "examples/loop_invariant.zig:14: note: [loop_invariant] a pass of the loop breaks the loop invariant\n",
         "examples/loop_invariant.zig:91: note: [modifies] the code writes memory that modifies does not name\n",

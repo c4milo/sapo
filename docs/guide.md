@@ -13,6 +13,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Stubs and contracts](#stubs-and-contracts)
 - [Loop invariants](#loop-invariants)
 - [Line coverage](#line-coverage)
+- [The cache of results](#the-cache-of-results)
 - [Reference](#reference)
 - [Limits](#limits)
 - [Speed](#speed)
@@ -669,6 +670,35 @@ sapo runs CBMC a second time on each proof, in CBMC's mode of coverage, `--cover
 seven proofs of `examples/`, the second run took about the time of the first
 ([decision 30](decisions.md#30-line-coverage-of-a-proof-2026-12-18)).
 
+## The cache of results
+
+sapo keeps the result of each run of CBMC in the project's Zig cache, in
+`.zig-cache/sapo/results/`. A later build gives a proof the result that the cache holds, and does
+not run CBMC again. The result serves while the C of the proof file and CBMC's arguments for the
+proof do not change. The report marks each line that the cache gave:
+
+```text
+sapo: proof_midpoint_stays_between: PROVED in 0.28 s, 4 checks, 40 MiB, from the cache
+```
+
+- The seconds and the peak are those of the run that the cache keeps.
+- The key of a result reads the C of the whole proof file, CBMC's arguments, the bytes of `cbmc`
+  and `kissat`, and the version of `zig`. An edit to the proof file, or to a file that it imports,
+  can change that C, and each proof of the file then runs again. The C holds the options of each
+  proof, so a change to the options of one proof runs each proof of the file again too.
+- The cache keeps each run that CBMC completed: PROVED, FAILED, or NOT DECIDED by CBMC's own
+  checks. It keeps no run that a limit of time or memory stopped, so such a proof runs again in
+  each build.
+- When Zig compiles a proof file again, it can give the functions of the C other names, with no
+  change to the source. The proofs of the file then run again.
+- `.cache = false` in the options of `add_proofs` turns the cache off. The driver run by hand keeps
+  no result unless `--cache=<dir>` names a directory.
+- The cache removes no file, as Zig's cache removes none. To empty it, remove
+  `.zig-cache/sapo/results/`.
+
+On 4 x86-64 cores, a warm `zig build examples` took 21.6 s with the cache, and 1 min 37 s without
+it ([decision 36](decisions.md#36-a-cache-of-proof-results-2026-12-19)).
+
 ## Reference
 
 ### The library
@@ -738,6 +768,7 @@ fill it with `any`, or declare `sapo_any` in the type that holds it.
 | `.memory_mib` | 4096 | The MiB that one run of CBMC may hold, for each proof whose options set none. |
 | `.memory_total_mib` | half of the machine's memory | The MiB that the runs of CBMC may hold at once. |
 | `.coverage` | `false` | Runs CBMC a second time on each proof, and reports each line that no input reaches. See [Line coverage](#line-coverage). |
+| `.cache` | `true` | Keeps the result of each run of CBMC in the project's Zig cache, and gives it to a proof whose C and CBMC's arguments did not change. See [The cache of results](#the-cache-of-results). |
 
 `add_replays` reads `.root_source_file` and `.imports` alone.
 

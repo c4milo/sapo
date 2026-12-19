@@ -14,6 +14,7 @@ const cbmc = @import("cbmc.zig");
 const cbmc_process = @import("cbmc_process.zig");
 const cbmc_steps = @import("cbmc_steps.zig");
 const json = @import("cbmc_json.zig");
+const cache = @import("cache.zig");
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
 /// The most lines of one range of a block's lines, such as `16-18`. A longer range is not a range
@@ -50,9 +51,11 @@ pub fn run(arena: Allocator, io: Io, options: cbmc.Options, program_path: []cons
     std.debug.assert(options.coverage);
     std.debug.assert(program_path.len > 0);
     var steps: cbmc_steps.Steps = .start(arena, io, options);
-    const result = try steps.run(try argv(arena, options, program_path), false) orelse
+    const result = try steps.run_last(try argv(arena, options, program_path), program_path) orelse
         return .{ .lines = &.{}, .errors = try arena.dupe([]const u8, &.{steps.failure}), .complete = false };
-    return coverage_of(arena, result, options.features);
+    const coverage = try coverage_of(arena, result, options.features);
+    try steps.keep(result, coverage.complete);
+    return coverage;
 }
 
 /// The command of a run of coverage: the proof's command, with `left_out` taken out and `added`
@@ -255,4 +258,30 @@ test "argv reads the goto program of a proof with contracts" {
     try testing.expect(!contains(arguments, "--function"));
     try testing.expect(contains(arguments, "--unwindset"));
     try testing.expect(!contains(arguments, "--unwinding-assertions"));
+}
+
+test "run gives the coverage that the cache keeps, with no second run of CBMC" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    // /bin/sh runs the program of the proof as a script, which counts its runs.
+    const script = try std.fmt.allocPrint(arena, "echo run >> '{s}/runs'; echo '[{{\"goals\": []}}]'\n", .{root});
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proofs.sapo.c.i", .data = script });
+    const results: cache.Cache = .{ .directory = try std.fs.path.join(arena, &.{ root, "results" }), .identity = @splat(1), .kissat_program = "kissat", .features = .{} };
+    const options: cbmc.Options = .{
+        .program = "/bin/sh",
+        .c_path = try std.fs.path.join(arena, &.{ root, "proofs.sapo.c" }),
+        .zig_lib = root,
+        .entry = "sapo_proof_a",
+        .features = .{},
+        .coverage = true,
+        .cache = &results,
+    };
+    const program_path = try std.fs.path.join(arena, &.{ root, "proofs.sapo.c.i" });
+    try testing.expect((try run(arena, testing.io, options, program_path)).complete);
+    try testing.expect((try run(arena, testing.io, options, program_path)).complete);
+    try testing.expectEqualStrings("run\n", try tmp.dir.readFileAlloc(testing.io, "runs", arena, .limited(64)));
 }

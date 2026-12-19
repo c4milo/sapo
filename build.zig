@@ -58,6 +58,9 @@ pub const ProofOptions = struct {
     /// second run of CBMC for each proof. The driver writes the lines to an LCOV file,
     /// `zig-out/coverage/<proof file>.<architecture>.lcov`.
     coverage: bool = false,
+    /// Whether the driver keeps the result of each run of CBMC in the project's Zig cache, and
+    /// gives it to a proof whose C and CBMC's arguments did not change (decision 36).
+    cache: bool = true,
 };
 
 /// The SAT solvers of `--solver`, as `sapo.Solver` names them.
@@ -127,6 +130,11 @@ fn memory_slots_path(b: *std.Build) []const u8 {
     return b.graph.global_cache_root.join(b.allocator, &.{ "sapo", "memory-slots" }) catch @panic("OOM");
 }
 
+/// The directory of the results that the driver keeps, in the project's Zig cache (decision 36).
+fn results_path(b: *std.Build) []const u8 {
+    return b.cache_root.join(b.allocator, &.{ "sapo", "results" }) catch @panic("OOM");
+}
+
 fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Build.Step.Run {
     tables.add_shapes(b, parts.module, options.root_source_file, options.imports);
     const cpu_arch: std.Target.Cpu.Arch = switch (options.architecture) {
@@ -173,6 +181,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     if (options.jobs) |jobs| run.addArg(b.fmt("--jobs={d}", .{jobs}));
     if (options.memory_mib) |mib| run.addArg(b.fmt("--memory={d}", .{mib}));
     if (options.memory_total_mib) |mib| run.addArg(b.fmt("--memory-total={d}", .{mib}));
+    if (options.cache) run.addArg(b.fmt("--cache={s}", .{results_path(b)}));
     if (options.coverage) {
         const lcov = b.fmt("coverage/{s}.{t}.lcov", .{ std.fs.path.stem(options.root_source_file.getDisplayName()), options.architecture });
         run.addArg(b.fmt("--coverage={s}", .{b.getInstallPath(.prefix, lcov)}));
@@ -339,6 +348,7 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
     }) });
     test_step.dependOn(&b.addRunArtifact(build_tests).step);
+    test_step.dependOn(tables.add_copy_check(b));
     test_step.dependOn(add_excerpt_tests(b));
     const format = b.addFmt(.{
         .paths = &(.{"build.zig"} ++ source_directories),
@@ -375,10 +385,18 @@ pub fn build(b: *std.Build) void {
 /// Adds a run of the proofs of each example, built for `architecture`, to `examples_step`, with
 /// the checks of each run.
 fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Step, architecture: Architecture) void {
-    for ([_][]const u8{ "examples/basic.zig", "examples/replay.zig" }) |example| {
-        const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example), .architecture = architecture });
-        examples_step.dependOn(&run.step);
-    }
+    const basic = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/basic.zig"), .architecture = architecture });
+    examples_step.dependOn(&basic.step);
+    const replay = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/replay.zig"), .architecture = architecture });
+    examples_step.dependOn(&replay.step);
+    // A second run of the same proofs reads each result from the cache that the first run filled
+    // (decision 36). Its checks give it another work directory.
+    const again = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/basic.zig"), .architecture = architecture });
+    again.step.dependOn(&basic.step);
+    // The line of the proof before `proof_inline_twice_overflows` ends with the mark.
+    again.addCheck(.{ .expect_stdout_match = ", from the cache\nsapo: proof_inline_twice_overflows: FAILED, as should_fail expects in " });
+    again.addCheck(.{ .expect_stdout_match = "sapo: 9 of 9 proofs gave the result they expect\n" });
+    examples_step.dependOn(&again.step);
     // The build compiles the proofs for the architecture: each one fails at its own instruction.
     const assembly = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/assembly.zig"), .architecture = architecture });
     assembly.addCheck(.{ .expect_stdout_match = switch (architecture) {
@@ -404,6 +422,13 @@ fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.S
         run.addCheck(.{ .expect_stdout_match = summary });
         if (example.failed > 0) run.addCheck(.{ .expect_term = .{ .exited = 1 } });
         examples_step.dependOn(&run.step);
+        if (example.cached.len == 0) continue;
+        const again = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .architecture = architecture });
+        again.step.dependOn(&run.step);
+        again.addCheck(.{ .expect_stdout_match = example.cached });
+        again.addCheck(.{ .expect_stdout_match = summary });
+        if (example.failed > 0) again.addCheck(.{ .expect_term = .{ .exited = 1 } });
+        examples_step.dependOn(&again.step);
     }
 }
 

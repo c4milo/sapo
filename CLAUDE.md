@@ -96,8 +96,8 @@ does not compile counts as neither.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
   proofs, and exports each proof as `sapo_<name>`.
 - `src/driver/`: the driver. `main.zig` runs the steps of a verify, `main_arguments.zig` reads the
-  arguments, `main_programs.zig` checks that each program the proofs need starts,
-  `main_runs.zig` keeps up to `--jobs` runs of CBMC going at once within
+  arguments and gives each run its options, `main_programs.zig` checks that each program the
+  proofs need starts, `main_runs.zig` keeps up to `--jobs` runs of CBMC going at once within
   `--memory-total`, `manifest.zig` reads the proofs from the C, `refusals.zig` runs `sapo
   refusals`, which writes the instances that Zig refuses, `refusals_graph.zig` reads the module
   graph of each proof file and writes the arguments of each compile, `refusals_compile.zig` runs
@@ -113,13 +113,15 @@ does not compile counts as neither.
   `preprocess.zig` writes the `gcc` that runs `zig cc` and reads the C of a proof with it,
   `literals.zig` writes each digit after an octal escape as an escape, which CBMC misreads,
   `cbmc_steps.zig` runs the steps of a proof within its limits, `cbmc.zig` runs CBMC and reads its
-  JSON from the tree that `cbmc_json.zig` builds, `cbmc_trace.zig` reads the trace of a failure, `cbmc_contracts.zig` runs the steps of a
-  proof with contracts, `cbmc_process.zig` stops a run at its time and memory limits,
-  `memory.zig` reads the memory of a run, `memory_slots.zig` locks the slots of memory that every
-  driver shares, `coverage.zig` runs CBMC's mode of coverage on a proof, `report_coverage.zig`
-  writes the lines that a proof reaches and the LCOV file, `report.zig` writes the report, `report_inputs.zig` writes the inputs of a failure, `report_verdict.zig` gives each proof its
-  verdict, `report_place.zig` gives the place of each failed check, and `replay.zig` writes the
-  test that replays a failure.
+  JSON from the tree that `cbmc_json.zig` builds and reads, `cache.zig` keeps the result of each
+  run of CBMC under its key, `cache_record.zig` writes and reads a kept result, `cbmc_trace.zig`
+  reads the trace of a failure, `cbmc_contracts.zig` runs the steps of a proof with contracts,
+  `cbmc_process.zig` stops a run at its time and memory limits, `memory.zig` reads the memory of
+  a run, `memory_slots.zig` locks the slots of memory that every driver shares, `coverage.zig`
+  runs CBMC's mode of coverage on a proof, `report_coverage.zig` writes the lines that a proof
+  reaches and the LCOV file, `report.zig` writes the report, `report_inputs.zig` writes the inputs
+  of a failure, `report_verdict.zig` gives each proof its verdict, `report_place.zig` gives the
+  place of each failed check, and `replay.zig` writes the test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
   contracts, `examples/loop_invariant.zig` shows loop invariants, `examples/private.zig` shows
   proofs of private functions in `pub const proofs`, `examples/architecture.zig` shows a proof
@@ -147,8 +149,8 @@ does not compile counts as neither.
   error of each refused proof file, the report lines of each example, and the documents and the
   files that their Zig blocks quote.
 - `build/tables.zig`: the steps that write the tables of the automatic sets, which sapo's module
-  imports: `sapo shapes` and `sapo refusals`, and the arguments that each run of `add_proofs`
-  gives them.
+  imports: `sapo shapes` and `sapo refusals`, the arguments that each run of `add_proofs`
+  gives them, and the copy of each table at a path that its bytes decide.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `tools/cbmc_bundle.sh` builds the bundle of CBMC and Kissat for the machine that runs it
