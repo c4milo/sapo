@@ -30,7 +30,7 @@ with `!`.
 - [Reference](#reference)
 - [What a proof does not cover](#what-a-proof-does-not-cover)
 - [Trusted base](#trusted-base)
-- [sapo, Lean and TLA+](#sapo-lean-and-tla)
+- [sapo, proof assistants and TLA+](#sapo-proof-assistants-and-tla)
 - [How sapo works](#how-sapo-works)
 
 ## A first proof
@@ -815,14 +815,15 @@ Three checks of your own lower what a verdict trusts:
 - Run the replay test of a failure, where the report prints one. It runs the failure again in a
   native build, with no CBMC, and stops at Zig's own panic.
 
-## sapo, Lean and TLA+
+## sapo, proof assistants and TLA+
 
-sapo, Lean and TLA+ check different things. Lean checks proofs that you write in Lean. TLA+ is a
-language for models of a design, and TLC is its model checker.
+sapo, proof assistants and TLA+ check different things. A proof assistant, such as Lean, checks the
+proofs that you write in its language. TLA+ is a language for models of a design, and TLC is its
+model checker.
 
-| | sapo | Lean | TLA+ |
+| | sapo | A proof assistant, such as Lean | TLA+ |
 | --- | --- | --- | --- |
-| What it checks | Your Zig code, as Zig's C backend compiles it | Theorems about definitions that you write in Lean | A model of a design |
+| What it checks | Your Zig code, as Zig's C backend compiles it | Theorems about definitions that you write in its language | A model of a design |
 | Bounds | The `.unwind` of each loop, and the storage of each slice. A loop invariant removes the bound of its loop. | None: a theorem holds for every value | The sizes in the model's configuration, under TLC |
 | Your work | A proof, in Zig | Each definition, and each proof step by step | A specification, and a configuration for TLC |
 | What it gives | The inputs that make a check fail, such as an overflow, an assertion or a leak | A proof that a property holds for every value | An order of events that breaks an invariant |
@@ -831,17 +832,17 @@ language for models of a design, and TLC is its model checker.
   CBMC checks the proof for each value of its inputs. A failure shows the Zig line and the inputs
   that cause it. A contract lets other proofs call its stub in place of the function, so they do
   not run the loops of the function.
-- A theorem in Lean holds for every value, but it is about definitions in Lean, not about the Zig.
-  A test can hold the Zig to the definitions at some values. A Lean program writes the values
-  that the definitions give, and the test requires the Zig to give the same values. The test
-  checks the Zig at those values alone.
+- A theorem of a proof assistant holds for every value. The theorem is about definitions in the
+  language of the proof assistant, not about the Zig. A test can hold the Zig to the definitions at
+  some values. The proof assistant runs the definitions and writes the values that they give, and
+  the test requires the Zig to give the same values. The test checks the Zig at those values alone.
 - A TLA+ model states the steps of a design, such as a protocol between replicas. TLC checks each
   state that the steps reach. When an invariant fails, TLC gives the order of messages that breaks
   it. TLC does not read the code. sapo runs a proof on one thread, so it does not check an order
   of events between threads or hosts.
 
-Use them together: TLA+ for the design, Lean for the core definitions, and sapo for the code that
-runs.
+Use them together: TLA+ for the design, a proof assistant for the core definitions, and sapo for
+the code that runs.
 
 ## How sapo works
 
