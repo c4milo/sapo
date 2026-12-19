@@ -2007,3 +2007,75 @@ What the build does:
   109.7 s and 113.1 s. At the commit before the build, they took 99.8 s and 100.5 s. The build
   adds 10 proofs: `automatic_at` and the 4 of `examples/automatic_contracts.zig`, for each
   architecture.
+
+## 40. Sentinel arguments in automatic proofs (2026-12-19)
+
+**owner**: the four rulings below wait on the owner.
+
+An automatic proof (decision 31) makes an argument of a value type, of a pointer `*T` or `*const T`
+to one, and of a slice `[]T` or `[]const T` of them. It skips a function with a parameter of a
+pointer type with a sentinel, such as `[:0]const u8` or `[*:0]const u8`. Zig names a C string with
+these types. In Zig 0.16.0's `std.ascii`, a set skips `orderIgnoreCaseZ` and
+`boundedOrderIgnoreCaseZ`, whose parameters are `[*:0]const u8`, with the reason `sapo makes no
+argument of type [*:0]const u8`.
+
+On 2026-12-19 a spike read what Kani does, in its guide to autoharness on Kani's main at commit
+9bf41c8 (`docs/src/reference/experimental/autoharness.md`, "Bounded argument generation"):
+
+- Kani makes a `&CStr` argument only under `--bounded-arguments`, beside `&str` and slices of
+  other types than primitive integers and floats.
+- A C string holds up to 15 bytes and the terminating NUL. The bound of a slice, 16, counts the
+  NUL.
+
+The spike gave the walk of a set two more kinds of argument: a slice with a sentinel, `[:s]T`, and
+a many-item pointer with one, `[*:s]T`, for each `T` that `sapo.any` makes. The proof gives such an
+argument a storage of `.slice_len_max + 1` elements. It fills a slice of up to `.slice_len_max` of
+them with `sapo.any_slice`, and writes the sentinel after it. A `[*:s]T` takes the pointer of that
+slice. Each element before the sentinel takes any value, the sentinel's value included. It ran on 4
+x86-64 cores, with CBMC 6.11.0 and MiniSat:
+
+- `length(text: [*:0]const u8) usize`, a count of the bytes before the sentinel, was PROVED in
+  0.96 s. `upper_in_place(text: [*:0]u8) void` was PROVED in 0.91 s, and `words(text: [:0]const
+  u16) usize` in 0.90 s.
+- `copy_terminated(out: []u8, text: [:0]const u8) usize` copies the sentinel too. It FAILED at
+  `[index_out_of_bounds]` where `out` is as long as `text`. The report named the 4 values and the
+  length of each argument, as for a slice. The replay test that the report wrote stopped at
+  `index out of bounds: index 5, len 4`.
+- A set of `std.ascii` gave 29 proofs and skipped no function. `orderIgnoreCaseZ` and
+  `boundedOrderIgnoreCaseZ` were PROVED in 1.13 s each. The 3 failures of decision 31 stayed.
+- Each argument of an automatic proof has a storage of its own, so no two arguments share memory.
+  `boundedOrderIgnoreCaseZ` returns early when `lhs == rhs`, and no input reached that branch. The
+  same holds for two slices today. The guide does not say it.
+
+The proposal:
+
+- The walk makes an argument of each pointer type with a sentinel of size slice or many, `[:s]T`
+  and `[*:s]T`, `const` or not, for each `T` that `sapo.any` makes. A `[*c]T`, which can be null,
+  and a `[*]T` with no sentinel, which has no length, stay skipped.
+- The argument holds up to `.slice_len_max` elements before its sentinel, as a slice holds up to
+  `.slice_len_max` elements.
+- The library gives the same values to a hand proof and to `sapo_any`:
+  `sapo.any_sentinel_slice(T, sentinel, storage)` beside `sapo.any_slice`, and
+  `sapo.any_new_sentinel_slice(T, sentinel, len_max)` beside `sapo.any_new_slice`.
+- The guide says that no two arguments of an automatic proof share memory, and names a hand proof
+  as the way to prove a call whose arguments share it.
+
+The rulings asked:
+
+1. Which types the walk makes. Proposed: `[:s]T` and `[*:s]T`, `const` or not, for each sentinel
+   and each `T` that `sapo.any` makes. The alternative: `[:0]const u8` and `[*:0]const u8` alone,
+   the C strings that most code takes.
+2. The elements before the sentinel. Proposed: any value, the sentinel's value included, since the
+   type allows it. A `[*:0]` with a 0 before its end is a shorter string, which the proof also
+   gives. A `[:0]` with an inner 0 is a value that a Zig caller can make, and a contract excludes
+   it when the callers never make it (decision 39). The alternative: no element before the end
+   equals the sentinel, as Rust's `CStr` requires. A function that treats `[:0]` as a C string then
+   takes no contract, but the proof never gives a `[:0]` with an inner 0.
+3. The bound. Proposed: `.slice_len_max` elements before the sentinel, so the storage holds one
+   more. The alternative: the sentinel counts, as in Kani, so the argument holds up to
+   `.slice_len_max - 1` elements.
+4. The library. Proposed: `sapo.any_sentinel_slice` and `sapo.any_new_sentinel_slice`. The
+   alternatives:
+   - `sapo.any_sentinel_slice` alone. A `sapo_any` then writes its own sentinel after
+     `sapo.any_new_slice`.
+   - No new name. The set alone makes these values, and a hand proof writes the two lines itself.
