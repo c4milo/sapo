@@ -83,9 +83,10 @@ does not compile counts as neither.
   `sapo_proofs.zig` writes the manifest and exports the proofs, `sapo_contract.zig` holds stubs and
   contracts, `sapo_invariant.zig` holds loop invariants, `sapo_check.zig` names the C symbol of a
   check, `sapo_allocator.zig` holds `sapo.allocator`, `sapo_automatic.zig` makes the
-  automatic proofs of a module's public functions, `sapo_automatic_manifest.zig` writes their
-  lines of the manifest and exports them, and `sapo_type.zig` reads the `sapo_any` and
-  the `sapo_invariant` of a type.
+  automatic proofs of a module's public functions, `sapo_automatic_walk.zig` finds those
+  functions and the functions of the module's types that state a rule,
+  `sapo_automatic_manifest.zig` writes their lines of the manifest and exports them, and
+  `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type.
 - `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
   compiles each one and expects the error that `build.zig` names.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
@@ -116,11 +117,12 @@ does not compile counts as neither.
   whose result depends on the architecture, `examples/memory.zig` shows proofs over an
   allocator of `std`, `examples/allocator.zig` shows proofs over `sapo.allocator`,
   `examples/coverage.zig` shows line coverage, `examples/std_unicode.zig` shows proofs of
-  `std`, `examples/automatic.zig` shows automatic proofs of `examples/automatic_bytes.zig`, and
+  `std`, `examples/automatic.zig` shows automatic proofs of `examples/automatic_bytes.zig`,
   `examples/type_values.zig` shows the types of `examples/type_values_ranges.zig`, which state
-  how sapo makes their values. `zig build examples` runs them for x86-64 and for aarch64, and
-  each must give the result it expects. It also runs each replay test that `build.zig` names,
-  which must stop with the panic that it names.
+  how sapo makes their values, and `examples/type_methods.zig` shows automatic proofs of the
+  methods of the types of `examples/type_methods_counters.zig`. `zig build examples` runs them
+  for x86-64 and for aarch64, and each must give the result it expects. It also runs each replay
+  test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
   `binary_search.zig`, `ring_buffer.zig`, `constant_time.zig` and `state_machine.zig` in
   `examples/`. Each holds a function, a slip in it, a proof of the function and a proof with

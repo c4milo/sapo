@@ -54,8 +54,13 @@
   `sapo_stub_original_<proof>_<index>` and `sapo_stub_replacement_<proof>_<index>` (§9).
 - A public constant `sapo.automatic(module, options)` of the proof file, or of its `proofs`, is a
   set of automatic proofs (decision 31). Each function of the set that takes a proof gives a
-  manifest line `automatic_<function> ... automatic=<set>/<function>`, and an export
-  `sapo_automatic_<function>`.
+  manifest line `automatic_<name> ... automatic=<set>/<path>`, and an export
+  `sapo_automatic_<name>`. The path of a method holds its types, as `Counter.add`, and its name
+  has `_` for each dot, as `Counter_add` (decision 33).
+- `src/sapo_automatic_walk.zig` walks the declarations of the set's module. It enters each type
+  whose name is the module's name, a dot, and the name of the declaration, to a depth of 4,
+  `types_depth_max`. It proves the functions of a type that declares `sapo_invariant` or
+  `sapo_any`, and no function of either name.
 - `src/root.zig` exports `sapo_skipped`: one line for each function that a set skips, as
   `automatic_<function>`, a tab, and the reason. The C defines no array of no bytes, so a file
   with no skip has no definition of it, and the driver reads no skip.
@@ -294,7 +299,7 @@ gives the proof the values that CBMC chose, and the proof runs natively under `z
   for a Zig safety check, an assert, a contract's `ensures` or the check of the rule of a type. CBMC's own checks, such as a
   pointer check or an unwinding assertion, are not in the native code. Inline assembly runs there
   as the CPU runs it.
-- The replay of an automatic proof calls `<set>.proof("<function>")`, the body of the proof. A
+- The replay of an automatic proof calls `<set>.proof("<path>")`, the body of the proof. A
   marker of an argument does nothing in a native build.
 - In a replay, `sapo.any_new_slice` takes its memory from a buffer of 64 KiB,
   `replay_memory_bytes_max`, and panics when a proof needs more (decision 32).

@@ -1154,7 +1154,25 @@ The rulings asked:
 
 ## 33. Automatic proofs of the methods of a type (2026-12-19)
 
-**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+**Ruled** on 2026-12-19. The owner took the proposed answer of rulings 1 to 4 at its end.
+`src/sapo_automatic_walk.zig` walks the types of a module, and
+[`examples/type_methods.zig`](../examples/type_methods.zig) proves the types of
+[`examples/type_methods_counters.zig`](../examples/type_methods_counters.zig).
+
+What the build does:
+
+- The walk enters each type that the module declares, to a depth of 4, `types_depth_max`. It
+  enters a type with no rule too, so that it finds a type with a rule inside it. It proves the
+  functions of a type that declares `sapo_invariant` or `sapo_any`.
+- `.exclude` takes a path, and the build refuses a path that the module does not declare.
+- A set over a type proves each function of the type, with or without a rule, as before.
+- The message of a broken rule names the path, as `Counter.add breaks the invariant of argument
+  1`. The report names each input after the same path.
+
+On 2026-12-19, the example ran on x86-64 Linux with CBMC 6.11.0 and MiniSat. Of its 6 proofs,
+`Counter.add` and `Window.drop` failed at `[type_invariant]`, and the other 4 passed.
+
+The proposal follows.
 
 Decision 31 proves the public functions of a module, and no method of a type (its ruling 2). A
 method of a type with no rule gets any value in each field. So it can fail on a value that no

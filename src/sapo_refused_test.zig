@@ -63,6 +63,16 @@ const Module = struct {
     pub fn doubled(value: u8) u8 {
         return twice(value);
     }
+
+    pub const Counter = struct {
+        count: u8,
+        pub fn sapo_invariant(_: Counter) bool {
+            return true;
+        }
+        pub fn add(counter: *Counter) void {
+            counter.count +%= 1;
+        }
+    };
 };
 
 const cases = struct {
@@ -215,6 +225,10 @@ const cases = struct {
         pub const module = sapo.automatic(Module, .{ .exclude = &.{"halved"} });
     };
 
+    pub const automatic_exclude_unknown_path = struct {
+        pub const module = sapo.automatic(Module, .{ .exclude = &.{"Counter.adds"} });
+    };
+
     pub const automatic_slice_zero = struct {
         pub const module = sapo.automatic(Module, .{ .slice_len_max = 0 });
     };
@@ -229,6 +243,11 @@ const cases = struct {
     pub const automatic_twice = struct {
         pub const first = sapo.automatic(Module, .{});
         pub const second = sapo.automatic(Module, .{});
+    };
+
+    pub const automatic_twice_method = struct {
+        pub const first = sapo.automatic(Module, .{ .exclude = &.{"doubled"} });
+        pub const second = sapo.automatic(Module, .{ .exclude = &.{"doubled"} });
     };
     pub const type_any_signature = struct {
         pub fn proof_any() void {

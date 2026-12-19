@@ -7,7 +7,8 @@ const sapo_automatic = @import("sapo_automatic.zig");
 const proof_prefix = sapo_automatic.proof_prefix;
 const argument_prefix = sapo_automatic.argument_prefix;
 const arguments_max = sapo_automatic.arguments_max;
-const functions = sapo_automatic.functions;
+const sapo_automatic_walk = @import("sapo_automatic_walk.zig");
+const functions = sapo_automatic_walk.functions;
 const Entry = sapo_automatic.Entry;
 const Marker = sapo_automatic.Marker;
 
@@ -39,7 +40,7 @@ pub fn manifest(comptime Proofs: type, comptime namespace: []const u8) []const u
             for (functions(Set.sapo_automatic_module, options)) |function| {
                 if (function.refused != null) continue;
                 text = text ++ std.fmt.comptimePrint("{s}{s} unwind={?d} should_fail=false solver={s} memory_mib={?d} object_bits={?d} stubs=0 invariants= contract=null namespace={s} automatic={s}/{s}\n", .{
-                    proof_prefix, function.name, options.unwind, solver, options.memory_mib, options.object_bits, namespace, set, function.name,
+                    proof_prefix, function.name, options.unwind, solver, options.memory_mib, options.object_bits, namespace, set, function.path,
                 });
             }
         }
@@ -72,14 +73,14 @@ fn check_names(comptime Proofs: type) void {
             if (function.refused != null) continue;
             for (names) |other| {
                 if (std.mem.eql(u8, other, function.name)) @compileError("sapo.automatic: two sets prove a function named " ++
-                    function.name ++ "; exclude it from one of them");
+                    function.path ++ "; exclude it from one of them");
             }
             names = names ++ .{function.name};
         }
     }
 }
 
-/// Exports each automatic proof of `Proofs` as `sapo_automatic_<function>`, and the markers of
+/// Exports each automatic proof of `Proofs` as `sapo_automatic_<name>`, and the markers of
 /// the arguments when the file holds a set.
 pub fn export_proofs(comptime Proofs: type) void {
     comptime {
@@ -92,9 +93,9 @@ pub fn export_proofs(comptime Proofs: type) void {
             const options = Set.sapo_automatic_options;
             for (functions(Set.sapo_automatic_module, options)) |function| {
                 if (function.refused != null) continue;
-                const name = proof_prefix ++ function.name;
-                const Proof = Entry(@field(Set.sapo_automatic_module, function.name), options.slice_len_max, name);
-                @export(&Proof.run, .{ .name = sapo.export_prefix ++ name });
+                const Holder = sapo_automatic_walk.Holder(Set.sapo_automatic_module, function.path);
+                const Proof = Entry(@field(Holder, sapo_automatic_walk.last_name(function.path)), options.slice_len_max, proof_prefix ++ function.path);
+                @export(&Proof.run, .{ .name = sapo.export_prefix ++ proof_prefix ++ function.name });
             }
         }
     }
@@ -138,4 +139,27 @@ test "manifest writes a line for each proof of each set, and skipped one for eac
     const skips = "automatic_call\tsapo makes no argument of type *const fn () void\nautomatic_zeros\tit is generic\n";
     try testing.expectEqualStrings(skips ++ skips, comptime skipped(Proofs));
     try testing.expectEqual(2, (comptime sets(Proofs)).len);
+}
+
+/// A module of the tests whose type states a rule.
+const Methods = struct {
+    pub const Counter = struct {
+        count: u8,
+        pub fn sapo_invariant(_: Counter) bool {
+            return true;
+        }
+        pub fn add(counter: *Counter) void {
+            counter.count +%= 1;
+        }
+    };
+};
+
+test "manifest names the proof of a method after its path" {
+    const Proofs = struct {
+        pub const typed = sapo_automatic.Automatic(Methods, .{});
+    };
+    try testing.expectEqualStrings(
+        "automatic_Counter_add unwind=8 should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=typed/Counter.add\n",
+        comptime manifest(Proofs, "proofs"),
+    );
 }

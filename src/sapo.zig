@@ -402,5 +402,6 @@ test {
     _ = sapo_allocator;
     _ = sapo_automatic;
     _ = @import("sapo_automatic_manifest.zig");
+    _ = @import("sapo_automatic_walk.zig");
     _ = sapo_type;
 }

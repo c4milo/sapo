@@ -28,9 +28,11 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "contract_clause_parameters", .error_text = "sapo.Contract: modifies of the spec has 0 parameters, and must have 1" },
     .{ .name = "contract_requires_not_bool", .error_text = "sapo.Contract: requires of the spec gives a bool" },
     .{ .name = "automatic_exclude_unknown", .error_text = "sapo.automatic: .exclude names halved, which the module does not declare" },
+    .{ .name = "automatic_exclude_unknown_path", .error_text = "sapo.automatic: .exclude names Counter.adds, which the module does not declare" },
     .{ .name = "automatic_slice_zero", .error_text = "sapo.automatic: .slice_len_max must be 1 or more" },
     .{ .name = "automatic_and_proofs", .error_text = "sapo: the proof file declares the automatic set module outside pub const proofs; keep each proof of the file in the struct" },
     .{ .name = "automatic_twice", .error_text = "sapo.automatic: two sets prove a function named doubled; exclude it from one of them" },
+    .{ .name = "automatic_twice_method", .error_text = "sapo.automatic: two sets prove a function named Counter.add; exclude it from one of them" },
     .{ .name = "type_any_signature", .error_text = "sapo: sapo_refused_test.TakesAny.sapo_any must be a function that takes nothing and gives a sapo_refused_test.TakesAny" },
     .{ .name = "type_invariant_signature", .error_text = "sapo: sapo_refused_test.CountsRule.sapo_invariant must be a function that takes a sapo_refused_test.CountsRule or a *const sapo_refused_test.CountsRule and gives a bool" },
     .{ .name = "new_slice_no_bits", .error_text = "sapo.any_new_slice: void has no bits, so it needs no memory" },
@@ -148,6 +150,23 @@ pub const feature_examples = [_]CheckedExample{
             " at argument 2 of skip\n    replay:",
         },
     },
+    // One set over a module proves the functions of each type that states a rule, and names each
+    // proof after the path of its function (decision 33).
+    .{
+        .file = "examples/type_methods.zig",
+        .proofs = 6,
+        .failed = 2,
+        .failures = &.{
+            "sapo: automatic_Counter_init: PROVED in ",
+            "examples/type_methods_counters.zig:20: error: [type_invariant] Counter.add breaks the invariant of argument 1\n",
+            " at argument 2 of Counter.add\n    replay:",
+            "    sapo.replay(counters_proofs.proof(\"Counter.add\"), &.{",
+            "sapo: automatic_Counter_left: PROVED in ",
+            "sapo: automatic_Window_init: PROVED in ",
+            "sapo: automatic_Window_first: PROVED in ",
+            "examples/type_methods_counters.zig:55: error: [type_invariant] Window.drop breaks the invariant of argument 1\n",
+        },
+    },
     // The report names the line that an assume keeps each input from, and the body that a
     // contract's stub replaces. A proof that checks a contract runs the steps of a goto program
     // (decision 30).
@@ -173,6 +192,8 @@ pub const excerpt_sources = [_][]const u8{
     "examples/automatic.zig",
     "examples/automatic_bytes.zig",
     "examples/type_values_ranges.zig",
+    "examples/type_methods.zig",
+    "examples/type_methods_counters.zig",
     "examples/contract.zig",
     "examples/loop_invariant.zig",
     "examples/coverage.zig",

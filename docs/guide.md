@@ -9,6 +9,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Proofs of private functions](#proofs-of-private-functions)
 - [Automatic proofs](#automatic-proofs)
 - [Types that state their values](#types-that-state-their-values)
+- [Methods of a type](#methods-of-a-type)
 - [Stubs and contracts](#stubs-and-contracts)
 - [Loop invariants](#loop-invariants)
 - [Line coverage](#line-coverage)
@@ -214,8 +215,9 @@ examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow
     in average at examples/automatic_bytes.zig:15
 ```
 
-- The set makes a proof of each public function of the module, named `automatic_<function>`. A
-  method of a type of the module takes no proof, and neither does an alias of an earlier name.
+- The set makes a proof of each public function of the module, named `automatic_<function>`. An
+  alias of an earlier name takes no proof. The set also proves the functions of each type of the
+  module that states a rule, as [Methods of a type](#methods-of-a-type) shows.
 - A file that declares `pub const proofs` declares its sets in that struct. A set outside it is a
   compile error.
 - An argument is a value that `sapo.any` gives, a pointer `*T` or `*const T` to one, or a slice
@@ -248,7 +250,7 @@ The options of `sapo.automatic`:
 | --- | --- | --- |
 | `.unwind` | 8 | The most passes of each loop. Null lets CBMC unroll each loop until it ends. |
 | `.slice_len_max` | 4 | The most elements of each slice that a proof gives a function. |
-| `.exclude` | none | The names of the functions that take no proof, with each alias of them. A name that the module does not declare is a compile error. |
+| `.exclude` | none | The paths of the functions that take no proof, with each alias of them, such as `average` or `Counter.add`. The path of a type excludes each function of the type. A path that the module does not declare is a compile error. |
 | `.solver`, `.memory_mib`, `.object_bits` | as for a proof | The options of each proof of the set, as [Options of a proof](#options-of-a-proof) gives them. |
 
 A set of a module of the standard library is one line:
@@ -331,7 +333,75 @@ examples/type_values_ranges.zig:27: error: [type_invariant] narrow breaks the in
 ```
 
 The automatic proofs of `width` and `remaining` pass, since the rule keeps each subtraction from
-an overflow. A set still proves no method of a type.
+an overflow.
+
+## Methods of a type
+
+The set of a module also proves the public functions of the types that the module declares. It
+proves the functions of a type that declares `sapo_invariant` or `sapo_any` (decision 33). Each
+method then gets a value that keeps the rule of its type. A counter keeps its count at most its limit
+([`examples/type_methods_counters.zig`](../examples/type_methods_counters.zig)):
+
+```zig
+/// A counter that stays at most its limit.
+pub const Counter = struct {
+    count: u8,
+    limit: u8,
+
+    pub fn sapo_invariant(counter: Counter) bool {
+        return counter.count <= counter.limit;
+    }
+
+    pub fn init(limit: u8) Counter {
+        return .{ .count = 0, .limit = limit };
+    }
+
+    /// The slip: the count can pass the limit.
+    pub fn add(counter: *Counter, amount: u8) void {
+        counter.count +|= amount;
+    }
+
+    /// The counts left. The rule keeps the subtraction from an overflow.
+    pub fn left(counter: Counter) u8 {
+        return counter.limit - counter.count;
+    }
+};
+```
+
+One set over the module proves the methods of `Counter` and of `Window`
+([`examples/type_methods.zig`](../examples/type_methods.zig)):
+
+```zig
+pub const counters_proofs = sapo.automatic(counters, .{});
+```
+
+```text
+sapo: automatic_Counter_init: PROVED in 0.30 s, 32 checks, 37 MiB
+sapo: automatic_Counter_add: FAILED in 0.33 s, 68 checks, 37 MiB
+examples/type_methods_counters.zig:20: error: [type_invariant] Counter.add breaks the invariant of argument 1
+    input u8 (2 values) = 40 80 at argument 1 of Counter.add
+    input u8 = 204 (0xcc) at argument 2 of Counter.add
+sapo: automatic_Counter_left: PROVED in 0.31 s, 45 checks, 37 MiB
+```
+
+- The proof of a method takes the path of the method from the module, with `_` for each dot:
+  `automatic_Counter_add`. Its replay test calls `counters_proofs.proof("Counter.add")`.
+- `.exclude` takes the path of a function, such as `Counter.add`. The path of a type, such as
+  `Counter`, excludes each function of the type.
+- The walk enters the types inside a type the same way, to a depth of 4. It also enters a type
+  with no rule, but it proves no function of that type. A method of such a type would get any
+  value in each field.
+- The name of a type that the module declares is the name of the module, a dot, and the name of
+  the declaration. So `pub const Self = @This();`, a second name of a type, and a type of another
+  module take no second proof.
+- `sapo_any` and `sapo_invariant` take no proof, since `sapo.any` calls them in each proof of the
+  type.
+- The walk does not enter an instance of a generic type, such as `pub const Bytes = List(u8);`.
+  Its name ends with `List(u8)`, and not with `Bytes`. A set over the instance proves it:
+  `pub const bytes = sapo.automatic(List(u8), .{});`. A set over a type proves each function of
+  the type, with or without a rule.
+- `left` subtracts `count` from `limit`, and its proof passes because of the rule. Without the
+  rule, `left` fails at `[integer_overflow]`, and `add` passes.
 
 ## Stubs and contracts
 
@@ -537,7 +607,7 @@ seven proofs of `examples/`, the second run took about the time of the first
 | `sapo.stub(original, replacement)` | Makes a proof call `replacement` in place of `original`. |
 | `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old` and `ensures`. It gives `check`, `checked` and `stub`. |
 | `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values` and `.modifies`. |
-| `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`. See [Automatic proofs](#automatic-proofs). |
+| `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, and of each type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |
 | `sapo.AutomaticOptions` | The options of a set of automatic proofs. |
 | `sapo.Options` | The options of a proof. |
 | `sapo.Solver` | `.minisat`, `.cadical` or `.kissat`. |

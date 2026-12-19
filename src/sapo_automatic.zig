@@ -6,6 +6,7 @@
 const std = @import("std");
 const sapo = @import("sapo.zig");
 const sapo_type = @import("sapo_type.zig");
+const sapo_automatic_walk = @import("sapo_automatic_walk.zig");
 const proof_build = @import("sapo_replay.zig").proof_build;
 
 /// The prefix of the name of each automatic proof: `automatic_<function>`.
@@ -37,17 +38,20 @@ pub const AutomaticOptions = struct {
     object_bits: ?u32 = null,
 };
 
-/// A set of automatic proofs of the public functions of `Module`. `proof("<function>")` gives the
-/// proof of one function, for `sapo.replay`.
+/// A set of automatic proofs of the public functions of `Module`, and of each type that `Module`
+/// declares and that states a rule (decision 33). `proof("<path>")` gives the proof of one
+/// function, for `sapo.replay`.
 pub fn Automatic(comptime Module: type, comptime options: AutomaticOptions) type {
     if (options.slice_len_max == 0) @compileError("sapo.automatic: .slice_len_max must be 1 or more");
     return struct {
         pub const sapo_automatic_module = Module;
         pub const sapo_automatic_options = options;
 
-        /// The proof of the function `name`, which a replay test runs.
-        pub fn proof(comptime name: []const u8) fn () void {
-            return Entry(@field(Module, name), options.slice_len_max, proof_prefix ++ name).body;
+        /// The proof of the function at `path`, such as `add` or `Counter.add`, which a replay
+        /// test runs.
+        pub fn proof(comptime path: []const u8) fn () void {
+            const function = @field(sapo_automatic_walk.Holder(Module, path), sapo_automatic_walk.last_name(path));
+            return Entry(function, options.slice_len_max, proof_prefix ++ path).body;
         }
     };
 }
@@ -109,57 +113,6 @@ pub fn refusal(comptime F: type) ?[]const u8 {
     return null;
 }
 
-/// A public function of a module, and why it takes no proof, or null.
-pub const Function = struct {
-    name: []const u8,
-    refused: ?[]const u8,
-};
-
-/// Each public function of `Module` that `options` does not exclude, once: a name that holds the
-/// function of an earlier name, such as a deprecated alias, is left out, and so is each alias of
-/// an excluded name.
-pub fn functions(comptime Module: type, comptime options: AutomaticOptions) []const Function {
-    comptime {
-        // The walk of a module of a few dozen functions passes Zig's default quota.
-        @setEvalBranchQuota(1_000_000);
-        check_exclude(Module, options);
-        var found: []const Function = &.{};
-        var walked: []const []const u8 = &.{};
-        for (@typeInfo(Module).@"struct".decls) |decl| {
-            // The type first: a module's `pub var` has no value at comptime.
-            if (@typeInfo(@TypeOf(@field(Module, decl.name))) != .@"fn") continue;
-            const value = @field(Module, decl.name);
-            if (is_alias(Module, walked, value)) continue;
-            walked = walked ++ .{decl.name};
-            if (excluded(decl.name, options)) continue;
-            found = found ++ .{Function{ .name = decl.name, .refused = refusal(@TypeOf(value)) }};
-        }
-        return found;
-    }
-}
-
-fn is_alias(comptime Module: type, comptime earlier: []const []const u8, comptime value: anytype) bool {
-    for (earlier) |name| {
-        const other = @field(Module, name);
-        if (@TypeOf(other) == @TypeOf(value) and &other == &value) return true;
-    }
-    return false;
-}
-
-fn excluded(comptime name: []const u8, comptime options: AutomaticOptions) bool {
-    for (options.exclude) |other| {
-        if (std.mem.eql(u8, other, name)) return true;
-    }
-    return false;
-}
-
-/// Refuses a name of `.exclude` that names no public function of `Module`.
-fn check_exclude(comptime Module: type, comptime options: AutomaticOptions) void {
-    for (options.exclude) |name| {
-        if (!@hasDecl(Module, name)) @compileError("sapo.automatic: .exclude names " ++ name ++ ", which the module does not declare");
-    }
-}
-
 /// The storage of each argument that a pointer or a slice points into.
 fn Storage(comptime F: type, comptime slice_len_max: usize) type {
     const params = @typeInfo(F).@"fn".params;
@@ -176,8 +129,9 @@ fn Storage(comptime F: type, comptime slice_len_max: usize) type {
 }
 
 /// The proof of `function`: `body` runs it in a test, and `run` is the C entry of a proof build.
-/// `name` makes the type of each proof its own, so that two names of one function get two
-/// exports, which the C backend writes with a `#define` each.
+/// `name` is the prefix and the path of the function, as `automatic_Counter.add`. It makes the
+/// type of each proof its own, so that two names of one function get two exports, which the C
+/// backend writes with a `#define` each.
 pub fn Entry(comptime function: anytype, comptime slice_len_max: usize, comptime name: []const u8) type {
     return struct {
         const proof_name = name;
@@ -321,7 +275,7 @@ const Sample = struct {
 const sample_refused = [_][]const u8{ "identity", "stop", "kind", "call", "zeros", "length", "first", "wide" };
 
 test "functions gives each public function once, and the reason of each that takes no proof" {
-    const found = comptime functions(Sample, .{ .exclude = &.{ "copy", "maybe_copy" } });
+    const found = comptime sapo_automatic_walk.functions(Sample, .{ .exclude = &.{ "copy", "maybe_copy" } });
     const names = [_][]const u8{"add"} ++ sample_refused;
     try testing.expectEqual(names.len, found.len);
     for (names, found) |name, function| try testing.expectEqualStrings(name, function.name);
