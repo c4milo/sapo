@@ -182,6 +182,21 @@ pub const feature_examples = [_]CheckedExample{
             "sapo: automatic_prefix_2_i16: PROVED in ",
         },
     },
+    // Functions that a module names through declarations: the build follows each one to its
+    // function, and the proof takes the name of the declaration (decision 41).
+    .{
+        .file = "examples/aliases.zig",
+        .proofs = 4,
+        .failed = 1,
+        .failures = &.{
+            "sapo: automatic_first_or_null_u8: PROVED in ",
+            "sapo: automatic_count_u8: PROVED in ",
+            "examples/aliases_parts.zig:15:17: error: [integer_overflow] integer overflow\n",
+            " at argument 2 of midpoint(u8)\n",
+            "    sapo.replay(names.proof(\"midpoint(u8)\"), &.{",
+            "sapo: automatic_Range_has_u8: PROVED in ",
+        },
+    },
     // A type that states its rule, and one that also makes its values on new memory. An automatic
     // proof gives each broken rule at the line of the function, with no call (decision 32).
     .{
@@ -274,6 +289,7 @@ pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: 
     .{ .file = "examples/type_values.zig", .test_name = "replay automatic_narrow", .panic = "panic: sapo: narrow breaks the invariant of argument 1" },
     .{ .file = "examples/type_methods.zig", .test_name = "replay automatic_Counter_add", .panic = "panic: sapo: Counter.add breaks the invariant of argument 1" },
     .{ .file = "examples/generic.zig", .test_name = "replay automatic_last_u8", .panic = "panic: integer overflow" },
+    .{ .file = "examples/aliases.zig", .test_name = "replay automatic_midpoint_u8", .panic = "panic: integer overflow" },
 };
 
 /// The documents whose Zig blocks `tools/document_excerpts.zig` holds to the files they quote.
@@ -297,6 +313,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/type_methods_counters.zig",
     "examples/generic.zig",
     "examples/generic_items.zig",
+    "examples/aliases_names.zig",
     "examples/contract.zig",
     "examples/loop_invariant.zig",
     "examples/coverage.zig",

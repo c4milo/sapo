@@ -74,13 +74,34 @@ pub fn collect(sources: *shapes_resolve.Sources, proofs: []const []const u8) All
     var found: std.ArrayList(Function) = .empty;
     for (targets.items) |target| {
         const tree = try sources.tree(target.path) orelse continue;
+        var containers: std.ArrayList(shapes_read.Container) = .empty;
+        try shapes_read.containers(sources.arena, tree, target.members, target.holder, 0, &containers);
         var read: std.ArrayList(Function) = .empty;
-        try shapes_read.read_container(sources.arena, tree, target.members, target.holder, 0, &read);
+        for (containers.items) |container| {
+            try shapes_read.read_functions(sources.arena, tree, container, &read);
+            try read_aliases(sources, tree, target, container, &read);
+        }
         for (read.items) |function| {
             if (!contains(found.items, function)) try found.append(sources.arena, function);
         }
     }
     return found.items;
+}
+
+/// Appends the parameters of each function that a public declaration of `container`, a container
+/// of the file of `target`, names, under the name of the declaration, such as `pub const indexOf =
+/// find;` (decision 41).
+fn read_aliases(sources: *shapes_resolve.Sources, tree: *const std.zig.Ast, target: shapes_resolve.Target, container: shapes_read.Container, found: *std.ArrayList(Function)) Allocator.Error!void {
+    for (container.members) |member| {
+        const declaration = tree.fullVarDecl(member) orelse continue;
+        if (declaration.visib_token == null) continue;
+        const init = declaration.ast.init_node.unwrap() orelse continue;
+        const named = try shapes_resolve.named_function(sources, target, container.members, init) orelse continue;
+        var buffer: [1]std.zig.Ast.Node.Index = undefined;
+        const proto = named.tree.fullFnProto(&buffer, named.node).?;
+        const name = tree.tokenSlice(declaration.ast.mut_token + 1);
+        try shapes_read.read_named(sources.arena, named.tree, proto, container.holder, name, found);
+    }
 }
 
 fn contains(functions: []const Function, function: Function) bool {
@@ -189,6 +210,32 @@ test "collect reads the functions of each set's module once, and write groups th
         \\};
         \\
     , text.written());
+}
+
+test "collect reads each alias of a function, under its own name and the holder of its container" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    var sources: shapes_resolve.Sources = .{ .arena = arena_state.allocator(), .io = testing.io, .zig_lib = "/zig/lib" };
+    try sources.hold("/p/proofs.zig",
+        \\const sapo = @import("sapo");
+        \\pub const a = sapo.automatic(@import("bytes.zig"), .{});
+    );
+    try sources.hold("/p/bytes.zig",
+        \\const parts = @import("parts.zig");
+        \\pub const first = pick;
+        \\fn pick(comptime T: type, items: []const T) T { return items[0]; }
+        \\const hidden = pick;
+        \\pub const Box = struct { pub const put = parts.put; };
+    );
+    try sources.hold("/p/parts.zig", "pub fn put(value: anytype) void {}");
+    const functions = try collect(&sources, &.{"/p/proofs.zig"});
+    try testing.expectEqual(2, functions.len);
+    try testing.expectEqualStrings("bytes", functions[0].holder);
+    try testing.expectEqualStrings("first", functions[0].name);
+    try testing.expectEqual(.const_slice, functions[0].params[1].kind);
+    try testing.expectEqualStrings("bytes.Box", functions[1].holder);
+    try testing.expectEqualStrings("put", functions[1].name);
+    try testing.expectEqual(.any, functions[1].params[0].kind);
 }
 
 test "parse_arguments reads each proof file and each import, and refuses a missing output" {

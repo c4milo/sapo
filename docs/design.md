@@ -90,6 +90,11 @@
   a depth of 4 (`src/driver/shapes_read.zig`). It names each type as Zig 0.16.0's `@typeName`
   does: the stem of a module's root file, or else the path of the file from the root's directory,
   with `.` for each `/` and no `.zig`, then a dot and each name of a nested type.
+- The step also reads each public declaration of the module and of those types (decision 41).
+  When its value names a function through a name, a field access or an `@import`, the step
+  writes the kinds of that function's parameters under the name of the declaration and the
+  holder of its container. It follows each value to `follow_depth_max` steps. It looks up a name
+  in the declaration's container, and then at the top level of its file.
 - sapo's build gives its module one run of `sapo shapes`, whose output is the import
   `sapo_shapes`. `add_proofs` and `add_replays` give that run each proof file and the root file of
   each import. The run has side effects, so it runs on each build, since it reads files that the

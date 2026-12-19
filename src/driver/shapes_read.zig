@@ -60,27 +60,38 @@ const shapes = [_]struct { Kind, []const std.zig.Token.Tag }{
     .{ .optional, &.{ .question_mark, .identifier } },
 };
 
-/// Appends to `found` each public generic function of the container whose members are `members`
-/// and whose `@typeName` is `holder`, and of each public type inside it, to `types_depth_max`.
-/// `depth` is the depth of the container.
-pub fn read_container(
+/// A container whose functions the step reads: its members and its `@typeName`.
+pub const Container = struct {
+    members: []const Ast.Node.Index,
+    holder: []const u8,
+};
+
+/// Appends to `found` the container whose members are `members` and whose `@typeName` is
+/// `holder`, then each public type inside it, to `types_depth_max`. `depth` is the depth of the
+/// container.
+pub fn containers(
     arena: Allocator,
     tree: *const Ast,
     members: []const Ast.Node.Index,
     holder: []const u8,
     depth: usize,
-    found: *std.ArrayList(Function),
+    found: *std.ArrayList(Container),
 ) Allocator.Error!void {
+    try found.append(arena, .{ .members = members, .holder = holder });
+    if (depth == types_depth_max) return;
     for (members) |member| {
-        var buffer: [1]Ast.Node.Index = undefined;
-        if (tree.fullFnProto(&buffer, member)) |proto| {
-            try read_function(arena, tree, proto, holder, found);
-            continue;
-        }
-        if (depth == types_depth_max) continue;
         const name, const inner = public_container(arena, tree, member) orelse continue;
         const inner_holder = try std.fmt.allocPrint(arena, "{s}.{s}", .{ holder, name });
-        try read_container(arena, tree, inner, inner_holder, depth + 1, found);
+        try containers(arena, tree, inner, inner_holder, depth + 1, found);
+    }
+}
+
+/// Appends to `found` each public generic function that `container` declares with `fn`.
+pub fn read_functions(arena: Allocator, tree: *const Ast, container: Container, found: *std.ArrayList(Function)) Allocator.Error!void {
+    for (container.members) |member| {
+        var buffer: [1]Ast.Node.Index = undefined;
+        const proto = tree.fullFnProto(&buffer, member) orelse continue;
+        try read_function(arena, tree, proto, container.holder, found);
     }
 }
 
@@ -106,6 +117,13 @@ pub fn container_members(arena: Allocator, tree: *const Ast, node: Ast.Node.Inde
 fn read_function(arena: Allocator, tree: *const Ast, proto: Ast.full.FnProto, holder: []const u8, found: *std.ArrayList(Function)) Allocator.Error!void {
     if (proto.visib_token == null) return;
     const name_token = proto.name_token orelse return;
+    try read_named(arena, tree, proto, holder, tree.tokenSlice(name_token), found);
+}
+
+/// Appends the parameters of `proto` under the name `name` when it has a `comptime` or an
+/// `anytype` parameter. A public declaration that names the function gives the name, so the
+/// function itself need not be `pub` (decision 41).
+pub fn read_named(arena: Allocator, tree: *const Ast, proto: Ast.full.FnProto, holder: []const u8, name: []const u8, found: *std.ArrayList(Function)) Allocator.Error!void {
     var names: std.ArrayList([]const u8) = .empty;
     var params: std.ArrayList(Param) = .empty;
     var generic = false;
@@ -119,7 +137,7 @@ fn read_function(arena: Allocator, tree: *const Ast, proto: Ast.full.FnProto, ho
         try names.append(arena, if (is_comptime or read.kind == .any) name_of(tree, param) else "");
     }
     if (!generic) return;
-    try found.append(arena, .{ .holder = holder, .name = tree.tokenSlice(name_token), .params = params.items });
+    try found.append(arena, .{ .holder = holder, .name = name, .params = params.items });
 }
 
 fn name_of(tree: *const Ast, param: Ast.full.FnProto.Param) []const u8 {
@@ -173,12 +191,15 @@ fn index_of(names: []const []const u8, name: []const u8) ?usize {
 
 const testing = std.testing;
 
-/// The functions that `read_container` finds in `source`, whose `@typeName` is `holder`.
+/// The functions that `read_functions` finds in each container of `source`, whose `@typeName` is
+/// `holder`.
 fn read_source(arena: Allocator, source: [:0]const u8, holder: []const u8) ![]const Function {
     const tree = try arena.create(Ast);
     tree.* = try Ast.parse(arena, source, .zig);
+    var found_containers: std.ArrayList(Container) = .empty;
+    try containers(arena, tree, tree.rootDecls(), holder, 0, &found_containers);
     var found: std.ArrayList(Function) = .empty;
-    try read_container(arena, tree, tree.rootDecls(), holder, 0, &found);
+    for (found_containers.items) |container| try read_functions(arena, tree, container, &found);
     return found.items;
 }
 
@@ -190,7 +211,7 @@ fn expect_params(expected: []const Param, function: Function) !void {
     }
 }
 
-test "read_container reads each shape of a dependent parameter, and skips a function that is not generic" {
+test "read_functions reads each shape of a dependent parameter, and skips a function that is not generic" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const found = try read_source(arena_state.allocator(),
@@ -213,7 +234,7 @@ test "read_container reads each shape of a dependent parameter, and skips a func
     }, found[1]);
 }
 
-test "read_container names the type of a parameter that a later comptime type parameter shapes" {
+test "read_functions names the type of a parameter that a later comptime type parameter shapes" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const found = try read_source(arena_state.allocator(),
@@ -228,7 +249,7 @@ test "read_container names the type of a parameter that a later comptime type pa
     try expect_params(&.{ .{ .kind = .any }, .{ .kind = .other } }, found[2]);
 }
 
-test "read_container enters each public type, to the depth of the walk" {
+test "containers gives each public type, to the depth of the walk" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const found = try read_source(arena_state.allocator(),

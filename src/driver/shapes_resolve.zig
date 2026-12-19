@@ -176,6 +176,88 @@ pub fn type_name(arena: Allocator, file: File) Allocator.Error!?[]const u8 {
     return relative;
 }
 
+/// A function that a declaration names: the tree of its file, and the node of its prototype.
+pub const Named = struct {
+    tree: *const Ast,
+    node: Ast.Node.Index,
+};
+
+/// The function that `node`, the value of a declaration of a container of `target`'s file whose
+/// members are `members`, names, or null (decision 41). The value names a function through a name
+/// of the container or of its file, a field access or an `@import`.
+pub fn named_function(sources: *Sources, target: Target, members: []const Ast.Node.Index, node: Ast.Node.Index) Allocator.Error!?Named {
+    const tree = try sources.tree(target.path) orelse return null;
+    return function_of(sources, .{ .path = target.path, .root = target.root }, tree, members, node, 0);
+}
+
+/// A container of a file: the file, its tree and the members of the container.
+const Scope = struct {
+    file: File,
+    tree: *const Ast,
+    members: []const Ast.Node.Index,
+};
+
+fn function_of(sources: *Sources, file: File, tree: *const Ast, members: []const Ast.Node.Index, node: Ast.Node.Index, depth: usize) Allocator.Error!?Named {
+    if (depth == follow_depth_max) return null;
+    const scope: Scope = .{ .file = file, .tree = tree, .members = members };
+    switch (tree.nodeTag(node)) {
+        .identifier => {
+            const name = tree.tokenSlice(tree.nodeMainToken(node));
+            return member_named(sources, scope_declaring(scope, name), name, depth);
+        },
+        .field_access => {
+            const lhs, const name_token = tree.nodeData(node).node_and_token;
+            const outer = try scope_of(sources, scope, lhs, depth + 1) orelse return null;
+            return member_named(sources, outer, tree.tokenSlice(name_token), depth + 1);
+        },
+        else => return null,
+    }
+}
+
+/// The scope whose declaration a name of `scope` names: `scope` when it declares the name, and the
+/// top level of its file otherwise. sapo reads no container between the two.
+fn scope_declaring(scope: Scope, name: []const u8) Scope {
+    if (member_function(scope.tree, scope.members, name) != null) return scope;
+    if (member_init(scope.tree, scope.members, name) != null) return scope;
+    return .{ .file = scope.file, .tree = scope.tree, .members = scope.tree.rootDecls() };
+}
+
+/// The function `name` among the members of `scope`, or the function that the value of its
+/// declaration names, or null.
+fn member_named(sources: *Sources, scope: Scope, name: []const u8, depth: usize) Allocator.Error!?Named {
+    if (member_function(scope.tree, scope.members, name)) |node| return .{ .tree = scope.tree, .node = node };
+    const init = member_init(scope.tree, scope.members, name) orelse return null;
+    return function_of(sources, scope.file, scope.tree, scope.members, init, depth + 1);
+}
+
+/// The container that `node` names: a container that the file declares by a name of `scope` or of
+/// the file, or a module that `follow` finds, or null.
+fn scope_of(sources: *Sources, scope: Scope, node: Ast.Node.Index, depth: usize) Allocator.Error!?Scope {
+    if (scope.tree.nodeTag(node) == .identifier) {
+        const name = scope.tree.tokenSlice(scope.tree.nodeMainToken(node));
+        const init = member_init(scope.tree, scope.members, name) orelse member_init(scope.tree, scope.tree.rootDecls(), name);
+        if (init) |value| {
+            if (shapes_read.container_members(sources.arena, scope.tree, value)) |members| {
+                return .{ .file = scope.file, .tree = scope.tree, .members = members };
+            }
+        }
+    }
+    const outer = try follow(sources, scope.file, scope.tree, node, depth) orelse return null;
+    const outer_tree = try sources.tree(outer.path) orelse return null;
+    return .{ .file = .{ .path = outer.path, .root = outer.root }, .tree = outer_tree, .members = outer.members };
+}
+
+/// The node of the function `name` among `members`, or null.
+fn member_function(tree: *const Ast, members: []const Ast.Node.Index, name: []const u8) ?Ast.Node.Index {
+    for (members) |member| {
+        var buffer: [1]Ast.Node.Index = undefined;
+        const proto = tree.fullFnProto(&buffer, member) orelse continue;
+        const name_token = proto.name_token orelse continue;
+        if (std.mem.eql(u8, tree.tokenSlice(name_token), name)) return member;
+    }
+    return null;
+}
+
 const testing = std.testing;
 
 fn test_sources(arena: Allocator) Sources {
@@ -214,6 +296,80 @@ test "targets follows each set to its module: a file, std, an import, an alias a
     try expect_holders(&.{ "sub.bytes", "mem", "codec", "sub.bytes.Counter", "mem.Allocator" }, found.items);
     try testing.expectEqualStrings("/zig/lib/std/std.zig", found.items[1].root);
     try testing.expectEqual(1, found.items[3].members.len);
+}
+
+/// The name of the function that the declaration `name` of the container `holder` of `/p/m.zig`
+/// names, or null. `holder` is "" for the top level of the file.
+fn test_named(sources: *Sources, holder: []const u8, name: []const u8) !?[]const u8 {
+    const tree = (try sources.tree("/p/m.zig")).?;
+    const members = if (holder.len == 0) tree.rootDecls() else shapes_read.container_members(sources.arena, tree, member_init(tree, tree.rootDecls(), holder).?).?;
+    const init = member_init(tree, members, name).?;
+    const target: Target = .{ .path = "/p/m.zig", .root = "/p/m.zig", .members = tree.rootDecls(), .holder = "m" };
+    const named = try named_function(sources, target, members, init) orelse return null;
+    var buffer: [1]Ast.Node.Index = undefined;
+    const proto = named.tree.fullFnProto(&buffer, named.node).?;
+    return named.tree.tokenSlice(proto.name_token.?);
+}
+
+test "named_function follows a name, a field access and an import to a function" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    var sources = test_sources(arena_state.allocator());
+    try sources.hold("/p/m.zig",
+        \\const parts = @import("parts.zig");
+        \\const Inner = struct { fn add(x: anytype) void {} };
+        \\pub const first = pick;
+        \\fn pick(x: anytype) void {}
+        \\pub const count = parts.count;
+        \\pub const mid = @import("parts.zig").middle;
+        \\pub const deep = parts.Deep.inner;
+        \\pub const plus = Inner.add;
+        \\pub const again = first;
+        \\pub const Box = struct {
+        \\    pub const put = pick;
+        \\    pub const take = take_box;
+        \\    fn take_box(x: anytype) void {}
+        \\    const Part = struct { fn grab(x: anytype) void {} };
+        \\    pub const grab = Part.grab;
+        \\};
+    );
+    try sources.hold("/p/parts.zig",
+        \\pub fn count(x: anytype) void {}
+        \\pub const middle = halve;
+        \\fn halve(x: anytype) void {}
+        \\pub const Deep = struct { pub fn inner(x: anytype) void {} };
+    );
+    try testing.expectEqualStrings("pick", (try test_named(&sources, "", "first")).?);
+    try testing.expectEqualStrings("count", (try test_named(&sources, "", "count")).?);
+    try testing.expectEqualStrings("halve", (try test_named(&sources, "", "mid")).?);
+    try testing.expectEqualStrings("inner", (try test_named(&sources, "", "deep")).?);
+    try testing.expectEqualStrings("add", (try test_named(&sources, "", "plus")).?);
+    try testing.expectEqualStrings("pick", (try test_named(&sources, "", "again")).?);
+    try testing.expectEqualStrings("pick", (try test_named(&sources, "Box", "put")).?);
+    try testing.expectEqualStrings("take_box", (try test_named(&sources, "Box", "take")).?);
+    try testing.expectEqualStrings("grab", (try test_named(&sources, "Box", "grab")).?);
+}
+
+test "named_function gives null for a value that names no function, and stops a cycle" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    var sources = test_sources(arena_state.allocator());
+    try sources.hold("/p/m.zig",
+        \\const Inner = struct { fn add(x: anytype) void {} };
+        \\pub const number = 3;
+        \\pub const kind = Inner;
+        \\pub const call = make();
+        \\pub const method = Make(u8).parse;
+        \\pub const lost = @import("missing.zig").gone;
+        \\pub const a = b;
+        \\pub const b = a;
+        \\pub const c = d.c;
+        \\const d = struct { const c = e.c; };
+        \\const e = struct { const c = d.c; };
+    );
+    for ([_][]const u8{ "number", "kind", "call", "method", "lost", "a", "c" }) |name| {
+        try testing.expectEqual(null, try test_named(&sources, "", name));
+    }
 }
 
 test "type_name gives the stem of a root file and the path of another file from its directory" {

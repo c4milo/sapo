@@ -2106,8 +2106,8 @@ What the build does:
 
 ## 41. Shapes through aliases and imports (2026-12-19)
 
-**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
-of it is built yet.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Built on
+2026-12-19, as "What the build does" at the end of this entry says.
 
 Decision 34 reads the shape of each parameter of a generic function from the source of the set's
 module. It reads each function that a container declares with `fn`. A module can also name a
@@ -2193,3 +2193,24 @@ The rulings asked:
    the name that `fn` declares, when the module declares it. `std.mem`'s proofs then take
    `findScalar`, and the proof of `std.ascii.indexOfIgnoreCasePosLinear` becomes
    `automatic_findIgnoreCasePosLinear`. That changes a name in the report, a breaking change.
+
+What the build does:
+
+- `sapo shapes` reads each public declaration of the module, and of each public type of the
+  module to `types_depth_max` (ruling 2). When the value names a function, the step writes that
+  function's parameters under the name of the declaration and the holder of its container. It
+  reads the function whether or not it is `pub` (ruling 3).
+- The step follows a name, a field access and an `@import`, to `follow_depth_max` steps
+  (ruling 1). It looks up a name in the container of the declaration, and then at the top level
+  of the file. A name that only a container between the two declares names no function. A field
+  access of a container that the file declares, as `Inner.add`, reads that container.
+- The walk and the names of the proofs stay as they are (ruling 4).
+- On the census of the 10 modules of std, the step wrote the same 306 entries as the spike. So
+  the census gives 254 proofs and 165 skips, as above.
+- In `examples/aliases.zig`, a set with `.types = &.{u8}` proves 4 functions that its module
+  names with declarations. One is a function of the same file that is not `pub`. Two are
+  functions of another file, through a declaration and through an `@import`. One is `Range.has`
+  of a type. `automatic_midpoint_u8` fails at `[integer_overflow]`, and the other 3 are PROVED.
+- On 4 x86-64 cores, with an empty cache of results, four runs of `zig build examples` took
+  113.4 s to 121.1 s. At the commit before the build, a run took 124.2 s. The build adds 8
+  proofs: the 4 of `examples/aliases.zig`, for each architecture.

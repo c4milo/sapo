@@ -110,7 +110,7 @@ does not compile counts as neither.
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
   jumps, `rewrite.zig` writes the C that CBMC reads, `shapes.zig` runs `sapo shapes`, which
   writes the shapes of the generic functions of each set's module, `shapes_resolve.zig` finds the
-  file of each set's module, `shapes_read.zig` reads the parameters of its generic functions,
+  file of each set's module and the function that a declaration names, `shapes_read.zig` reads the parameters of its generic functions,
   `c_text.zig` reads functions and statements from the C, `loops.zig` finds a function's loops
   and the locals they write, `purity.zig` checks that `holds` writes only its own locals, `invariants.zig` makes the loop contracts and
   `invariants_json.zig` writes them, `contract_check.zig` writes the C contract of a function,
@@ -140,8 +140,10 @@ does not compile counts as neither.
   automatic proofs of the generic functions of `examples/generic_items.zig`,
   `examples/vacuous.zig` shows vacuous proofs, with the module `examples/vacuous_levels.zig`,
   `examples/automatic_contracts.zig` shows contracts in a set, with the module
-  `examples/automatic_contracts_buffers.zig`, and `examples/sentinel.zig` shows pointers with a
-  sentinel, with the module `examples/sentinel_strings.zig`.
+  `examples/automatic_contracts_buffers.zig`, `examples/sentinel.zig` shows pointers with a
+  sentinel, with the module `examples/sentinel_strings.zig`, and `examples/aliases.zig` shows
+  functions that a module names through declarations, with the modules
+  `examples/aliases_names.zig` and `examples/aliases_parts.zig`.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

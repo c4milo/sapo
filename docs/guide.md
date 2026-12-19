@@ -11,6 +11,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Types that state their values](#types-that-state-their-values)
 - [Methods of a type](#methods-of-a-type)
 - [Generic functions](#generic-functions)
+- [Functions named through declarations](#functions-named-through-declarations)
 - [Pointers with a sentinel](#pointers-with-a-sentinel)
 - [Stubs and contracts](#stubs-and-contracts)
 - [Contracts in a set](#contracts-in-a-set)
@@ -496,8 +497,62 @@ sapo: automatic_prefix_2_i16: PROVED in 0.35 s, 54 checks, 39 MiB
   module of `.imports`, a module of the standard library such as `std.mem`, or a type that one of
   them declares. For a type that the proof file declares, it finds no shapes, and the set skips
   each generic function of the type.
-- A function that the module names from another file, as `pub const gcd =
-  @import("math/gcd.zig").gcd;`, gets no shapes, and the set skips it.
+- A function that the module names through a declaration, as `pub const gcd =
+  @import("math/gcd.zig").gcd;`, takes the shapes of the function that the declaration names, as
+  [Functions named through declarations](#functions-named-through-declarations) says.
+
+## Functions named through declarations
+
+A module can name a function with a declaration in place of `fn`. The build follows the
+declaration to the function, and reads the shape of each parameter there (decision 41). The module
+of the example names three functions this way
+([`examples/aliases_names.zig`](../examples/aliases_names.zig)):
+
+```zig
+/// The first item of `items`, or null when it holds none. The function is private, and this public
+/// declaration names it.
+pub const first_or_null = firstOrNull;
+
+fn firstOrNull(comptime T: type, items: []const T) ?T {
+    if (items.len == 0) return null;
+    return items[0];
+}
+
+/// The count of the items of `items` that equal `value`, from the file of `parts`.
+pub const count = parts.count;
+
+/// The value halfway between `low` and `high`, from the same file, through its `@import`.
+pub const midpoint = @import("aliases_parts.zig").midpoint;
+```
+
+A set with `.types = &.{u8}` proves each one, and `Range.has` of the same file
+([`examples/aliases.zig`](../examples/aliases.zig)):
+
+```text
+sapo: automatic_first_or_null_u8: PROVED in 0.46 s, 51 checks, 37 MiB
+sapo: automatic_count_u8: PROVED in 0.51 s, 62 checks, 39 MiB
+sapo: automatic_midpoint_u8: FAILED in 0.37 s, 37 checks, 38 MiB
+examples/aliases_parts.zig:15:17: error: [integer_overflow] integer overflow
+    input u8 = 128 (0x80) at argument 2 of midpoint(u8)
+    input u8 = 129 (0x81) at argument 3 of midpoint(u8)
+    in midpoint at examples/aliases_parts.zig:15
+sapo: automatic_Range_has_u8: PROVED in 0.37 s, 73 checks, 37 MiB
+```
+
+- The build follows a name, a field access and an `@import`, for up to 32 steps
+  (`follow_depth_max`). It does not follow a call, as in `pub const parse = Parser(u8).parse;`. A
+  generic function that such a declaration names gets no shapes, and the set skips it.
+- It reads the declarations of the module, and of each public type of the module to the depth of
+  the walk. `Range.has` is a declaration of the type `Range`.
+- The build looks up a name of a type in the type, and then at the top level of its file. It reads
+  no container between the two.
+- The function can be private, as `firstOrNull` is. The proof takes the name of the public
+  declaration, so it is `automatic_first_or_null_u8`.
+- When two public declarations name one function, the set proves it once, under the first name in
+  the module (decision 31). `std.mem` declares `pub const indexOfScalar = findScalar;` before
+  `pub fn findScalar`, so its proof is `automatic_indexOfScalar_u8`.
+- Sets over 10 modules of std gave 254 proofs in place of 223 with this step. The census is in
+  decision 41.
 
 ## Pointers with a sentinel
 
