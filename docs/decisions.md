@@ -1390,7 +1390,8 @@ What the build does:
 
 ## 35. Instances that Zig refuses (2026-12-19)
 
-**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
+of it is built yet.
 
 Decision 34 gives each `comptime` type parameter and each `anytype` parameter each type of
 `.types`, and the user excludes each instance that Zig refuses. Zig stops the proof build at the
