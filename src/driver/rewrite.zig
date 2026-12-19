@@ -12,7 +12,8 @@ const assembly = @import("assembly.zig");
 const lines = @import("lines.zig");
 const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
-const call_marker = @import("report_place.zig").call_marker;
+const report_place = @import("report_place.zig");
+const call_marker = report_place.call_marker;
 
 /// The bodies of the functions that sapo.zig declares `extern`, and of the builtins of zig.h that
 /// CBMC has no body for. CBMC takes the value of a local that the code never sets as any value,
@@ -193,12 +194,14 @@ const Rewriter = struct {
 
     /// Puts the reach check of the call of an automatic proof on the line of its mark, once a
     /// statement after the mark calls a Zig function: the function that the proof calls, since
-    /// sapo calls it inline right after the mark (decision 38). The check adds no line, so each
-    /// `#line` still holds.
+    /// sapo calls it inline right after the mark (decision 38), or after the step of its contract
+    /// that comes first (decision 39). The check adds no line, so each `#line` still holds.
     fn follow_call_mark(rewriter: *Rewriter, statement: []const u8) !void {
         const mark = rewriter.call_mark orelse return;
         const callee = called_function(statement) orelse return;
-        if (try rewriter.locator.of_c_name(callee) == null) return;
+        const function = try rewriter.locator.of_c_name(callee) orelse return;
+        // The proof calls a step of a contract before the function under the contract.
+        if (report_place.is_contract_step(function)) return;
         try rewriter.insert_reach_call(mark, callee);
     }
 
@@ -409,6 +412,7 @@ test "rewrite puts the reach check of an automatic proof on its mark, with the f
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "demo.zig", .data = "pub fn add(a: u32, b: u32) u32 {\n    return a +% b;\n}\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "sapo_contract.zig", .data = "fn before_call(a: u32) void {\n    _ = a;\n}\n" });
     var locator: Locator = try .init(arena, testing.io, &.{try tmp.dir.realPathFileAlloc(testing.io, ".", arena)});
     const c_text =
         \\#define sapo_automatic_Marker_0_call__2 sapo_argument_0
@@ -425,12 +429,19 @@ test "rewrite puts the reach check of an automatic proof on its mark, with the f
         \\ sapo_automatic_Marker_0_call__2();
         \\ return;
         \\}
+        \\void sapo_automatic_Entry_c__7(void) {
+        \\ sapo_automatic_Marker_0_call__2();
+        \\ sapo_contract_before_call__8(t1);
+        \\ t5 = demo_add__5(t1, t1);
+        \\}
     ;
     const output = try rewrite(arena, &locator, c_text, "out.c", &.{});
-    try testing.expectEqual(2, output.checks_rewritten);
+    try testing.expectEqual(3, output.checks_rewritten);
     try testing.expectEqual(1, std.mem.count(u8, output.text, "\n sapo_automatic_Marker_0_call__2(); __CPROVER_assert(0, \"reach_call|0|demo_add__5\");\n goto zig_block_2;\n"));
     try testing.expectEqual(1, std.mem.count(u8, output.text, "\n sapo_automatic_Marker_0_call__2(); __CPROVER_assert(0, \"reach_call|0|\");\n return;\n}\n"));
-    try testing.expectEqual(2, std.mem.count(u8, output.text, "reach_call|"));
+    // A step of a contract comes before the function under the contract (decision 39).
+    try testing.expectEqual(1, std.mem.count(u8, output.text, "call__2(); __CPROVER_assert(0, \"reach_call|0|demo_add__5\");\n sapo_contract_before_call__8(t1);\n"));
+    try testing.expectEqual(3, std.mem.count(u8, output.text, "reach_call|"));
 }
 
 test "rewrite compares the addresses of the pointer parameters and locals of each function" {

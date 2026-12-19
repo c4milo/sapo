@@ -10,8 +10,9 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Automatic proofs](#automatic-proofs)
 - [Types that state their values](#types-that-state-their-values)
 - [Methods of a type](#methods-of-a-type)
-- [Stubs and contracts](#stubs-and-contracts)
 - [Generic functions](#generic-functions)
+- [Stubs and contracts](#stubs-and-contracts)
+- [Contracts in a set](#contracts-in-a-set)
 - [Loop invariants](#loop-invariants)
 - [Vacuous proofs](#vacuous-proofs)
 - [Line coverage](#line-coverage)
@@ -194,9 +195,9 @@ proof calls its function once, and fails where a check of the function can fail.
 automatic proofs in a proof file ([`examples/automatic.zig`](../examples/automatic.zig)):
 
 ```zig
-/// A proof of each public function of `automatic_bytes.zig` but `at`, whose index the caller
-/// keeps below the length.
-pub const bytes = sapo.automatic(@import("automatic_bytes.zig"), .{ .exclude = &.{"at"} });
+/// A proof of each public function of `automatic_bytes.zig`. The proof of `at` assumes the
+/// `requires` of its contract, and checks its `ensures`.
+pub const bytes = sapo.automatic(bytes_module, .{ .contracts = &.{at_contract.checked} });
 ```
 
 The module holds this function, whose sum overflows
@@ -236,8 +237,9 @@ examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow
 - An error that the function returns is a result, and not a failure.
 - A type can state its rule and make its own values, as
   [Types that state their values](#types-that-state-their-values) shows.
-- A failed automatic proof fails the run, as each other proof does. Exclude a function whose caller
-  must meet a precondition, and write its proof with the `sapo.assume` that states it.
+- A failed automatic proof fails the run, as each other proof does. Give a function whose caller
+  must meet a precondition a contract in `.contracts`, as [Contracts in a set](#contracts-in-a-set)
+  shows. The contract of `at` holds its index below the length.
 - The replay test of a failure calls `bytes.proof("average")`.
 - The proof of `sealed` in the example finds a leak. In this run, its first allocation succeeds
   and the second fails, as the inputs of `sapo.allocator` at the lines of their calls show:
@@ -258,6 +260,7 @@ The options of `sapo.automatic`:
 | `.unwind` | 8 | The most passes of each loop. Null lets CBMC unroll each loop until it ends. |
 | `.slice_len_max` | 4 | The most elements of each slice that a proof gives a function. |
 | `.exclude` | none | The paths of the functions that take no proof, with each alias of them, such as `average`, `Counter.add` or `last(i16)`. The path of a type excludes each function of the type. A path that the module does not declare is a compile error, and so is an instance that the set does not make. |
+| `.contracts` | none | The contracts of functions of the set, each as `<contract>.checked`. The proof of such a function checks its contract, as [Contracts in a set](#contracts-in-a-set) shows. |
 | `.types` | `u8` | The types of each `comptime` type parameter and each `anytype` parameter of a generic function. |
 | `.types_of` | none | The path of a generic function and its types, in place of `.types`, such as `.{ "last", &.{u8} }`. |
 | `.solver`, `.memory_mib`, `.object_bits` | as for a proof | The options of each proof of the set, as [Options of a proof](#options-of-a-proof) gives them. |
@@ -269,7 +272,9 @@ proofs and skipped 2 functions, whose parameters are `[*:0]const u8`. The 27 pro
 all, on a machine of 4 x86-64 cores, with CBMC 6.11.0 and MiniSat. 24 proofs passed, and 3 failed:
 
 - `lowerString` and `upperString` fail at the `std.debug.assert` of their precondition,
-  `output.len >= ascii_string.len`. Exclude each one, or write its proof with that assume.
+  `output.len >= ascii_string.len`. Give each one a contract that requires it, or exclude it. With
+  a contract of each one that also states `modifies` and the length of the result, both proofs
+  passed, and so did 26 of the 27.
 - `findIgnoreCasePosLinear` overflows at `haystack.len - needle.len` when `needle` is longer
   than `haystack`. The proof takes the name of the deprecated alias that std declares first,
   `indexOfIgnoreCasePosLinear`.
@@ -575,6 +580,64 @@ pub const proof_search_with_midpoint_contract_options: sapo.Options = .{
 - A proof calls the contract's `check` once. A second call fails as `[contract]`.
 - sapo cannot check a contract of a recursive function.
 - The clauses run in Zig and must not write memory. sapo does not check that.
+- An automatic set can check a contract too, as [Contracts in a set](#contracts-in-a-set) shows.
+
+## Contracts in a set
+
+An automatic proof calls its function with each value of its arguments. A function whose caller
+must meet a precondition then fails where its callers keep it from failing. Give the set the
+contract of the function in `.contracts`
+([`examples/automatic_contracts.zig`](../examples/automatic_contracts.zig)):
+
+```zig
+/// `last` gives the last byte. Its `ensures` finds the slip of the module.
+const last_contract = sapo.Contract(buffers.last, struct {
+    pub fn requires(items: []const u8) bool {
+        return items.len > 0;
+    }
+    pub fn ensures(result: u8, items: []const u8) bool {
+        return result == items[items.len - 1];
+    }
+});
+```
+
+```zig
+/// A proof of each function of `automatic_contracts_buffers.zig` under its contract.
+pub const set = sapo.automatic(buffers, .{
+    .contracts = &.{ copy_contract.checked, last_contract.checked, header_contract.checked },
+});
+```
+
+The proof of a function with a contract assumes `requires`, and calls the function. Then it checks
+`ensures` and `modifies`, as the contract's `check` does. Last, it checks the rule of each value
+that the call can change, and frees a slice that the function returns, as each automatic proof
+does. The `ensures` of `last` finds the slip of the module, at the line of the function:
+
+```text
+sapo: automatic_last: FAILED in 1.20 s, 40 checks, 100 MiB
+examples/automatic_contracts_buffers.zig:17: error: [ensures] the result meets the ensures of the contract
+    input u8 (4 values) = 26 1b 39 19 at argument 1 of last
+    input u64 = 4 (0x4) at argument 1 of last
+```
+
+- `.contracts` takes each contract as `<contract>.checked`, as the option `.contract` of a proof
+  takes it. The contracts stay in the proof file, so the module needs no sapo.
+- A `requires` that no input of the set meets makes the proof fail as `VACUOUS`. The proof assumes
+  `requires` before the reach check of its call. A `.slice_len_max` that is too small for a
+  `requires` does this. A header is 8 bytes, and the set gives slices of 4 bytes at most:
+
+  ```text
+  sapo: automatic_header_sum: VACUOUS in 0.64 s, 41 checks, 47 MiB
+  examples/automatic_contracts_buffers.zig:22: error: [reach] no input reaches the call of header_sum
+  ```
+
+- The set checks each contract of `.contracts`, so the other proofs of the file may use its stub.
+  The example's `proof_copy_into_a_frame` uses the stub of `copy`.
+- A method takes a contract as a function does: `sapo.Contract(Counter.add, ...)`.
+- A contract of a function that the set does not prove is a compile error. So is the contract of a
+  function that `.exclude` names or that takes no proof, and a second contract of one function.
+- An instance of a generic function takes no contract, since `sapo.Contract` takes one function.
+  The set proves each instance with a plain call.
 
 ## Loop invariants
 

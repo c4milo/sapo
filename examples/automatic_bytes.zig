@@ -25,8 +25,8 @@ pub fn duplicate(allocator: std.mem.Allocator, bytes: []const u8) std.mem.Alloca
     return allocator.dupe(u8, bytes);
 }
 
-/// The byte at `index`. The caller gives an index below `bytes.len`, so the proof file
-/// excludes this function.
+/// The byte at `index`. The caller gives an index below `bytes.len`, which the contract of the
+/// proof file states.
 pub fn at(bytes: []const u8, index: usize) u8 {
     return bytes[index];
 }

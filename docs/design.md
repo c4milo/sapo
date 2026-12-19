@@ -38,7 +38,8 @@
   unwind=<n|null> should_fail=<true|false> reach_checks=<true|false> solver=<name|null>
   memory_mib=<n|null> object_bits=<n|null> stubs=<n> invariants=<loop>/<values>/<modifies>;...
   contract=<n|null> namespace=<proofs|>`. `contract` gives the count of the places of the
-  contract that the proof checks (§9). `reach_checks` is the option of decision 38.
+  contract that the proof checks (§9), also for an automatic proof (decision 39). `reach_checks`
+  is the option of decision 38.
   `sapo.manifest` writes it at compile time. `namespace` is empty for a proof of the file itself.
 - `src/root.zig` exports each proof as a C function `sapo_<name>`, so the C keeps it and CBMC can
   start there.
@@ -127,8 +128,15 @@
   []const T)` is argument 2.
 - The driver writes the reach check of the call after the statement that calls
   `sapo_argument_0`, by the C name that its `#define` names (§3, decision 38). The check names
-  the next function that the statements call and that the locator maps: the function that the
-  proof calls.
+  the next function that the statements call and that the locator maps, other than a step of a
+  contract: the function that the proof calls.
+- The proof of a function whose contract the set lists in `.contracts` assumes the contract's
+  `requires` before it calls `sapo_argument_0` (decision 39). So a `requires` that no input meets
+  makes the proof vacuous. It then calls `before_call` of `sapo.Contract`, the function, and
+  `after_call`, which hold the steps of `check` (§9). The proof root exports the pointers of the
+  contract, as for a proof with `.contract`. `src/sapo_automatic_contract.zig` refuses at compile
+  time a contract of a function that the set does not prove, excludes or skips, and a second
+  contract of one function.
 - After the call, an automatic proof checks the rule of each value that the call can change. The
   check calls an extern whose name is `sapo_invariant_` and the message in hexadecimal, as
   `sapo.assert` does (decision 32).
@@ -435,11 +443,16 @@ that a proof has checked (decision 15).
   that it calls, against the places that the global held when the call started.
 - The report puts a failed `requires` or `ensures` at the first call on the trail outside the file
   of the clause. A proof with stubs prints no replay, since a native test cannot apply them.
+- In an automatic proof, the report puts a failed `ensures` at the line of the function under the
+  contract, as it puts a rule of a type: the first function after `sapo_argument_0` that the
+  proof calls itself, other than a step of the contract. A trail leaves out `before_call` and
+  `after_call` of `sapo_contract.zig`, since they are sapo's code (decision 39).
 - `sapo.Contract` and the proof file refuse at compile time: a spec with no clause, a public
   declaration other than `requires`, `ensures`, `modifies` and `old`, a clause with the wrong
   parameters or result, a place that is not a mutable pointer or slice, more than 16 places, `old`
   without `ensures`, two stubs of one function in one proof, the stub of a contract that no proof
-  of the file checks, and a function that is generic, inline or has more than 8 parameters.
+  of the file checks, and a function that is generic, inline or has more than 8 parameters. A
+  contract that an automatic set checks counts as checked (decision 39).
 - The report names DFCC's checks of a function contract: `[modifies]` for a write outside the
   places, and `[contract]` for a second call of the function in one proof, or a recursive call.
 

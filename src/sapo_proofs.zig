@@ -115,14 +115,24 @@ fn check_stubs(comptime Proofs: type, comptime name: []const u8, comptime stubs:
             if (earlier.original == stub.original) @compileError("sapo: proof " ++ name ++ " stubs one function twice");
         }
         const check = stub.contract orelse continue;
-        var checked = false;
-        for (proof_names(Proofs)) |other| {
-            const contract = proof_options(Proofs, other).contract orelse continue;
-            checked = checked or contract.check == check;
-        }
-        if (!checked) @compileError("sapo: proof " ++ name ++ " stubs a contract that no proof of the file " ++
+        if (!checks_contract(Proofs, check)) @compileError("sapo: proof " ++ name ++ " stubs a contract that no proof of the file " ++
             "checks; give the proof that calls its check the option .contract");
     }
+}
+
+/// Whether a proof of `Proofs` checks the contract whose `check` is `check`: a proof with the
+/// option `.contract`, or the automatic set that lists it in `.contracts` (decision 39).
+fn checks_contract(comptime Proofs: type, comptime check: *const anyopaque) bool {
+    for (proof_names(Proofs)) |other| {
+        const contract = proof_options(Proofs, other).contract orelse continue;
+        if (contract.check == check) return true;
+    }
+    for (sapo_automatic_manifest.sets(Proofs)) |set| {
+        for (@field(Proofs, set).sapo_automatic_options.contracts) |contract| {
+            if (contract.check == check) return true;
+        }
+    }
+    return false;
 }
 
 /// Exports each proof of `File` as a C function named `sapo_<proof>`, the entry CBMC starts at.
@@ -162,8 +172,9 @@ fn export_stubs(comptime name: []const u8, comptime stubs: []const sapo.Stub) vo
 }
 
 /// Exports a pointer to the function under the contract that the proof checks, and to its places
-/// when it has some, so that the driver finds their C names.
-fn export_contract(comptime name: []const u8, comptime contract: sapo.ContractCheck) void {
+/// when it has some, so that the driver finds their C names. An automatic proof with a contract
+/// exports them too (decision 39).
+pub fn export_contract(comptime name: []const u8, comptime contract: sapo.ContractCheck) void {
     // A struct of its own for each proof, as `export_stubs` makes for each stub.
     const Pointers = struct {
         const export_suffix = name;

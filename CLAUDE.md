@@ -88,6 +88,8 @@ does not compile counts as neither.
   `sapo_automatic_manifest.zig` writes their lines of the manifest and exports them,
   `sapo_automatic_generic.zig` makes the instances of each generic function in the walk,
   `sapo_automatic_instance.zig` plans and calls each instance from the shapes of its parameters,
+  `sapo_automatic_contract.zig` finds the contract of each function of a set and refuses one that
+  the set does not check,
   and `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type.
   `sapo_tables_empty.zig` is the file of the imports `sapo_shapes` and `sapo_refusals` of the
   library's tests.
@@ -135,8 +137,10 @@ does not compile counts as neither.
   `examples/type_values.zig` shows the types of `examples/type_values_ranges.zig`, which state
   how sapo makes their values, `examples/type_methods.zig` shows automatic proofs of the
   methods of the types of `examples/type_methods_counters.zig`, `examples/generic.zig` shows
-  automatic proofs of the generic functions of `examples/generic_items.zig`, and
-  `examples/vacuous.zig` shows vacuous proofs, with the module `examples/vacuous_levels.zig`.
+  automatic proofs of the generic functions of `examples/generic_items.zig`,
+  `examples/vacuous.zig` shows vacuous proofs, with the module `examples/vacuous_levels.zig`,
+  and `examples/automatic_contracts.zig` shows contracts in a set, with the module
+  `examples/automatic_contracts_buffers.zig`.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

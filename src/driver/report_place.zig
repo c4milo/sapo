@@ -43,6 +43,21 @@ pub fn own(property: cbmc.Property) Place {
 /// (decision 31). The library names it `sapo_argument_0`.
 pub const call_marker = "sapo_argument_0";
 
+/// The file of `sapo.Contract`, and the names of the two steps of a contract that an automatic
+/// proof calls around the function under the contract (decision 39).
+const contract_file = "sapo_contract.zig";
+const contract_steps = [_][]const u8{ "before_call", "after_call" };
+
+/// Whether `function` is a step of a contract that an automatic proof calls around its function.
+/// The report passes over it, as the rewrite does, since it is sapo's code.
+pub fn is_contract_step(function: locate.Function) bool {
+    if (!std.mem.eql(u8, std.fs.path.basename(function.path), contract_file)) return false;
+    for (contract_steps) |name| {
+        if (std.mem.eql(u8, function.name, name)) return true;
+    }
+    return false;
+}
+
 /// The index of the step of `trace` that calls `call_marker`, or null.
 fn marker_step(trace: []const cbmc.Step) ?usize {
     for (trace, 0..) |step, index| {
@@ -78,10 +93,11 @@ pub fn is_type_invariant(property: cbmc.Property) bool {
 /// The place of `property`. A failed `requires` names the line of the function under contract,
 /// and a failed `ensures` names the call to `check`. A check of the allocator names the line of
 /// its caller outside sapo and Zig's standard library, and a leak names the line of the proof.
-/// An automatic proof is sapo's code, so its leak and its check of the rule of a type name the line
-/// of the function that it proves (decisions 31 and 32).
+/// An automatic proof is sapo's code, so its leak, its check of the rule of a type, and a clause
+/// of its contract name the line of the function that it proves (decisions 31, 32 and 39).
 pub fn place_of(locator: *Locator, property: cbmc.Property) !Place {
-    if (is_leak(property) or is_type_invariant(property)) return try proof_place(locator, property.trace) orelse own(property);
+    const automatic_clause = is_clause(property) and marker_step(property.trace) != null;
+    if (is_leak(property) or is_type_invariant(property) or automatic_clause) return try proof_place(locator, property.trace) orelse own(property);
     var buffer: [calls_max]Call = undefined;
     const calls = active_calls(property.trace, &buffer);
     if (is_clause(property)) return clause_place(calls, property.path) orelse own(property);
@@ -184,12 +200,28 @@ fn is_inside(path: []const u8, directory: []const u8) bool {
 }
 
 /// The line of the declaration of the proof: the first function of the trace that is a Zig
-/// function. In an automatic proof, it is the first one after `call_marker`: the function that
-/// the proof proves. A leak fails after the proof returns, and the check of a rule after the
-/// function returns, so the call of the function is not under way there.
+/// function. In an automatic proof, it is the function that the proof proves: the first one after
+/// `call_marker` that the proof calls itself, other than a step of its contract. A leak fails
+/// after the proof returns, and the check of a rule or of `ensures` after the function returns,
+/// so the call of the function is not under way there.
 fn proof_place(locator: *Locator, trace: []const cbmc.Step) !?Place {
-    const start = if (marker_step(trace)) |index| index + 1 else 0;
-    for (trace[start..]) |step| {
+    const marker = marker_step(trace) orelse return try first_function_place(locator, trace);
+    var stack: CallStack = .{};
+    for (trace[0..marker]) |step| stack.follow(step);
+    const depth = stack.calls_len;
+    for (trace[marker..]) |step| {
+        defer stack.follow(step);
+        if (step.kind != .call or stack.calls_len != depth) continue;
+        const function = try locator.of_c_name(step.function) orelse continue;
+        if (is_contract_step(function)) continue;
+        return .{ .path = function.path, .line = function.decl_line, .column = 0 };
+    }
+    return null;
+}
+
+/// The line of the declaration of the first function of `trace` that is a Zig function.
+fn first_function_place(locator: *Locator, trace: []const cbmc.Step) !?Place {
+    for (trace) |step| {
         if (step.kind != .call) continue;
         const function = try locator.of_c_name(step.function) orelse continue;
         return .{ .path = function.path, .line = function.decl_line, .column = 0 };
@@ -323,6 +355,42 @@ test "place_of puts the rule of a type at the function that an automatic proof c
     const loop = failed_property(checks.loop_invariant_check, "/w/loop.zig", 12, "f_count__1", trace[2..]);
     try testing.expect(!is_type_invariant(loop));
     try expect_place(own(loop), try place_of(&locator, loop));
+}
+
+test "place_of puts an ensures of an automatic proof at its function, past the steps of the contract" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var locator: Locator = try .init(arena, testing.io, &.{});
+    const functions = [_]struct { []const u8, locate.Function }{
+        .{ "c_before_call__3", .{ .name = "before_call", .path = "/w/sapo/sapo_contract.zig", .decl_line = 120, .last_line = 122, .source = undefined, .node = undefined } },
+        .{ "spec_old__4", .{ .name = "old", .path = "/w/proofs.zig", .decl_line = 9, .last_line = 11, .source = undefined, .node = undefined } },
+        .{ "buffers_last__5", .{ .name = "last", .path = "/w/buffers.zig", .decl_line = 17, .last_line = 19, .source = undefined, .node = undefined } },
+        .{ "c_after_call__6", .{ .name = "after_call", .path = "/w/sapo/sapo_contract.zig", .decl_line = 124, .last_line = 126, .source = undefined, .node = undefined } },
+    };
+    for (functions) |entry| try locator.functions.put(arena, entry[0], entry[1]);
+    const trace = [_]cbmc.Step{
+        .{ .kind = .call, .function = call_marker, .path = "/w/sapo_automatic.zig", .line = 195 },
+        .{ .kind = .@"return", .function = call_marker, .path = "/w/sapo_automatic.zig", .line = 9 },
+        .{ .kind = .call, .function = "c_before_call__3", .path = "/w/sapo_automatic_contract.zig", .line = 44 },
+        .{ .kind = .call, .function = "spec_old__4", .path = "/w/sapo/sapo_contract.zig", .line = 121 },
+        .{ .kind = .@"return", .function = "spec_old__4", .path = "/w/proofs.zig", .line = 11 },
+        .{ .kind = .@"return", .function = "c_before_call__3", .path = "/w/sapo/sapo_contract.zig", .line = 122 },
+        .{ .kind = .call, .function = "buffers_last__5", .path = "/w/sapo_automatic_contract.zig", .line = 45 },
+        .{ .kind = .@"return", .function = "buffers_last__5", .path = "/w/buffers.zig", .line = 19 },
+        .{ .kind = .call, .function = "c_after_call__6", .path = "/w/sapo_automatic_contract.zig", .line = 46 },
+        .{ .kind = .failure, .function = "c_after_call__6", .path = "/w/sapo/sapo_contract.zig", .line = 125 },
+    };
+    const ensures = failed_property(checks.ensures_check, "/w/sapo/sapo_contract.zig", 125, "c_after_call__6", &trace);
+    try expect_place(.{ .path = "/w/buffers.zig", .line = 17, .column = 0 }, try place_of(&locator, ensures));
+    try testing.expect(is_contract_step(functions[0][1]) and is_contract_step(functions[3][1]));
+    // A function of another name, or in another file, is no step of a contract.
+    var other = functions[0][1];
+    other.name = "check";
+    try testing.expect(!is_contract_step(other) and !is_contract_step(functions[1][1]));
+    other = functions[3][1];
+    other.path = "/w/contract.zig";
+    try testing.expect(!is_contract_step(other));
 }
 
 test "input_place puts an input of the allocator at its caller, and another input at its call" {

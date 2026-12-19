@@ -37,6 +37,10 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "automatic_and_proofs", .error_text = "sapo: the proof file declares the automatic set module outside pub const proofs; keep each proof of the file in the struct" },
     .{ .name = "automatic_twice", .error_text = "sapo.automatic: two sets prove a function named doubled; exclude it from one of them" },
     .{ .name = "automatic_twice_method", .error_text = "sapo.automatic: two sets prove a function named Counter.add; exclude it from one of them" },
+    .{ .name = "automatic_contract_unproved", .error_text = "sapo.automatic: .contracts holds a contract of a function that the set does not prove" },
+    .{ .name = "automatic_contract_excluded", .error_text = "sapo.automatic: .contracts holds the contract of doubled, which .exclude names" },
+    .{ .name = "automatic_contract_refused", .error_text = "sapo.automatic: .contracts holds the contract of length, which takes no proof: sapo makes no argument of type [:0]const u8" },
+    .{ .name = "automatic_contract_twice", .error_text = "sapo.automatic: .contracts holds two contracts of one function" },
     .{ .name = "type_any_signature", .error_text = "sapo: sapo_refused_test.TakesAny.sapo_any must be a function that takes nothing and gives a sapo_refused_test.TakesAny" },
     .{ .name = "type_invariant_signature", .error_text = "sapo: sapo_refused_test.CountsRule.sapo_invariant must be a function that takes a sapo_refused_test.CountsRule or a *const sapo_refused_test.CountsRule and gives a bool" },
     .{ .name = "new_slice_no_bits", .error_text = "sapo.any_new_slice: void has no bits, so it needs no memory" },
@@ -126,10 +130,11 @@ pub const feature_examples = [_]CheckedExample{
     // (decision 31).
     .{
         .file = "examples/automatic.zig",
-        .proofs = 6,
+        .proofs = 7,
         .failed = 2,
         .failures = &.{
             "sapo: automatic_larger_u8: PROVED in ",
+            "sapo: automatic_at: PROVED in ",
             "examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow\n",
             " at argument 1 of average\n",
             " at argument 2 of average\n",
@@ -140,6 +145,23 @@ pub const feature_examples = [_]CheckedExample{
             // The solver chooses which later allocation fails, but each leak needs the first.
             "examples/automatic_bytes.zig:41: error: [leak] the proof ends with memory that it allocated and did not free\n",
             "    input bool = FALSE at examples/automatic_bytes.zig:42\n",
+        },
+    },
+    // Contracts in a set: a failed ensures at the line of its function, with no call of sapo's
+    // after the inputs, a requires that no input meets, and a stub that the set's check allows
+    // (decision 39).
+    .{
+        .file = "examples/automatic_contracts.zig",
+        .proofs = 4,
+        .failed = 2,
+        .failures = &.{
+            "sapo: automatic_copy: PROVED in ",
+            "sapo: proof_copy_into_a_frame: PROVED in ",
+            "examples/automatic_contracts_buffers.zig:17: error: [ensures] the result meets the ensures of the contract\n",
+            " at argument 1 of last\n    replay:",
+            "    sapo.replay(set.proof(\"last\"), &.{",
+            "sapo: automatic_header_sum: VACUOUS in ",
+            "examples/automatic_contracts_buffers.zig:22: error: [reach] no input reaches the call of header_sum\n",
         },
     },
     // Automatic proofs of generic functions: a proof for each choice of the types, with the
@@ -228,6 +250,7 @@ pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: 
     .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_below_high_fails", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
     .{ .file = "examples/private.zig", .test_name = "replay proof_sum_narrow_overflows", .panic = "panic: integer overflow" },
     .{ .file = "examples/automatic.zig", .test_name = "replay automatic_average", .panic = "panic: integer overflow" },
+    .{ .file = "examples/automatic_contracts.zig", .test_name = "replay automatic_last", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
     .{ .file = "examples/type_values.zig", .test_name = "replay automatic_narrow", .panic = "panic: sapo: narrow breaks the invariant of argument 1" },
     .{ .file = "examples/type_methods.zig", .test_name = "replay automatic_Counter_add", .panic = "panic: sapo: Counter.add breaks the invariant of argument 1" },
     .{ .file = "examples/generic.zig", .test_name = "replay automatic_last_u8", .panic = "panic: integer overflow" },
@@ -246,6 +269,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/private.zig",
     "examples/automatic.zig",
     "examples/automatic_bytes.zig",
+    "examples/automatic_contracts.zig",
     "examples/type_values_ranges.zig",
     "examples/type_methods.zig",
     "examples/type_methods_counters.zig",

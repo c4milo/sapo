@@ -8,6 +8,7 @@ const sapo = @import("sapo.zig");
 const sapo_type = @import("sapo_type.zig");
 const sapo_automatic_walk = @import("sapo_automatic_walk.zig");
 const sapo_automatic_generic = @import("sapo_automatic_generic.zig");
+const sapo_automatic_contract = @import("sapo_automatic_contract.zig");
 const proof_build = @import("sapo_replay.zig").proof_build;
 
 /// The prefix of the name of each automatic proof: `automatic_<function>`.
@@ -29,8 +30,11 @@ pub const AutomaticOptions = struct {
     unwind: ?u32 = unwind_default,
     /// The most elements of each slice that a proof gives a function.
     slice_len_max: usize = slice_len_max_default,
-    /// The names of the functions that take no proof, such as a function with a precondition.
+    /// The names of the functions that take no proof.
     exclude: []const []const u8 = &.{},
+    /// The contracts of the functions of the set, each as `<contract>.checked`. The proof of such a
+    /// function assumes its `requires` and checks the rest of it, as `check` does (decision 39).
+    contracts: []const sapo.ContractCheck = &.{},
     /// The SAT solver of each proof, as `sapo.Options.solver` names it.
     solver: ?sapo.Solver = null,
     /// The MiB of memory that CBMC may hold on each proof, as `sapo.Options.memory_mib` sets it.
@@ -83,7 +87,8 @@ pub fn AutomaticWith(comptime Module: type, comptime options: AutomaticOptions, 
         /// a replay test runs.
         pub fn proof(comptime path: []const u8) fn () void {
             const Call = sapo_automatic_generic.Call(Module, options, tables.shapes, path);
-            return Entry(Call, options.slice_len_max, proof_prefix ++ path).body;
+            const contract = sapo_automatic_contract.of(Module, options, path);
+            return Entry(Call, options.slice_len_max, proof_prefix ++ path, contract).body;
         }
     };
 }
@@ -168,8 +173,9 @@ fn Storage(comptime F: type, comptime slice_len_max: usize) type {
 /// `Call.positions` holds the place of each of them among the parameters of the function.
 /// `name` is the prefix and the path of the function, as `automatic_Counter.add`. It makes the
 /// type of each proof its own, so that two names of one function get two exports, which the C
-/// backend writes with a `#define` each.
-pub fn Entry(comptime Call: type, comptime slice_len_max: usize, comptime name: []const u8) type {
+/// backend writes with a `#define` each. A proof with `contract` assumes its `requires` before it
+/// calls the marker of the call, so a `requires` that no input meets makes the proof vacuous.
+pub fn Entry(comptime Call: type, comptime slice_len_max: usize, comptime name: []const u8, comptime contract: ?sapo.ContractCheck) type {
     return struct {
         const proof_name = name;
         pub fn run() callconv(.c) void {
@@ -193,8 +199,9 @@ pub fn Entry(comptime Call: type, comptime slice_len_max: usize, comptime name: 
                     .slice => arguments[index] = sapo.any_slice(@typeInfo(T).pointer.child, &storage[index]),
                 }
             }
+            if (comptime contract) |checked| sapo_automatic_contract.assume_requires(checked, F, arguments);
             mark(0);
-            const result = Call.call(arguments);
+            const result = if (comptime contract) |checked| sapo_automatic_contract.call(checked, Call, arguments) else Call.call(arguments);
             check_rules(Call, name[proof_prefix.len..], &storage, result);
             release(F, result, arguments);
         }
@@ -408,6 +415,10 @@ test "a proof makes an argument of a type that makes its own values, and keeps i
     const Set = AutomaticWith(Held, .{}, .{});
     try testing.expectEqual(3, replay_taken(Set.proof("count"), &.{ 4, 5, 1 }));
     try testing.expectEqual(1, Held.seen);
+}
+
+test {
+    _ = sapo_automatic_contract;
 }
 
 test "argument_number counts each parameter of the function, a comptime one too" {

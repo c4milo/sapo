@@ -244,6 +244,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [The cache of results](docs/guide.md#the-cache-of-results) | Gives a proof the result of its last run of CBMC, while its C and CBMC's arguments do not change. | main |
 | [Proofs by name](docs/guide.md#proofs-by-name) | Proves only the proofs whose names hold a part that `zig build verify -- <part>` gives. | main |
 | [Vacuous proofs](docs/guide.md#vacuous-proofs) | Fails a proof when no input reaches one of its asserts, or the call of an automatic proof. | main |
+| [Contracts in a set](docs/guide.md#contracts-in-a-set) | Proves a function of an automatic set under its contract, so that a function with a precondition takes a proof. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.

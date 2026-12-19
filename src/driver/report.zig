@@ -160,7 +160,8 @@ fn write_calls(out: *Io.Writer, locator: *Locator, cwd: []const u8, property: cb
         index -= 1;
         const call = calls[index];
         if (try locator.of_c_name(call.function)) |function| {
-            try out.print("    in {s} at {s}:{d}\n", .{ function.name, shortened(cwd, path), line });
+            // A step of a contract is sapo's code, as the calls outside `first` are.
+            if (!report_place.is_contract_step(function)) try out.print("    in {s} at {s}:{d}\n", .{ function.name, shortened(cwd, path), line });
         }
         path = call.path;
         line = call.line;
@@ -210,6 +211,29 @@ test "write_failure names CBMC's check of a leak [leak], at the line of the proo
     var out: Io.Writer = .fixed(&buffer);
     try write_failure(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false }, property);
     try testing.expectEqualStrings("p.zig:12: error: [leak] the proof ends with memory that it allocated and did not free\n", out.buffered());
+}
+
+test "write_calls passes over a step of a contract that an automatic proof calls" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var locator: Locator = try .init(arena, testing.io, &.{});
+    const before: locate.Function = .{ .name = "before_call", .path = "/w/sapo/sapo_contract.zig", .decl_line = 120, .last_line = 122, .source = undefined, .node = undefined };
+    const old: locate.Function = .{ .name = "old", .path = "/w/proofs.zig", .decl_line = 9, .last_line = 11, .source = undefined, .node = undefined };
+    try locator.functions.put(arena, "c_before_call__3", before);
+    try locator.functions.put(arena, "spec_old__4", old);
+    const trace = [_]cbmc.Step{
+        .{ .kind = .call, .function = report_place.call_marker, .path = "/w/sapo_automatic.zig", .line = 195 },
+        .{ .kind = .@"return", .function = report_place.call_marker, .path = "/w/sapo_automatic.zig", .line = 9 },
+        .{ .kind = .call, .function = "c_before_call__3", .path = "/w/sapo_automatic_contract.zig", .line = 44 },
+        .{ .kind = .call, .function = "spec_old__4", .path = "/w/sapo/sapo_contract.zig", .line = 121 },
+        .{ .kind = .failure, .function = "spec_old__4", .path = "/w/proofs.zig", .line = 10 },
+    };
+    const property: cbmc.Property = .{ .id = "p.overflow.1", .check = "integer_overflow", .column = 0, .message = "m", .path = "/w/proofs.zig", .line = 10, .function = "spec_old__4", .status = .failure, .trace = &trace };
+    var buffer: [256]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try write_calls(&out, &locator, "/w", property);
+    try testing.expectEqualStrings("    in old at proofs.zig:10\n", out.buffered());
 }
 
 test "write_inputs puts an input of sapo.allocator at the line of the allocator's caller" {

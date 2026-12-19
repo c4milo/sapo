@@ -75,6 +75,29 @@ const Module = struct {
     };
 };
 
+/// A module of the cases of `.contracts`: a function that a set proves, and one that takes no
+/// proof (decision 39).
+const Contracted = struct {
+    pub fn doubled(value: u8) u8 {
+        return twice(value);
+    }
+    pub fn length(text: [:0]const u8) usize {
+        return text.len;
+    }
+};
+
+const doubled_contract = sapo.Contract(Contracted.doubled, struct {
+    pub fn requires(value: u8) bool {
+        return value < 128;
+    }
+});
+
+const length_contract = sapo.Contract(Contracted.length, struct {
+    pub fn requires(text: [:0]const u8) bool {
+        return text.len > 0;
+    }
+});
+
 const cases = struct {
     pub const memory_zero = struct {
         pub fn proof_a() void {}
@@ -265,6 +288,23 @@ const cases = struct {
         pub const first = sapo.automatic(Module, .{ .exclude = &.{"doubled"} });
         pub const second = sapo.automatic(Module, .{ .exclude = &.{"doubled"} });
     };
+
+    pub const automatic_contract_unproved = struct {
+        pub const module = sapo.automatic(Contracted, .{ .contracts = &.{twice_contract.checked} });
+    };
+
+    pub const automatic_contract_excluded = struct {
+        pub const module = sapo.automatic(Contracted, .{ .exclude = &.{"doubled"}, .contracts = &.{doubled_contract.checked} });
+    };
+
+    pub const automatic_contract_refused = struct {
+        pub const module = sapo.automatic(Contracted, .{ .contracts = &.{length_contract.checked} });
+    };
+
+    pub const automatic_contract_twice = struct {
+        pub const module = sapo.automatic(Contracted, .{ .contracts = &.{ doubled_contract.checked, doubled_contract.checked } });
+    };
+
     pub const type_any_signature = struct {
         pub fn proof_any() void {
             _ = sapo.any(TakesAny);

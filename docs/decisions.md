@@ -1864,8 +1864,8 @@ What the build does:
 
 ## 39. Contracts in automatic proofs (2026-12-19)
 
-**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
-of it is built yet.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Built on
+2026-12-19, as "What the build does" at the end of this entry says.
 
 An automatic proof (decision 31) calls its function with each value of its arguments. A function
 with a precondition then fails at a check that its caller keeps from failing. The user excludes
@@ -1975,3 +1975,35 @@ The rulings asked:
    - A hand proof must still check the contract before another proof uses its stub.
    - Each other proof of the set uses the stub too, at each call of the function, so a set
      proves its functions one at a time.
+
+What the build does:
+
+- The proposal asked for a form of `check` that gives the result. A call of it would put a
+  function of sapo's between the marker and the function under the contract. The rewrite, the
+  place of a check, and the trail would read that function as the one that the proof proves.
+  So the proof calls the function itself, between two steps of the contract.
+- `sapo.ContractCheck` holds three more pointers: `requires`, `before_call` and `after_call`.
+  `before_call` keeps the value of `old` and the places of `modifies`, and `after_call` checks
+  `ensures`. `check` holds the same steps as inline functions, so a trace of `check` holds no
+  call of sapo's own.
+- The proof assumes `requires` before it calls the marker of its call (ruling 3). The manifest
+  gives `contract=<places>`, and the proof root exports the pointers of the contract, as for a
+  proof with `.contract`. The driver then runs the steps of goto-instrument on the proof.
+- The rewrite passes over a call of `before_call` or `after_call` of `sapo_contract.zig`. So do
+  the place of a failed `ensures`, of a leak and of a rule of a type, and the trail. The report
+  puts a failed `ensures` at the line of the function, as it puts a rule of a type.
+- `src/sapo_automatic_contract.zig` finds the contract of each function, and refuses a contract
+  of a function that the set does not prove, excludes or skips, and a second contract of one
+  function. A stub of a contract that a set checks needs no hand proof (ruling 4).
+- `examples/automatic.zig` gives `at` a contract in place of its exclude, and `automatic_at` is
+  PROVED. In `examples/automatic_contracts.zig`, `automatic_copy`, with `modifies`, is PROVED, and
+  `automatic_last` fails at `[ensures]` at the line of `last`. `automatic_header_sum` is VACUOUS,
+  and a proof that uses the stub of `copy` is PROVED.
+- A contract of the method `Counter.add` of `examples/type_methods_counters.zig` gave a PROVED
+  proof. With `modifies` alone, the proof FAILED at `[type_invariant]` at the line of the method.
+- In a set of `std.ascii` with contracts of `lowerString` and `upperString`, 26 of the 27 proofs
+  passed. `findIgnoreCasePosLinear` failed at its overflow, as before.
+- On 4 x86-64 cores, with an empty cache of results, two runs of `zig build examples` took
+  109.7 s and 113.1 s. At the commit before the build, they took 99.8 s and 100.5 s. The build
+  adds 10 proofs: `automatic_at` and the 4 of `examples/automatic_contracts.zig`, for each
+  architecture.

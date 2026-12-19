@@ -12,6 +12,9 @@ const functions = sapo_automatic_walk.functions;
 const Call = @import("sapo_automatic_generic.zig").Call;
 const Entry = sapo_automatic.Entry;
 const Marker = sapo_automatic.Marker;
+const sapo_automatic_contract = @import("sapo_automatic_contract.zig");
+const contract_of = sapo_automatic_contract.of;
+const sapo_proofs = @import("sapo_proofs.zig");
 
 /// Each automatic set of `Proofs`: its public declarations whose type holds
 /// `sapo_automatic_module`, with their names.
@@ -36,12 +39,15 @@ pub fn manifest(comptime Proofs: type, comptime namespace: []const u8) []const u
         var text: []const u8 = "";
         for (sets(Proofs)) |set| {
             const Set = @field(Proofs, set);
+            const Module = Set.sapo_automatic_module;
             const options = Set.sapo_automatic_options;
+            sapo_automatic_contract.check_contracts(Module, options, Set.sapo_automatic_tables);
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
-            for (functions(Set.sapo_automatic_module, options, Set.sapo_automatic_tables)) |function| {
+            for (functions(Module, options, Set.sapo_automatic_tables)) |function| {
                 if (function.refused != null) continue;
-                text = text ++ std.fmt.comptimePrint("{s}{s} unwind={?d} should_fail=false reach_checks={} solver={s} memory_mib={?d} object_bits={?d} stubs=0 invariants= contract=null namespace={s} automatic={s}/{s}\n", .{
-                    proof_prefix, function.name, options.unwind, options.reach_checks, solver, options.memory_mib, options.object_bits, namespace, set, function.path,
+                const places_len: ?u32 = if (contract_of(Module, options, function.path)) |checked| checked.places_len else null;
+                text = text ++ std.fmt.comptimePrint("{s}{s} unwind={?d} should_fail=false reach_checks={} solver={s} memory_mib={?d} object_bits={?d} stubs=0 invariants= contract={?d} namespace={s} automatic={s}/{s}\n", .{
+                    proof_prefix, function.name, options.unwind, options.reach_checks, solver, options.memory_mib, options.object_bits, places_len, namespace, set, function.path,
                 });
             }
         }
@@ -90,7 +96,7 @@ pub fn export_instance(comptime Proofs: type, comptime set: []const u8, comptime
     comptime {
         const Set = @field(Proofs, set);
         const options = Set.sapo_automatic_options;
-        const Proof = Entry(Call(Set.sapo_automatic_module, options, Set.sapo_automatic_tables.shapes, path), options.slice_len_max, proof_prefix ++ path);
+        const Proof = Entry(Call(Set.sapo_automatic_module, options, Set.sapo_automatic_tables.shapes, path), options.slice_len_max, proof_prefix ++ path, null);
         @export(&Proof.run, .{ .name = sapo.export_prefix ++ proof_prefix ++ sapo_automatic_walk.symbol(path) });
     }
 }
@@ -121,11 +127,14 @@ pub fn export_proofs(comptime Proofs: type) void {
         }
         for (sets(Proofs)) |set| {
             const Set = @field(Proofs, set);
+            const Module = Set.sapo_automatic_module;
             const options = Set.sapo_automatic_options;
-            for (functions(Set.sapo_automatic_module, options, Set.sapo_automatic_tables)) |function| {
+            for (functions(Module, options, Set.sapo_automatic_tables)) |function| {
                 if (function.refused != null) continue;
-                const Proof = Entry(Call(Set.sapo_automatic_module, options, Set.sapo_automatic_tables.shapes, function.path), options.slice_len_max, proof_prefix ++ function.path);
+                const contract = contract_of(Module, options, function.path);
+                const Proof = Entry(Call(Module, options, Set.sapo_automatic_tables.shapes, function.path), options.slice_len_max, proof_prefix ++ function.path, contract);
                 @export(&Proof.run, .{ .name = sapo.export_prefix ++ proof_prefix ++ function.name });
+                if (contract) |checked| sapo_proofs.export_contract(proof_prefix ++ function.name, checked);
             }
         }
     }
@@ -184,6 +193,20 @@ const Methods = struct {
         }
     };
 };
+
+const counter_contract = sapo.Contract(Methods.Counter.add, struct {
+    pub fn modifies(counter: *Methods.Counter) struct { *Methods.Counter } {
+        return .{counter};
+    }
+});
+
+test "manifest gives the count of the places of the contract of each function that a set checks" {
+    const Proofs = struct {
+        pub const typed = sapo_automatic.AutomaticWith(Methods, .{ .contracts = &.{counter_contract.checked} }, .{});
+    };
+    const text = comptime manifest(Proofs, "");
+    try testing.expect(std.mem.indexOf(u8, text, " contract=1 namespace= automatic=typed/Counter.add\n") != null);
+}
 
 test "manifest names the proof of a method after its path" {
     const Proofs = struct {

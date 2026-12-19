@@ -31,10 +31,20 @@ pub const Place = extern struct {
     bytes: usize,
 };
 
-/// The contract that a proof checks, as `.contract = <contract>.checked` names it.
+/// The contract that a proof checks, as `.contract = <contract>.checked` names it, or that an
+/// automatic set checks, as `.contracts` lists it (decision 39).
 pub const ContractCheck = struct {
     /// The contract's `check`, which the proof calls.
     check: *const anyopaque,
+    /// The `requires` of the contract over the arguments as a tuple: a `fn (Arguments) bool`. An
+    /// automatic proof assumes it before it calls the marker of its call.
+    requires: *const anyopaque,
+    /// The steps of `check` before the call, a `fn (Arguments) void`: it keeps the value of `old`
+    /// and the places of `modifies`. An automatic proof calls it, then the function.
+    before_call: *const anyopaque,
+    /// The step of `check` after the call, a `fn (Result, Arguments) void`: it checks `ensures`
+    /// with the value of `old` that `before_call` kept.
+    after_call: *const anyopaque,
     /// The function under the contract.
     function: *const anyopaque,
     /// The places that `check` writes before it calls the function: a `[places_len]Place`.
@@ -85,20 +95,24 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
         /// The places that `modifies` gave for the last call of `check`. CBMC checks each write
         /// of `function` against them.
         pub var places: [targets_len]Place = undefined;
+        /// The value of `old` that `before_call` kept for `after_call`.
+        var kept: Old = undefined;
 
         /// Proves the contract for `arguments`: when they meet `requires`, `function` writes only
         /// the places of `modifies`, and its result meets `ensures`.
         pub fn check(arguments: Arguments) void {
             sapo.assume(requires(arguments));
-            const before = old(arguments);
-            places = places_of(targets_len, modifies(arguments));
+            const before = start(arguments);
             const result = @call(.auto, function, arguments);
-            clause(sapo_check.ensures_prefix, ensures(result, before, arguments), ensures_message);
+            finish(result, before, arguments);
         }
 
         /// The contract that a proof checks: `.contract = <contract>.checked`.
         pub const checked: ContractCheck = .{
             .check = @ptrCast(&check),
+            .requires = @ptrCast(&requires),
+            .before_call = @ptrCast(&before_call),
+            .after_call = @ptrCast(&after_call),
             .function = @ptrCast(&function),
             .places = @ptrCast(&places),
             .places_len = targets_len,
@@ -110,6 +124,26 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
             .replacement = @ptrCast(&stand_in_of(Function, abstraction)),
             .contract = @ptrCast(&check),
         };
+
+        fn before_call(arguments: Arguments) void {
+            kept = start(arguments);
+        }
+
+        fn after_call(result: Result, arguments: Arguments) void {
+            finish(result, kept, arguments);
+        }
+
+        /// The value of `old`, after it keeps the places of `modifies` for CBMC. It is inline, as
+        /// `finish` is, so that a trace of `check` holds no call of sapo's own.
+        inline fn start(arguments: Arguments) Old {
+            const before = old(arguments);
+            places = places_of(targets_len, modifies(arguments));
+            return before;
+        }
+
+        inline fn finish(result: Result, before: Old, arguments: Arguments) void {
+            clause(sapo_check.ensures_prefix, ensures(result, before, arguments), ensures_message);
+        }
 
         fn abstraction(arguments: Arguments) Result {
             clause(sapo_check.requires_prefix, requires(arguments), requires_message);
