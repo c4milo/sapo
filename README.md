@@ -1,4 +1,4 @@
-# sapo
+# Sapo
 
 sapo proves properties of Zig 0.16 code for every input, up to the bounds of its loops. It is a
 bounded model checker for Zig, as [Kani](https://model-checking.github.io/kani/) is for Rust. A test
