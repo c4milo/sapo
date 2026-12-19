@@ -2103,3 +2103,92 @@ What the build does:
 - On 4 x86-64 cores, with an empty cache of results, two runs of `zig build examples` took
   116.2 s and 121.6 s. At the commit before the build, they took 112.2 s and 113.6 s. The build
   adds 12 proofs: the 6 of `examples/sentinel.zig`, for each architecture.
+
+## 41. Shapes through aliases and imports (2026-12-19)
+
+**owner**: the four rulings below wait on the owner.
+
+Decision 34 reads the shape of each parameter of a generic function from the source of the set's
+module. It reads each function that a container declares with `fn`. A module can also name a
+function with a declaration, and Zig 0.16.0's std does it often:
+
+- `std.mem` declares `pub const indexOfScalar = findScalar;`, a deprecated alias.
+- `std.math` declares `pub const sqrt = @import("math/sqrt.zig").sqrt;`.
+- `std.math` declares `pub const floatMax = float.floatMax;`, where `const float =
+  @import("math/float.zig");`.
+
+The library looks up the shapes of a function by the name of its declaration in the module. It
+finds none for these functions, so the set skips each one with the reason `it is generic, and sapo
+read no shape of its parameters`. Decision 34 records this for `std.math.gcd`.
+
+On 2026-12-19 a census gave sets with no option to 10 modules of std: `mem`, `math`, `fmt`,
+`unicode`, `ascii`, `sort`, `fs.path`, `base64`, `leb` and `Uri`. It wrote the tables with
+`sapo shapes` and `sapo refusals`, compiled the proof file to C, and read the manifest and the
+skips. It gave 223 proofs and 196 skips:
+
+- 99 generic functions with no shapes. 78 of them are declarations: 19 name a function of their
+  own file, 46 name one as `@import("<file>").<name>`, and 13 name one through a declaration
+  of an import, as `float.floatMax`.
+- 32 instances that Zig refuses, 20 arguments of other types, 18 functions that return a type,
+  15 `comptime` parameters with no value, 8 parameters of another shape, and 4 instances that
+  stay generic.
+
+Kani has no such gap. Its autoharness considers each function that the crate defines, and
+instantiates a generic one from the compiler's types (`docs/src/reference/experimental/
+autoharness.md` at commit 9bf41c8, "Selecting functions"). A re-export makes no new function.
+
+A spike then gave the step a pass over each public declaration of the set's module. When the value
+of the declaration names a function, through a name of the container or of its file, a field
+access or an `@import`, the step reads that function's parameters under the name of the
+declaration. It follows each name as the step follows the module of a set, to
+`follow_depth_max`. On 4 x86-64 cores, with CBMC 6.11.0 and MiniSat:
+
+- 75 of the 99 functions took shapes. The census gave 254 proofs and 165 skips. Zig refused 75
+  instances in place of 32: most are functions of `std.math` that take no `u8`, the default type.
+- Of the 31 new proofs, 20 were PROVED, among them `indexOf(u8)` and the other searches of
+  `std.mem`, `sqrt(u8)` and `powi(u8)`. 11 FAILED, each at a precondition or an overflow:
+  - `indexOfMin`, `indexOfMax` and `indexOfMinMax` assert a slice that is not empty;
+  - `log`, `log2`, `log10` and `log10_int` assert a value that is not 0, `log_int` a base above 1
+    and a value above 0, and `gcd` an argument that is not 0;
+  - `pow` fails at `[unwrap_error]`, where it calls `powi(T, x, y) catch unreachable` and `powi`
+    returns an error, and `lcm` overflows.
+- The 31 proofs took 354 s in all on a C file of 4.9 MB, 9 to 27 s each, and `indexOf(u8)` 150 s.
+- The proof of `log(u8)` also failed at `[no-body]`: CBMC has no body for `__floatunsidf`, the
+  conversion of an unsigned integer to a double that the C backend calls.
+- The step of the shapes took 16 ms on the census in place of 12 ms. The step of the refusals
+  took 4.0 s in place of 2.6 s, since it compiles 43 more instances.
+- 24 generic functions still take no shapes. 16 take a `comptime` function, such as
+  `std.sort.binarySearch`. 4 are declarations whose value is a `switch` on the byte order, as
+  `readPackedIntNative`. 4 have parameters of other shapes, as `[]const []const T`.
+
+The proposal:
+
+- The step reads each public declaration of each container that it reads, as it reads each `fn`.
+  When the value names a function, the step reads that function's parameters under the name of
+  the declaration and the `@typeName` of the container. It reads the function whether or not it
+  is `pub`, since a program calls it through the public name.
+- A value names a function when it is a name of the container or of its file, a field access of
+  such a value, or `@import` of a file, of `std`, or of a module that the proof file imports by
+  name. The step follows at most `follow_depth_max` declarations, 32, from the module to the
+  function. A value of another form, such as a `switch`, names no function.
+- The walk names the proof after the first declaration of the function, as decision 31 rules. In
+  `std.mem` that is the deprecated name: `automatic_indexOfScalar_u8`.
+- An example module names a generic function from another file and an alias of a function of
+  its own, and the guide says where the step looks.
+
+The rulings asked:
+
+1. The declarations that the step follows. Proposed: each value that names a function through
+   names, field accesses and imports, the three forms of the census. The alternative: a name of
+   the same file alone, as `pub const indexOfScalar = findScalar;`. That gives 19 of the 78.
+2. The containers. Proposed: each container that the step reads, the module and each public type
+   inside it to `types_depth_max`, as for each `fn`. The alternative: the module's top level
+   alone, as the spike reads.
+3. A function that is not `pub`, which a public declaration names. Proposed: the step reads it,
+   since the declaration makes it a function of the module. The alternative: the set skips it,
+   as the step skips a function that is not `pub`.
+4. The name of a proof whose function has two names. Proposed: the first declaration, as decision
+   31 rules, so `std.mem`'s proofs take its deprecated names. The alternative amends decision 31:
+   the name that `fn` declares, when the module declares it. `std.mem`'s proofs then take
+   `findScalar`, and the proof of `std.ascii.indexOfIgnoreCasePosLinear` becomes
+   `automatic_findIgnoreCasePosLinear`. That changes a name in the report, a breaking change.
