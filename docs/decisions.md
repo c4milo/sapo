@@ -363,6 +363,10 @@ and each took half of the machine's memory as its total (decision 19).
 - The lock belongs to the open file, not to the process: Zig takes it with `O_EXLOCK` on macOS and
   `flock` on Linux. So two runs of one driver exclude each other, and the kernel unlocks the slots
   of a driver that dies.
+- An open of a slot file can give FileNotFound. On 2026-12-19 the first open of a build on a new
+  macOS runner gave it, when the other drivers of the build started. So the driver tries an open
+  at most 3 times. Before each try after the first, it makes the directory again and opens it
+  again. A directory that another program removed is made again the same way.
 
 On 2026-12-17, with the slots, one of the three drivers of `zig build examples` waited for the
 slots of another.
@@ -379,6 +383,8 @@ What it leaves out:
 - A large run can wait while small runs take each slot that comes free.
 - Two users, or two global caches of Zig, share no slots.
 - CBMC that outlives a driver that died holds memory that no slot counts.
+- A driver that makes the directory again does not see the locks of the drivers that still hold
+  slots in the removed directory.
 
 ## 21. Loop invariants (2026-12-17)
 

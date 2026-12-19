@@ -42,7 +42,7 @@ pub const Runs = struct {
     arena: Allocator,
     io: Io,
     jobs: u32,
-    slots: *const memory_slots.Slots,
+    slots: *memory_slots.Slots,
     arenas: []std.heap.ArenaAllocator,
     futures: []Io.Future(cbmc.RunError!Proved),
     /// The slots that each run holds while it goes on.
@@ -54,7 +54,7 @@ pub const Runs = struct {
     /// The runs started so far: runs `0..started`.
     started: usize = 0,
 
-    pub fn init(arena: Allocator, io: Io, count: usize, jobs: u32, slots: *const memory_slots.Slots) Allocator.Error!Runs {
+    pub fn init(arena: Allocator, io: Io, count: usize, jobs: u32, slots: *memory_slots.Slots) Allocator.Error!Runs {
         std.debug.assert(jobs > 0);
         std.debug.assert(slots.count > 0);
         const held = try arena.alloc([]Io.File, count);
@@ -73,7 +73,7 @@ pub const Runs = struct {
 
     /// Locks the slots of `memory_mib` for the next run: all of them or none (decision 20). True
     /// when the run holds them.
-    pub fn take_memory(runs: *Runs, memory_mib: u32) (Io.File.OpenError || Allocator.Error)!bool {
+    pub fn take_memory(runs: *Runs, memory_mib: u32) (memory_slots.TakeError || Allocator.Error)!bool {
         std.debug.assert(runs.started < runs.futures.len);
         std.debug.assert(runs.held[runs.started].len == 0);
         const trial = runs.trial[0..memory_slots.slots_of(memory_mib)];

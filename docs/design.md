@@ -235,7 +235,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   (decision 19).
 - Before a run starts, `memory_slots.zig` locks one slot file for each GiB of its limit, in a
   directory of Zig's global cache that every driver of the user shares (decision 20). So the
-  total holds for the runs of all drivers together.
+  total holds for the runs of all drivers together. An open that gives FileNotFound makes the
+  directory again and tries again, at most 3 times.
 - `cbmc_process.zig` waits for CBMC's output in slices of 100 ms. After each slice, `memory.zig`
   reads the run's memory, and the driver adds the output it holds from the run. The run's memory
   counts each program that CBMC starts, such as Kissat. A run past its limit stops with each of
