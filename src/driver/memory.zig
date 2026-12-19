@@ -13,6 +13,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const Io = std.Io;
+const assert = std.debug.assert;
 
 /// The bytes of a mebibyte, the unit of each memory limit and of the report.
 pub const mib_bytes: u64 = 1024 * 1024;
@@ -39,6 +40,10 @@ const stat_len_max = 256;
 /// The most entries of `/proc` that the driver reads when it looks for the children of a process
 /// without the `children` file: Linux's largest `pid_max`, 2^22, and room for the other entries.
 const proc_entries_max = 1 << 23;
+
+/// The most calls of `read` for one file of `/proc`. Linux gives the whole file in one call when
+/// the buffer holds it, and each call that reads adds a byte or more.
+const proc_read_calls_max = 64;
 
 /// The process id type of the system, which `std.process.Child` holds.
 pub const Id = std.process.Child.Id;
@@ -111,9 +116,9 @@ fn children_linux(io: Io, pid: Id, buffer: []Id) []Id {
 /// when there is no such file.
 fn children_listed(io: Io, path: []const u8, pid: Id, buffer: []Id) []Id {
     var text_buffer: [children_text_len_max]u8 = undefined;
-    const text = Io.Dir.cwd().readFile(io, path, &text_buffer) catch |failure| switch (failure) {
+    const text = read_proc(io, path, &text_buffer) catch |failure| switch (failure) {
         error.FileNotFound => return children_scan(io, pid, buffer),
-        else => return buffer[0..0],
+        error.ProcessGone, error.Unreadable => return buffer[0..0],
     };
     return parse_children(text, buffer);
 }
@@ -157,7 +162,7 @@ fn parent_of(io: Io, pid: Id) ?Id {
     var path_buffer: [status_path_len_max]u8 = undefined;
     const path = std.fmt.bufPrint(&path_buffer, "/proc/{d}/stat", .{pid}) catch unreachable;
     var buffer: [stat_len_max]u8 = undefined;
-    const text = Io.Dir.cwd().readFile(io, path, &buffer) catch return null;
+    const text = read_proc(io, path, &buffer) catch return null;
     return parse_stat_parent(text);
 }
 
@@ -225,8 +230,52 @@ fn read_linux(io: Io, pid: Id) ?Usage {
     var path_buffer: [status_path_len_max]u8 = undefined;
     const path = std.fmt.bufPrint(&path_buffer, "/proc/{d}/status", .{pid}) catch unreachable;
     var buffer: [status_len_max]u8 = undefined;
-    const text = Io.Dir.cwd().readFile(io, path, &buffer) catch return null;
+    const text = read_proc(io, path, &buffer) catch return null;
     return parse_status(text);
+}
+
+/// The ways that a read of a file of `/proc` fails.
+const ProcError = error{
+    /// The file is not there: the process is gone, or the kernel has no such file.
+    FileNotFound,
+    /// The process exited after the open, and its parent reaped it. Linux then fails the read of
+    /// its `status` and its `stat` with ESRCH.
+    ProcessGone,
+    /// The open or the read failed in another way.
+    Unreadable,
+};
+
+/// Reads the file of `/proc` at `path` into `buffer`, up to the end of the file or of `buffer`.
+/// The read of `std.Io` maps no ESRCH, and in a Debug build it prints a stack trace for an errno
+/// that it does not map. So the driver reads the file with `read` itself.
+fn read_proc(io: Io, path: []const u8, buffer: []u8) ProcError![]u8 {
+    const file = Io.Dir.cwd().openFile(io, path, .{}) catch |failure| switch (failure) {
+        error.FileNotFound => return error.FileNotFound,
+        else => return error.Unreadable,
+    };
+    defer file.close(io);
+    return read_opened(file.handle, buffer);
+}
+
+/// Reads the file that `handle` names into `buffer`, up to the end of the file or of `buffer`.
+fn read_opened(handle: std.posix.fd_t, buffer: []u8) ProcError![]u8 {
+    assert(buffer.len > 0);
+    var len: usize = 0;
+    for (0..proc_read_calls_max) |_| {
+        if (len == buffer.len) break;
+        const result = std.posix.system.read(handle, buffer[len..].ptr, buffer.len - len);
+        switch (std.posix.errno(result)) {
+            .SUCCESS => {
+                if (result == 0) break;
+                len += @intCast(result);
+            },
+            .INTR => continue,
+            .SRCH => return error.ProcessGone,
+            else => return error.Unreadable,
+        }
+    }
+    assert(len <= buffer.len);
+    return buffer[0..len];
 }
 
 /// Reads `VmRSS` and `VmHWM` from the text of `/proc/<pid>/status`. Null when one of them is not
@@ -310,4 +359,39 @@ test "children and children_scan list a child of this process" {
     // A kernel without the children file: the driver reads the parent of each process.
     const listed = children_listed(testing.io, "/proc/no-such-process/children", current_pid(), &buffer);
     try testing.expect(std.mem.indexOfScalar(Id, listed, child.id.?) != null);
+}
+
+test "read_opened tells a process that its parent reaped after the open of its status" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    var child = try std.process.spawn(testing.io, .{ .argv = &.{ "sleep", "10" }, .stdin = .ignore, .stdout = .ignore, .stderr = .ignore });
+    var path_buffer: [status_path_len_max]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "/proc/{d}/status", .{child.id.?});
+    const file = Io.Dir.cwd().openFile(testing.io, path, .{}) catch |failure| {
+        child.kill(testing.io);
+        return failure;
+    };
+    defer file.close(testing.io);
+    // The kill waits for the child, so its pid is gone before the read.
+    child.kill(testing.io);
+    var buffer: [status_len_max]u8 = undefined;
+    try testing.expectError(error.ProcessGone, read_opened(file.handle, &buffer));
+    try testing.expectError(error.FileNotFound, read_proc(testing.io, path, &buffer));
+}
+
+test "read_proc stops at the end of the buffer" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    var buffer: [5]u8 = undefined;
+    try testing.expectEqualStrings("Name:", try read_proc(testing.io, "/proc/self/status", &buffer));
+}
+
+test "read_opened reads a file that comes in two reads, up to the end of the buffer" {
+    var child = try std.process.spawn(testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "printf abc; sleep 0.2; printf defghi" },
+        .stdin = .ignore,
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer child.kill(testing.io);
+    var buffer: [6]u8 = undefined;
+    try testing.expectEqualStrings("abcdef", try read_opened(child.stdout.?.handle, &buffer));
 }

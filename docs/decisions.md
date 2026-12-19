@@ -346,6 +346,11 @@ run that passes a limit stops whole: SIGSTOP holds CBMC, so that it starts no ot
 SIGKILL ends each child and CBMC. The peak of a run is the larger of CBMC's own peak and the
 largest sum the driver read.
 
+Amended 2026-12-19. A child can exit while the driver reads it. When its parent reaps it after
+the open of its `status` or its `stat`, Linux fails the read with ESRCH. The driver then counts no
+memory for that child. It reads these files with `read` itself, because the read of `std.Io` maps
+no ESRCH. A Debug build of the driver then prints a stack trace.
+
 ## 20. The drivers of one user share slots of memory (2026-12-17)
 
 Before a run of CBMC starts, its driver locks one slot file for each GiB of the run's memory limit.
