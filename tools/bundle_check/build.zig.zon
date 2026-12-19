@@ -4,7 +4,7 @@
     .fingerprint = 0xa7d619b8fe9832f8,
     .minimum_zig_version = "0.16.0",
     .dependencies = .{
-        .sapo = .{ .path = "../.." },
+        .sapo = .{ .path = "../..", .lazy = true },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "proofs.zig" },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
 }

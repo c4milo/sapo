@@ -118,6 +118,7 @@ fails at the `std.debug.assert`.
    commit of main in place of the tag. Then add `.lazy = true` to the entry that the command wrote,
    so that Zig fetches sapo only for a build that asks for it:
 
+   <!-- not an excerpt: zig fetch writes the commit and the hash of this entry -->
    ```zig
    .sapo = .{
        .url = "git+https://github.com/c4milo/sapo#<commit>",

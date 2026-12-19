@@ -136,9 +136,9 @@ does not compile counts as neither.
   (decision 23). `.github/workflows/bundle.yml` runs it on three machines and puts each bundle on
   a release. `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
   `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on
-  sapo, to check where its build takes CBMC from. `.github/workflows/bundle_check.yml` runs it on
-  the three machines. `.github/workflows/examples.yml` runs `zig build test examples` on the three
-  machines.
+  sapo, to check where its build takes CBMC from. Its `build.zig` holds the step of the README's
+  Install, which the README quotes. `.github/workflows/bundle_check.yml` runs it on the three
+  machines. `.github/workflows/examples.yml` runs `zig build test examples` on the three machines.
 - `README.md`: what sapo is, a first proof, the install, and what a proof covers and trusts.
   `docs/guide.md`: each feature in detail, and the reference of the library and its options. A
   new feature takes a section in the guide and a row in the README's table of features.
@@ -167,6 +167,7 @@ does not compile counts as neither.
 - Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
   `cbmc` on PATH, which the build must take, and with no `cbmc` or `kissat` on PATH, where the
   build must fetch the bundle of the host. PATH holds no zig, and a gcc that fails comes first on
-  it, so no run may need either. It needs the network the first time. The workflow `bundle check`
-  runs it on each push to main and each pull request, on x86-64 Linux, arm64 Linux and arm64
-  macOS.
+  it, so no run may need either. It needs the network the first time. A copy of the project then
+  names sapo with the README's entry of `build.zig.zon`, and Zig must read it as a lazy package
+  that it does not have. The workflow `bundle check` runs it on each push to main and each pull
+  request, on x86-64 Linux, arm64 Linux and arm64 macOS.
