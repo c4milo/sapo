@@ -1605,7 +1605,8 @@ What the build does:
 
 ## 37. Proofs named at the command line (2026-12-19)
 
-**owner**: the four rulings below wait on the owner.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
+of it is built yet.
 
 `add_proofs` runs each proof of its file, or each proof that its `.proofs` names. To run one proof
 while they write it, a user edits `build.zig`. The driver already takes `--proof=<name>`, and
