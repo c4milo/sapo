@@ -2217,7 +2217,8 @@ What the build does:
 
 ## 42. Float conversions under CBMC (2026-12-19)
 
-**owner**: the four rulings below wait on the owner.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
+of it is built yet.
 
 Zig 0.16.0's C backend writes each conversion between an integer and a float as a call of a
 function of compiler-rt. It also writes each cast between two float types as such a call. `zig.h`
