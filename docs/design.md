@@ -35,10 +35,10 @@
 - `src/root.zig` sets `sapo.panic` as the panic handler of the build. Each safety check then calls
   one function of that handler, which the driver finds by name.
 - `src/root.zig` exports a manifest, `sapo_manifest`: one line for each proof, as `<name>
-  unwind=<n|null> should_fail=<true|false> solver=<name|null> memory_mib=<n|null>
-  object_bits=<n|null> stubs=<n> invariants=<loop>/<values>/<modifies>;... contract=<n|null>
-  namespace=<proofs|>`. `contract` gives the count of the places of the contract that the proof
-  checks (§9).
+  unwind=<n|null> should_fail=<true|false> reach_checks=<true|false> solver=<name|null>
+  memory_mib=<n|null> object_bits=<n|null> stubs=<n> invariants=<loop>/<values>/<modifies>;...
+  contract=<n|null> namespace=<proofs|>`. `contract` gives the count of the places of the
+  contract that the proof checks (§9). `reach_checks` is the option of decision 38.
   `sapo.manifest` writes it at compile time. `namespace` is empty for a proof of the file itself.
 - `src/root.zig` exports each proof as a C function `sapo_<name>`, so the C keeps it and CBMC can
   start there.
@@ -125,6 +125,10 @@
   the last marker before it, and an input after `sapo_argument_0` keeps its line. The proof of an
   instance counts each `comptime` parameter, so the `items` of `last(comptime T: type, items:
   []const T)` is argument 2.
+- The driver writes the reach check of the call after the statement that calls
+  `sapo_argument_0`, by the C name that its `#define` names (§3, decision 38). The check names
+  the next function that the statements call and that the locator maps: the function that the
+  proof calls.
 - After the call, an automatic proof checks the rule of each value that the call can change. The
   check calls an extern whose name is `sapo_invariant_` and the message in hexadecimal, as
   `sapo.assert` does (decision 32).
@@ -153,7 +157,9 @@ each one. A Zig update must check each fact again.
   Each block, each inline call, and each arithmetic operation with a safety check takes a number.
 - A safety check calls a function of the panic handler: `sapo_panic_<function>__<n>(...)`.
 - `std.debug.assert(x)` is the call `debug_assert__<n>(t);`.
-- An exported function has a `#define <C name> <export name>`.
+- An exported function has a `#define <C name> <export name>`. A call of it names its C name, as
+  `sapo_automatic_Marker_280_29_call__820();` calls `sapo_argument_0`. `examples/vacuous.zig`
+  pins the call.
 - An exported pointer to a function is `void const *const <C name> = ((void const *)&<function's C
   name>);`, after a `#define <C name> <export name>`.
 - One declaration that two exports name has one `#define`, for the first. The second is
@@ -321,6 +327,15 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   of its bits, which are exact.
 - A proof's verdict is PROVED when each property holds, and FAILED when one fails. A proof with
   `should_fail` expects FAILED. A cover takes no part in the verdict.
+- A reach check is `__CPROVER_assert(0, "reach|<column>|<message>")` before a `sapo.assert`, or
+  `__CPROVER_assert(0, "reach_call|0|<C name>")` at the call of an automatic proof (decision 38).
+  It fails when an input reaches it, so a reach check that fails is no failure. When each other
+  property holds and no input reaches a reach check, the verdict is VACUOUS. The driver reads no
+  trace of a reach check, and no reach check of a function that a stub of the proof replaces.
+- CBMC 6.11.0 writes a step `failure` in the trace of a property for each assertion that fails on
+  the path, before the property's own. So the trace of each failure after a `sapo.assert` holds
+  the failure of its reach check. The driver leaves out each step `failure` whose `reason` names a
+  reach check.
 - A property that fails decides the verdict, also when CBMC gives another property no status.
   When no property fails and CBMC gives one no status, the verdict is NOT DECIDED (decision 29).
 - The report leaves out a property with no status at the path and the line of a property that

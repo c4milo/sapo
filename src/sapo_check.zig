@@ -7,6 +7,9 @@ const sapo = @import("sapo.zig");
 
 /// The prefix of the symbol of `sapo.assert`.
 pub const assert_prefix = "sapo_assert_";
+/// The prefix of the symbol of an assert of sapo's own code, such as `sapo.allocator`'s. The driver
+/// writes it as an assert that takes no reach check (decision 38).
+pub const library_assert_prefix = "sapo_library_assert_";
 /// The prefix of the symbol of `sapo.cover`.
 pub const cover_prefix = "sapo_cover_";
 /// The prefix of the symbol that checks the `requires` of a contract, in its stub.

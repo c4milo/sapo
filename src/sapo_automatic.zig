@@ -37,6 +37,9 @@ pub const AutomaticOptions = struct {
     memory_mib: ?u32 = null,
     /// The object bits of each proof, as `sapo.Options.object_bits` sets them.
     object_bits: ?u32 = null,
+    /// Whether each proof fails as vacuous when no input reaches the call of its function, as
+    /// `sapo.Options.reach_checks` sets it (decision 38).
+    reach_checks: bool = true,
     /// The types that each `comptime` type parameter and each `anytype` parameter of a generic
     /// function takes, one instance for each choice (decision 34).
     types: []const type = &.{u8},

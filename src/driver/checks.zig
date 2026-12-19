@@ -62,15 +62,23 @@ pub const ensures_check = "ensures";
 pub const loop_invariant_check = "loop_invariant";
 /// The check name of the rule of a type that a call breaks in an automatic proof (decision 32).
 pub const type_invariant_check = "type_invariant";
+/// The check name of a reach check before a `sapo.assert`: an assertion of false, which fails when
+/// an input reaches it (decision 38). Its message is the message of the assert.
+pub const reach_check = "reach";
+/// The check name of the reach check at the call of an automatic proof. Its message is the C name
+/// of the function that the proof calls, or empty when the driver did not find the call.
+pub const reach_call_check = "reach_call";
 
 const panic_prefix = "sapo_panic_";
 const debug_assert_prefix = "debug_assert__";
 const cover_prefix = "sapo_cover_";
 
 /// The prefixes of the check symbols that assert their condition, as `src/sapo_check.zig`
-/// declares them, and the check name of each.
-const asserted = [_]struct { prefix: []const u8, check: []const u8 }{
-    .{ .prefix = "sapo_assert_", .check = assert_check },
+/// declares them, the check name of each, and whether a reach check comes before it. An assert of
+/// sapo's own code takes none, since a proof need not reach each line of sapo (decision 38).
+const asserted = [_]struct { prefix: []const u8, check: []const u8, reach: bool = false }{
+    .{ .prefix = "sapo_assert_", .check = assert_check, .reach = true },
+    .{ .prefix = "sapo_library_assert_", .check = assert_check },
     .{ .prefix = "sapo_requires_", .check = requires_check },
     .{ .prefix = "sapo_ensures_", .check = ensures_check },
     .{ .prefix = "sapo_invariant_", .check = type_invariant_check },
@@ -106,16 +114,40 @@ pub fn rewrite(arena: Allocator, statement: []const u8, column: u32, strings: *c
     if (std.mem.startsWith(u8, call.callee, debug_assert_prefix) and is_digits(call.callee[debug_assert_prefix.len..])) {
         return try assertion(arena, call.arguments, column, assert_check, "assertion failed");
     }
-    for (asserted) |kind| {
-        if (!std.mem.startsWith(u8, call.callee, kind.prefix)) continue;
-        const message = try decode_message(arena, call.callee[kind.prefix.len..]) orelse return null;
-        return try assertion(arena, call.arguments, column, kind.check, message);
-    }
+    if (try rewrite_asserted(arena, call, column)) |checked| return checked;
     if (std.mem.startsWith(u8, call.callee, cover_prefix)) {
         const message = try decode_message(arena, call.callee[cover_prefix.len..]) orelse return null;
         return try std.fmt.allocPrint(arena, "__CPROVER_assert(!({s}), \"{s}|{d}|{s}\");", .{ call.arguments, cover_check, column, message });
     }
     return null;
+}
+
+/// The C that replaces a call of a symbol of `asserted`, or null when `call` calls none.
+fn rewrite_asserted(arena: Allocator, call: Call, column: u32) !?[]const u8 {
+    for (asserted) |kind| {
+        if (!std.mem.startsWith(u8, call.callee, kind.prefix)) continue;
+        const message = try decode_message(arena, call.callee[kind.prefix.len..]) orelse return null;
+        const checked = try assertion(arena, call.arguments, column, kind.check, message);
+        if (!kind.reach or is_false(call.arguments)) return checked;
+        return try std.fmt.allocPrint(arena, "__CPROVER_assert(0, \"{s}|{d}|{s}\"); {s}", .{ reach_check, column, message, checked });
+    }
+    return null;
+}
+
+/// Whether `check` names a reach check (decision 38).
+pub fn is_reach(check: []const u8) bool {
+    return std.mem.eql(u8, check, reach_check) or std.mem.eql(u8, check, reach_call_check);
+}
+
+/// The reach check at the call of an automatic proof, whose next call is `callee` (decision 38).
+pub fn reach_call(arena: Allocator, callee: []const u8) ![]const u8 {
+    return std.fmt.allocPrint(arena, "__CPROVER_assert(0, \"{s}|0|{s}\");", .{ reach_call_check, callee });
+}
+
+/// Whether the argument of an assert is the constant false. Such an assert states that no input
+/// reaches it, as Zig's `unreachable` does, so it takes no reach check (decision 38).
+fn is_false(condition: []const u8) bool {
+    return std.mem.eql(u8, condition, "false") or std.mem.eql(u8, condition, "0");
 }
 
 fn assertion(arena: Allocator, condition: []const u8, column: u32, check: []const u8, message: []const u8) ![]const u8 {
@@ -219,10 +251,24 @@ test "an assertion asserts and then assumes its condition" {
         "__CPROVER_assert(t2, \"assert|45|assertion failed\"); __CPROVER_assume(t2);",
         (try rewrite_for_test(&arena_state, "debug_assert__160(t2);", 45)).?,
     );
+}
+
+test "a sapo.assert takes a reach check before it, but an assert of false or of sapo's own code" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
     try testing.expectEqualStrings(
-        "__CPROVER_assert(t4, \"assert|7|a \\\"b\\\"\"); __CPROVER_assume(t4);",
+        "__CPROVER_assert(0, \"reach|7|a \\\"b\\\"\"); __CPROVER_assert(t4, \"assert|7|a \\\"b\\\"\"); __CPROVER_assume(t4);",
         (try rewrite_for_test(&arena_state, "sapo_assert_6120226222(t4);", 7)).?,
     );
+    try testing.expectEqualStrings(
+        "__CPROVER_assert(false, \"assert|3|hi\"); __CPROVER_assume(false);",
+        (try rewrite_for_test(&arena_state, "sapo_assert_6869(false);", 3)).?,
+    );
+    try testing.expectEqualStrings(
+        "__CPROVER_assert(t2, \"assert|4|hi\"); __CPROVER_assume(t2);",
+        (try rewrite_for_test(&arena_state, "sapo_library_assert_6869(t2);", 4)).?,
+    );
+    try testing.expectEqualStrings("__CPROVER_assert(0, \"reach_call|0|bytes_sum__12\");", try reach_call(arena_state.allocator(), "bytes_sum__12"));
 }
 
 test "a clause of a contract asserts its condition under its own check name" {
@@ -245,6 +291,24 @@ test "the rule of a type asserts its condition under a check name apart from a l
         "__CPROVER_assert(t3, \"type_invariant|0|hi\"); __CPROVER_assume(t3);",
         (try rewrite_for_test(&arena_state, "sapo_invariant_6869(t3);", 0)).?,
     );
+}
+
+test "cbmc.parse reads a reach check without its trace, and a failure with its trace" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const step =
+        \\{"stepType": "failure", "hidden": false, "sourceLocation": {"file": "a.zig", "line": "4", "function": "f"}}
+    ;
+    const text = "[{\"result\": [" ++
+        "{\"description\": \"reach|5|hi\", \"property\": \"f.assertion.1\", \"status\": \"FAILURE\", \"trace\": [" ++ step ++ "]}," ++
+        "{\"description\": \"reach_call|0|g__2\", \"property\": \"f.assertion.2\", \"status\": \"FAILURE\", \"trace\": [" ++ step ++ "]}," ++
+        "{\"description\": \"assert|5|hi\", \"property\": \"f.assertion.3\", \"status\": \"FAILURE\", \"trace\": [" ++ step ++ "]}]}]";
+    const outcome = try @import("cbmc.zig").parse(arena_state.allocator(), text, .{});
+    try testing.expectEqual(3, outcome.properties.len);
+    try testing.expect(is_reach(outcome.properties[0].check) and is_reach(outcome.properties[1].check));
+    try testing.expectEqual(0, outcome.properties[0].trace.len);
+    try testing.expectEqual(0, outcome.properties[1].trace.len);
+    try testing.expectEqual(1, outcome.properties[2].trace.len);
 }
 
 test "a cover asserts that its condition never holds" {

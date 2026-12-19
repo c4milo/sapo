@@ -5,6 +5,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const json = @import("cbmc_json.zig");
 const cbmc = @import("cbmc.zig");
+const checks = @import("checks.zig");
 const Step = cbmc.Step;
 
 /// The steps of a trace. A hidden call or return stays: CBMC shows the call of its `memset` and
@@ -33,8 +34,17 @@ fn parse_step(entry: json.Value) ?Step {
     if (std.mem.eql(u8, step_type, "function-call")) return parse_call(entry, step, .call);
     if (std.mem.eql(u8, step_type, "function-return")) return parse_call(entry, step, .@"return");
     if (std.mem.eql(u8, step_type, "assignment")) return parse_assignment(entry, step);
-    if (std.mem.eql(u8, step_type, "failure")) return with_kind(step, .failure);
+    if (std.mem.eql(u8, step_type, "failure")) return if (is_reach(entry)) null else with_kind(step, .failure);
     return null;
+}
+
+/// Whether a failure step is that of a reach check. A path to a failure passes each reach check
+/// before it, and CBMC writes the failure of each one there (decision 38). The failure of the
+/// trace is the one that ends it.
+fn is_reach(entry: json.Value) bool {
+    const reason = cbmc.string_of(entry, "reason") orelse return false;
+    const check_end = std.mem.indexOfScalar(u8, reason, '|') orelse return false;
+    return checks.is_reach(reason[0..check_end]);
 }
 
 /// A call or a return step: its function is the function that the step enters or leaves. CBMC's
@@ -66,7 +76,7 @@ fn with_kind(step: Step, kind: Step.Kind) Step {
 
 const testing = std.testing;
 
-test "parse keeps each call and return, hidden or not, and leaves out CBMC's own functions" {
+test "parse keeps each call and return, hidden or not, and leaves out CBMC's own functions and the failure of a reach check" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -79,7 +89,9 @@ test "parse keeps each call and return, hidden or not, and leaves out CBMC's own
         \\ {"hidden": true, "stepType": "function-return", "function": {"identifier": "__CPROVER_contracts_write_set_create"}},
         \\ {"hidden": false, "stepType": "function-call", "function": {"identifier": "memset"}},
         \\ {"hidden": true, "stepType": "function-return", "function": {"identifier": "memset"}},
-        \\ {"hidden": false, "stepType": "failure", "sourceLocation": {"file": "fill.zig", "line": "4"}}]
+        \\ {"hidden": false, "stepType": "failure", "reason": "reach|16|the fill holds", "sourceLocation": {"file": "fill.zig", "line": "3"}},
+        \\ {"hidden": false, "stepType": "failure", "reason": "reach_call|0|p_fill__4", "sourceLocation": {"file": "fill.zig", "line": "3"}},
+        \\ {"hidden": false, "stepType": "failure", "reason": "assert|16|the fill holds", "sourceLocation": {"file": "fill.zig", "line": "4"}}]
     ;
     const steps = try parse(arena, try json.parse(arena, text, .{}));
     try testing.expectEqual(4, steps.len);
@@ -90,4 +102,5 @@ test "parse keeps each call and return, hidden or not, and leaves out CBMC's own
     try testing.expectEqual(Step.Kind.@"return", steps[2].kind);
     try testing.expectEqualStrings("memset", steps[2].function);
     try testing.expectEqual(Step.Kind.failure, steps[3].kind);
+    try testing.expectEqual(4, steps[3].line);
 }

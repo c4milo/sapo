@@ -98,10 +98,11 @@ does not compile counts as neither.
 - `src/driver/`: the driver. `main.zig` runs the steps of a verify, `main_arguments.zig` reads the
   arguments and gives each run its options, `main_programs.zig` checks that each program the
   proofs need starts, `main_runs.zig` keeps up to `--jobs` runs of CBMC going at once within
-  `--memory-total`, `manifest.zig` reads the proofs from the C, `names.zig` says which proofs
-  the names of the command line select and runs `sapo names`, which checks them, `refusals.zig`
-  runs `sapo refusals`, which writes the instances that Zig refuses, `refusals_graph.zig` reads
-  the module graph of each proof file and writes the arguments of each compile,
+  `--memory-total`, `manifest.zig` reads the proofs from the C, `manifest_bytes.zig` reads the
+  bytes of its text, `names.zig` says which proofs the names of the command line select and
+  runs `sapo names`, which checks them, `refusals.zig` runs `sapo refusals`, which writes the
+  instances that Zig refuses, `refusals_graph.zig` reads the module graph of each proof file and
+  writes the arguments of each compile,
   `refusals_compile.zig` runs the compiles within the limits of a run,
   `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
@@ -121,8 +122,9 @@ does not compile counts as neither.
   a run, `memory_slots.zig` locks the slots of memory that every driver shares, `coverage.zig`
   runs CBMC's mode of coverage on a proof, `report_coverage.zig` writes the lines that a proof
   reaches and the LCOV file, `report.zig` writes the report, `report_inputs.zig` writes the inputs
-  of a failure, `report_verdict.zig` gives each proof its verdict, `report_place.zig` gives the
-  place of each failed check, and `replay.zig` writes the test that replays a failure.
+  of a failure, `report_verdict.zig` gives each proof its verdict, `report_reach.zig` writes each
+  reach check that no input reaches, `report_place.zig` gives the place of each failed check, and
+  `replay.zig` writes the test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
   contracts, `examples/loop_invariant.zig` shows loop invariants, `examples/private.zig` shows
   proofs of private functions in `pub const proofs`, `examples/architecture.zig` shows a proof
@@ -132,9 +134,10 @@ does not compile counts as neither.
   `std`, `examples/automatic.zig` shows automatic proofs of `examples/automatic_bytes.zig`,
   `examples/type_values.zig` shows the types of `examples/type_values_ranges.zig`, which state
   how sapo makes their values, `examples/type_methods.zig` shows automatic proofs of the
-  methods of the types of `examples/type_methods_counters.zig`, and `examples/generic.zig` shows
-  automatic proofs of the generic functions of `examples/generic_items.zig`. `zig build examples`
-  runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
+  methods of the types of `examples/type_methods_counters.zig`, `examples/generic.zig` shows
+  automatic proofs of the generic functions of `examples/generic_items.zig`, and
+  `examples/vacuous.zig` shows vacuous proofs, with the module `examples/vacuous_levels.zig`.
+  `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
   `binary_search.zig`, `ring_buffer.zig`, `constant_time.zig` and `state_machine.zig` in

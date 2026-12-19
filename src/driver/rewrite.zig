@@ -12,6 +12,7 @@ const assembly = @import("assembly.zig");
 const lines = @import("lines.zig");
 const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
+const call_marker = @import("report_place.zig").call_marker;
 
 /// The bodies of the functions that sapo.zig declares `extern`, and of the builtins of zig.h that
 /// CBMC has no body for. CBMC takes the value of a local that the code never sets as any value,
@@ -118,10 +119,17 @@ const Rewriter = struct {
     in_function: bool = false,
     /// The parameters and the locals of the function whose type is a pointer.
     pointers: std.ArrayList([]const u8) = .empty,
+    /// The offset in the output of the end of the line that marks the call of an automatic proof,
+    /// until the reach check of the call is on it (decision 38).
+    call_mark: ?usize = null,
+    /// The name that the C calls `call_marker` by. The C backend calls an exported function by
+    /// its own name, and a `#define` names its export.
+    marker_name: []const u8 = call_marker,
 
     fn rewrite_line(rewriter: *Rewriter, line: []const u8) !void {
         if (!rewriter.in_function) {
             if (function_name(line)) |name| return rewriter.begin_function(line, name);
+            if (between(line, "#define ", " " ++ call_marker)) |name| rewriter.marker_name = name;
             return rewriter.writer.line(line);
         }
         if (std.mem.eql(u8, line, "}")) return rewriter.end_function(line);
@@ -151,6 +159,7 @@ const Rewriter = struct {
 
     /// Writes the last line of a function, and a `#line` that gives the C line of the rest.
     fn end_function(rewriter: *Rewriter, line: []const u8) !void {
+        if (rewriter.call_mark) |mark| try rewriter.insert_reach_call(mark, "");
         try rewriter.writer.line(line);
         try rewriter.writer.print("#line {d} \"{f}\"", .{ rewriter.writer.line_number + 1, escaped(rewriter.out_path) });
         rewriter.in_function = false;
@@ -163,6 +172,12 @@ const Rewriter = struct {
     /// Writes a statement at its Zig place, as a property when it is a check.
     fn rewrite_statement(rewriter: *Rewriter, line: []const u8, statement: []const u8) !void {
         if (c_reader.local_of_line(line)) |local| try rewriter.add_pointer(local);
+        try rewriter.follow_call_mark(statement);
+        if (is_call_of(statement, rewriter.marker_name)) {
+            try rewriter.writer.mapped(rewriter.mapper.position(), line);
+            rewriter.call_mark = rewriter.writer.text.items.len - 1;
+            return;
+        }
         if (try pointer_order.rewrite(rewriter.arena, statement, rewriter.pointers.items)) |comparison| {
             rewriter.output.comparisons_rewritten += 1;
             return rewriter.write_replacement(line, statement, comparison);
@@ -174,6 +189,26 @@ const Rewriter = struct {
             return rewriter.writer.mapped(position, line);
         rewriter.output.checks_rewritten += 1;
         try rewriter.write_replacement(line, statement, replacement);
+    }
+
+    /// Puts the reach check of the call of an automatic proof on the line of its mark, once a
+    /// statement after the mark calls a Zig function: the function that the proof calls, since
+    /// sapo calls it inline right after the mark (decision 38). The check adds no line, so each
+    /// `#line` still holds.
+    fn follow_call_mark(rewriter: *Rewriter, statement: []const u8) !void {
+        const mark = rewriter.call_mark orelse return;
+        const callee = called_function(statement) orelse return;
+        if (try rewriter.locator.of_c_name(callee) == null) return;
+        try rewriter.insert_reach_call(mark, callee);
+    }
+
+    /// Writes the reach check of the call whose next call is `callee` at `mark`, the end of the
+    /// line of the mark. An empty `callee` names no function.
+    fn insert_reach_call(rewriter: *Rewriter, mark: usize, callee: []const u8) !void {
+        const check = try checks.reach_call(rewriter.arena, callee);
+        try rewriter.writer.text.insertSlice(rewriter.arena, mark, try std.mem.concat(rewriter.arena, u8, &.{ " ", check }));
+        rewriter.call_mark = null;
+        rewriter.output.checks_rewritten += 1;
     }
 
     /// Writes `replacement` in place of `statement`, at the indent of `line`.
@@ -230,6 +265,20 @@ fn between(text: []const u8, prefix: []const u8, suffix: []const u8) ?[]const u8
     if (!std.mem.startsWith(u8, text, prefix) or !std.mem.endsWith(u8, text, suffix)) return null;
     if (text.len < prefix.len + suffix.len) return null;
     return text[prefix.len .. text.len - suffix.len];
+}
+
+/// The function that `statement` calls first: the C identifier before its first `(`, or null.
+/// Whether `statement` is a call of `function` with no arguments.
+fn is_call_of(statement: []const u8, function: []const u8) bool {
+    return std.mem.startsWith(u8, statement, function) and std.mem.eql(u8, statement[function.len..], "();");
+}
+
+fn called_function(statement: []const u8) ?[]const u8 {
+    const open = std.mem.indexOfScalar(u8, statement, '(') orelse return null;
+    var start = open;
+    while (start > 0 and (std.ascii.isAlphanumeric(statement[start - 1]) or statement[start - 1] == '_')) start -= 1;
+    if (start == open) return null;
+    return statement[start..open];
 }
 
 /// The name of the C function that `line` starts to define, or null. The C backend writes a
@@ -351,6 +400,37 @@ test "rewrite maps statements, turns checks into properties and adds the prelude
         \\
     , .{path});
     try testing.expectEqualStrings(expected, output.text[0 .. output.text.len - prelude.len]);
+}
+
+test "rewrite puts the reach check of an automatic proof on its mark, with the function it calls" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "demo.zig", .data = "pub fn add(a: u32, b: u32) u32 {\n    return a +% b;\n}\n" });
+    var locator: Locator = try .init(arena, testing.io, &.{try tmp.dir.realPathFileAlloc(testing.io, ".", arena)});
+    const c_text =
+        \\#define sapo_automatic_Marker_0_call__2 sapo_argument_0
+        \\void sapo_automatic_Entry_a__3(void) {
+        \\ t1 = sapo_nondet_u32();
+        \\ sapo_automatic_Marker_0_call__2();
+        \\ goto zig_block_2;
+        \\ memcpy(&t2, &t1, 4);
+        \\ t3 = sapo_automatic_instance_take__4(t1);
+        \\ t4 = demo_add__5(t1, t3);
+        \\ return;
+        \\}
+        \\void sapo_automatic_Entry_b__6(void) {
+        \\ sapo_automatic_Marker_0_call__2();
+        \\ return;
+        \\}
+    ;
+    const output = try rewrite(arena, &locator, c_text, "out.c", &.{});
+    try testing.expectEqual(2, output.checks_rewritten);
+    try testing.expectEqual(1, std.mem.count(u8, output.text, "\n sapo_automatic_Marker_0_call__2(); __CPROVER_assert(0, \"reach_call|0|demo_add__5\");\n goto zig_block_2;\n"));
+    try testing.expectEqual(1, std.mem.count(u8, output.text, "\n sapo_automatic_Marker_0_call__2(); __CPROVER_assert(0, \"reach_call|0|\");\n return;\n}\n"));
+    try testing.expectEqual(2, std.mem.count(u8, output.text, "reach_call|"));
 }
 
 test "rewrite compares the addresses of the pointer parameters and locals of each function" {

@@ -51,8 +51,9 @@ pub const CheckedExample = struct {
     failures: []const []const u8,
     /// The lines of coverage that the report writes. A file with some runs with `.coverage`.
     coverage: []const []const u8 = &.{},
-    /// The proofs that do not give the result they expect, which make the run exit with 1. Only
-    /// an automatic proof has no `.should_fail` to give its failure.
+    /// The proofs that do not give the result they expect, which make the run exit with 1. An
+    /// automatic proof has no `.should_fail` to give its failure, and a vacuous proof fails
+    /// whatever `.should_fail` says.
     failed: u32 = 0,
     /// A text that a second run of the file must write, after the first run kept its results
     /// (decision 36). Empty for no second run.
@@ -106,7 +107,9 @@ pub const feature_examples = [_]CheckedExample{
     // (decision 28).
     .{ .file = "examples/memory.zig", .proofs = 7, .failures = &.{"examples/memory.zig:71:35: note: [memcpy_alias] @memcpy arguments alias\n"} },
     // A check of sapo.allocator and each of its inputs take the caller's line (decision 26).
-    .{ .file = "examples/allocator.zig", .proofs = 6, .failures = &.{
+    // A proof that never allocates reaches no assert of sapo.allocator, and proves (decision 38).
+    .{ .file = "examples/allocator.zig", .proofs = 7, .failures = &.{
+        "sapo: proof_empty_list_allocates_nothing: PROVED in ",
         "examples/allocator.zig:19:19: note: [cover] the second append can fail: SATISFIED\n",
         "examples/allocator.zig:29: note: [pointer_dereference] dereference failure: deallocated dynamic object in *t0\n",
         "examples/allocator.zig:38: note: [assert] free gives the length that alloc gave\n",
@@ -201,6 +204,20 @@ pub const feature_examples = [_]CheckedExample{
         "examples/coverage.zig: 6 of 6 lines reached\nsapo: proof_digit_value_with_its_contract: PROVED in ",
         "examples/coverage.zig: 7 of 8 lines reached\nexamples/coverage.zig:33: note: [coverage] no input reaches this line\nsapo: wrote the coverage to ",
     } },
+    // A proof whose assumes no input meets, and an automatic proof whose argument no value of its
+    // type gives, fail as vacuous. A proof that sets `.reach_checks = false` proves (decision 38).
+    .{
+        .file = "examples/vacuous.zig",
+        .proofs = 4,
+        .failed = 2,
+        .failures = &.{
+            "sapo: proof_below_the_range_is_vacuous: VACUOUS in ",
+            "examples/vacuous.zig:21:16: error: [reach] no input reaches this assert: a value below the range gives its low end\nsapo: proof_below_the_range: PROVED in ",
+            "sapo: proof_inside_the_range: PROVED in ",
+            "sapo: automatic_raised: VACUOUS in ",
+            "examples/vacuous_levels.zig:19: error: [reach] no input reaches the call of raised\n",
+        },
+    },
 };
 
 /// The replay tests that `zig build examples` runs. Each replay must stop at the failure that its
@@ -237,6 +254,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/contract.zig",
     "examples/loop_invariant.zig",
     "examples/coverage.zig",
+    "examples/vacuous.zig",
     // The step of the README's Install, in a project that depends on sapo (decision 23).
     "tools/bundle_check/build.zig",
 };

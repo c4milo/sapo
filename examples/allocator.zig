@@ -80,3 +80,11 @@ pub fn proof_copy_pair_fixed_frees_each_copy() void {
     sapo.allocator.free(pair.first);
     sapo.allocator.free(pair.second);
 }
+
+/// A list that takes no item allocates nothing, so no input reaches the asserts of
+/// `sapo.allocator`. Those asserts take no reach check, so the proof proves (decision 38).
+pub fn proof_empty_list_allocates_nothing() void {
+    var list: std.ArrayList(u32) = .empty;
+    defer list.deinit(sapo.allocator);
+    sapo.assert(list.items.len == 0, "a list that takes no item holds none");
+}

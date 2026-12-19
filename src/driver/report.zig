@@ -18,6 +18,7 @@ const active_calls = report_place.active_calls;
 const locate = @import("locate.zig");
 const Locator = locate.Locator;
 const report_inputs = @import("report_inputs.zig");
+const report_reach = @import("report_reach.zig");
 
 /// What the report says for CBMC's unwinding assertion: a loop ran past the proof's bound.
 pub const unwind_message = "a loop here can run more times than the proof's .unwind allows";
@@ -25,6 +26,7 @@ pub const unwind_message = "a loop here can run more times than the proof's .unw
 pub const Verdict = report_verdict.Verdict;
 const verdict_of = report_verdict.verdict_of;
 const is_cover = report_verdict.is_cover;
+const is_reach = report_verdict.is_reach;
 
 /// Writes the result of one proof and returns its verdict. `cwd` shortens each path in the report.
 pub fn write_proof(
@@ -48,7 +50,7 @@ pub fn write_proof(
             try write_cover(out, cwd, property);
             continue;
         }
-        if (property.status == .success) continue;
+        if (property.status == .success or is_reach(property)) continue;
         if (property.status != .failure and shares_line(try report_place.place_of(locator, property), failed)) continue;
         try write_failure(out, arena, locator, cwd, proof, property);
         if (!replay_written) replay_written = try write_replay(out, arena, proof, property);
@@ -56,6 +58,7 @@ pub fn write_proof(
     if (verdict == .failed and proof.stubs > 0) {
         try out.print("    replay: none, since a test cannot apply the stubs of the proof\n", .{});
     }
+    try report_reach.write(out, locator, cwd, proof, verdict, outcome.properties);
     return verdict;
 }
 
@@ -65,7 +68,7 @@ pub fn write_proof(
 fn failed_places(arena: Allocator, locator: *Locator, properties: []const cbmc.Property) ![]const Place {
     var places: std.ArrayList(Place) = .empty;
     for (properties) |property| {
-        if (property.status != .failure or is_cover(property)) continue;
+        if (property.status != .failure or is_cover(property) or is_reach(property)) continue;
         try places.append(arena, try report_place.place_of(locator, property));
     }
     return places.items;
@@ -115,16 +118,17 @@ fn write_replay(out: *Io.Writer, arena: Allocator, proof: manifest.Proof, proper
     return true;
 }
 
-/// The checks whose place is in Zig source: sapo's, and CBMC's own in code that maps to Zig.
+/// The checks whose place is in Zig source: sapo's, and CBMC's own in code that maps to Zig. A
+/// reach check is no check of the code, so the count leaves it out (decision 38).
 fn zig_checks(outcome: cbmc.Outcome) usize {
     var count: usize = 0;
     for (outcome.properties) |property| {
-        if (std.mem.endsWith(u8, property.path, ".zig")) count += 1;
+        if (std.mem.endsWith(u8, property.path, ".zig") and !is_reach(property)) count += 1;
     }
     return count;
 }
 
-fn write_place(out: *Io.Writer, cwd: []const u8, place: Place) !void {
+pub fn write_place(out: *Io.Writer, cwd: []const u8, place: Place) !void {
     try out.print("{s}:{d}", .{ shortened(cwd, place.path), place.line });
     if (place.column != 0) try out.print(":{d}", .{place.column});
 }
@@ -275,6 +279,38 @@ test "write_proof leaves out an undecided check at the line of a check that fail
     try testing.expectEqual(1, std.mem.count(u8, text, "q.zig:29:16: note: [assert] the item keeps its value (not decided)\n"));
 }
 
+test "write_proof counts no reach check, and writes no failure of a reach check that an input reaches" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var locator: Locator = try .init(arena, testing.io, &.{});
+    const reached: cbmc.Property = .{
+        .id = "p.assertion.1",
+        .check = "reach",
+        .column = 16,
+        .message = "the item keeps its value",
+        .path = "/w/p.zig",
+        .line = 29,
+        .function = "p",
+        .status = .failure,
+        .trace = &.{},
+    };
+    var undecided = reached;
+    undecided.check = "assert";
+    undecided.status = .unknown;
+    var held = undecided;
+    held.status = .success;
+    const outcome: cbmc.Outcome = .{ .properties = &.{ reached, undecided, held }, .errors = &.{}, .complete = true };
+    var buffer: [1024]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false }, outcome, 0.5);
+    const text = out.buffered();
+    try testing.expectEqual(1, std.mem.count(u8, text, "sapo: proof_a: NOT DECIDED in 0.50 s, 2 checks, "));
+    // The reach check fails, but it is no failure, so the undecided assert at its line stays.
+    try testing.expectEqual(1, std.mem.count(u8, text, "p.zig:29:16: error: [assert] the item keeps its value (not decided)\n"));
+    try testing.expectEqual(0, std.mem.count(u8, text, "reach"));
+}
+
 test "write_header names one check and more as checks, gives the peak in MiB rounded up, and marks a result from the cache" {
     var buffer: [256]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);
@@ -327,4 +363,8 @@ test "write_proof prints a replay for an unexpected failure alone, through its n
     out = .fixed(&buffer);
     _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false, .namespace = "proofs" }, outcome, 0.5);
     try testing.expectEqual(1, std.mem.count(u8, out.buffered(), "sapo.replay(proofs.proof_a, &.{ 0x7 });"));
+}
+
+test {
+    _ = report_reach;
 }

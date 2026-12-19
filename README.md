@@ -169,10 +169,13 @@ fails at the `std.debug.assert`.
 - The options of a proof are a public declaration named `<proof>_options`, of type
   `sapo.Options`, beside the proof. A proof that keeps each default needs no such declaration.
 
-A proof can pass with nothing checked: an `assume` that no input meets removes every input. So
-state what the proof must reach with `sapo.cover(condition, "message")`. The report says
-SATISFIED when an input reaches the cover with `condition` true, or UNSATISFIABLE when none does.
-A cover does not change the verdict, so read its line. Each example below has at least one cover.
+A proof can pass with nothing checked: an `assume` that no input meets removes every input. sapo
+puts a reach check before each `sapo.assert`, so such a proof fails as
+[`VACUOUS`](docs/guide.md#vacuous-proofs). A reach check shows only that some input reaches the
+assert. To state which inputs the proof must reach, use `sapo.cover(condition, "message")`. The
+report says SATISFIED when an input reaches the cover with `condition` true, or UNSATISFIABLE when
+none does. A cover does not change the verdict, so read its line. Each example below has at least
+one cover.
 
 ## Proofs of common tasks
 
@@ -209,6 +212,7 @@ when CBMC did not run, and the [cache](docs/guide.md#the-cache-of-results) gave 
 | `FAILED` | An input makes a check fail. CBMC may leave other checks undecided, each marked `(not decided)`. The report leaves out an undecided check at the line of a check that fails. |
 | `FAILED, as should_fail expects` | The proof sets `.should_fail`, and an input makes a check fail. |
 | `PROVED, but should_fail expects a failure` | The proof sets `.should_fail`, and no input makes a check fail. |
+| `VACUOUS` | No input makes a check fail, but no input reaches a `sapo.assert` of the proof, or the call of an automatic proof. Each such assert or call gives a line `[reach]`. |
 | `NOT DECIDED` | CBMC passed its time or memory limit, sapo could not read its result, or CBMC decided no check that fails and left one undecided. |
 
 | Exit status | Meaning |
@@ -239,6 +243,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Generic functions](docs/guide.md#generic-functions) | Proves each generic function of a module for each type of a list, and skips each instance that Zig refuses. | main |
 | [The cache of results](docs/guide.md#the-cache-of-results) | Gives a proof the result of its last run of CBMC, while its C and CBMC's arguments do not change. | main |
 | [Proofs by name](docs/guide.md#proofs-by-name) | Proves only the proofs whose names hold a part that `zig build verify -- <part>` gives. | main |
+| [Vacuous proofs](docs/guide.md#vacuous-proofs) | Fails a proof when no input reaches one of its asserts, or the call of an automatic proof. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.

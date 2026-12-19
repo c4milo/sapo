@@ -8,6 +8,7 @@ const cbmc_process = @import("cbmc_process.zig");
 const cbmc_contracts = @import("cbmc_contracts.zig");
 const cbmc_steps = @import("cbmc_steps.zig");
 const cbmc_trace = @import("cbmc_trace.zig");
+const checks = @import("checks.zig");
 const invariants = @import("invariants.zig");
 const contract_check = @import("contract_check.zig");
 const preprocess = @import("preprocess.zig");
@@ -301,6 +302,8 @@ fn parse_property(arena: Allocator, entry: json.Value) !Property {
     };
     parse_description(&property, description);
     cbmc_contracts.rename(&property);
+    // A reach check's trace can be most of the JSON, and the report writes none (decision 38).
+    if (checks.is_reach(property.check)) return property;
     if (entry.get("trace")) |trace| property.trace = try cbmc_trace.parse(arena, trace);
     return property;
 }

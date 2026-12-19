@@ -1696,8 +1696,8 @@ What the build does:
 
 ## 38. Vacuous proofs (2026-12-19)
 
-**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
-of it is built yet.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Built on
+2026-12-19, as "What the build does" at the end of this entry says.
 
 A proof passes when no input makes one of its checks fail. It also passes when no input reaches
 its checks. Such a proof is vacuous: it proves nothing, and the report still says PROVED. Each of
@@ -1826,3 +1826,38 @@ The rulings asked:
    - The verdict `FAILED`, with the same `[reach]` lines.
    - The check `[vacuous]`. `[unreachable]` is the name of Zig's check of a reached
      `unreachable`, so it is not offered.
+
+What the build does:
+
+- `sapo.assert` calls the extern `sapo_assert_<hex>`, as before. The rewrite writes
+  `__CPROVER_assert(0, "reach|<column>|<message>")` before its property, but before an assert of
+  `false` or `0`. `sapo.allocator` calls `sapo_library_assert_<hex>`, which the rewrite writes as
+  an assert with no reach check.
+- After the statement that calls `sapo_argument_0`, the rewrite writes
+  `__CPROVER_assert(0, "reach_call|0|<C name>")`. The C name is that of the next function that the
+  statements after the marker call and that the locator maps. The C calls the marker by the
+  internal name of its function, which a `#define` names (design §3).
+- The manifest gives `reach_checks=` for each proof. The verdict leaves out each reach check, and
+  gives VACUOUS when each other property holds and a reach check of the proof holds too.
+  `src/driver/report_reach.zig` writes the lines `[reach]`. For a call, the line is the `decl_line`
+  of the function that the C name maps to.
+- The trace of each failure held the failure of each reach check on its path. The trail of
+  `automatic_average`, `in average at examples/automatic_bytes.zig:15`, was lost, since the report
+  stops a trail at the first failure. The trace reader now leaves out the failure of a reach check
+  (design §7).
+- A stub jumps over the body of the function that it replaces. A proof that stubbed a function
+  that holds a `sapo.assert` was VACUOUS, so a reach check in a function that a stub of the proof
+  replaces does not count.
+- `examples/vacuous.zig` holds a proof whose assumes no input meets, the same proof without the
+  slip, and a proof that sets `.reach_checks = false` for a helper that it reaches in part. Its set
+  over `examples/vacuous_levels.zig` proves a function whose argument no value of `sapo_any`
+  gives. `zig build examples` requires the two lines `[reach]` and the two VACUOUS verdicts.
+- Each other proof of `examples/` reached each of its reach checks, for x86-64 and for aarch64.
+  Each passing proof over `sapo.allocator` reached both of its asserts too, so no example showed
+  the asserts of sapo's own code. `examples/allocator.zig` now holds a proof whose list allocates
+  nothing. With a reach check before the asserts of `sapo.allocator`, it was VACUOUS.
+- On 4 x86-64 cores, with an empty cache of results, two runs of `zig build examples` took
+  101.0 s and 101.2 s. At the commit before the build, they took 96.9 s and 94.9 s. The build also
+  adds `examples/vacuous.zig`, whose 4 proofs run for each architecture.
+- `src/driver/manifest.zig` passed 500 lines. The reading of the bytes of the manifest moved to
+  `src/driver/manifest_bytes.zig`.

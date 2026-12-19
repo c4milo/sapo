@@ -7,6 +7,7 @@
 const std = @import("std");
 const Alignment = std.mem.Alignment;
 const sapo = @import("sapo.zig");
+const sapo_check = @import("sapo_check.zig");
 const proof_build = @import("sapo_replay.zig").proof_build;
 
 /// The allocator. Each call of `alloc` fails when `sapo.any(bool)` is true, so CBMC proves the
@@ -27,8 +28,17 @@ fn alloc(_: *anyopaque, len: usize, alignment: Alignment, return_address: usize)
     if (!proof_build) return std.testing.allocator.rawAlloc(len, alignment, return_address);
     const memory = sapo_malloc(len);
     // CBMC gives each object an address that 2^48 divides at 16 object bits (decision 28).
-    sapo.assert(alignment.check(@intFromPtr(memory)), "the memory has the alignment that alloc asks for");
+    check(alignment.check(@intFromPtr(memory)), "the memory has the alignment that alloc asks for");
     return memory;
+}
+
+/// An assert of the allocator, as `sapo.assert` writes one. It calls the symbol of sapo's own
+/// asserts, which takes no reach check, since a proof need not reach each line of the allocator
+/// (decision 38). It stays inline, so each caller gets a property of its own.
+inline fn check(condition: bool, comptime message: []const u8) void {
+    const symbol = comptime sapo_check.symbol(sapo_check.library_assert_prefix, message);
+    const assert_call = @extern(*const fn (bool) callconv(.c) void, .{ .name = symbol });
+    assert_call(condition);
 }
 
 fn resize(_: *anyopaque, _: []u8, _: Alignment, _: usize, _: usize) bool {
@@ -41,7 +51,7 @@ fn remap(_: *anyopaque, _: []u8, _: Alignment, _: usize, _: usize) ?[*]u8 {
 
 fn free(_: *anyopaque, memory: []u8, alignment: Alignment, return_address: usize) void {
     if (!proof_build) return std.testing.allocator.rawFree(memory, alignment, return_address);
-    sapo.assert(sapo_object_size(memory.ptr) == memory.len, "free gives the length that alloc gave");
+    check(sapo_object_size(memory.ptr) == memory.len, "free gives the length that alloc gave");
     sapo_free(memory.ptr);
 }
 

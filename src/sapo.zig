@@ -32,6 +32,10 @@ pub const Options = struct {
     unwind: ?u32 = null,
     /// True when some input must make a check fail. The proof then passes when a check fails.
     should_fail: bool = false,
+    /// Whether the proof fails as vacuous when no input reaches one of its `sapo.assert` calls
+    /// (decision 38). Set it to false for an assert that no input of this proof reaches on
+    /// purpose, such as one in a helper that several proofs share.
+    reach_checks: bool = true,
     /// The SAT solver CBMC runs on the proof. Null takes the driver's `--solver`, MiniSat by
     /// default. One solver can be much faster than another on one proof, so try each on a slow
     /// proof.

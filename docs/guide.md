@@ -11,9 +11,12 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Types that state their values](#types-that-state-their-values)
 - [Methods of a type](#methods-of-a-type)
 - [Stubs and contracts](#stubs-and-contracts)
+- [Generic functions](#generic-functions)
 - [Loop invariants](#loop-invariants)
+- [Vacuous proofs](#vacuous-proofs)
 - [Line coverage](#line-coverage)
 - [The cache of results](#the-cache-of-results)
+- [Proofs by name](#proofs-by-name)
 - [Reference](#reference)
 - [Limits](#limits)
 - [Speed](#speed)
@@ -124,6 +127,8 @@ The report names each check that fails:
 - `requires`, `ensures`, `modifies` and `contract` come from a contract.
 - `loop_invariant` comes from a loop invariant, and `type_invariant` from the rule of a type that
   a call breaks in an automatic proof.
+- `reach` is a `sapo.assert`, or the call of an automatic proof, that no input reaches. It makes
+  the proof [vacuous](#vacuous-proofs).
 - Each other name is a check of CBMC's own, such as `pointer_dereference`.
 
 A note `[coverage]` is no check: it names a line that no input reaches, when the build asks for
@@ -256,6 +261,7 @@ The options of `sapo.automatic`:
 | `.types` | `u8` | The types of each `comptime` type parameter and each `anytype` parameter of a generic function. |
 | `.types_of` | none | The path of a generic function and its types, in place of `.types`, such as `.{ "last", &.{u8} }`. |
 | `.solver`, `.memory_mib`, `.object_bits` | as for a proof | The options of each proof of the set, as [Options of a proof](#options-of-a-proof) gives them. |
+| `.reach_checks` | `true` | Whether a call or a `sapo.assert` that no input reaches makes a proof of the set fail as `VACUOUS`. |
 
 A set of a module of the standard library is one line:
 `pub const ascii = sapo.automatic(std.ascii, .{});`. For Zig 0.16.0's `std.ascii`, it gave 27
@@ -617,6 +623,103 @@ A failed invariant prints `[loop_invariant]` at the line of the loop. A proof wi
 contract takes 12 object bits by default, because CBMC's checks of `modifies` cost about twice as
 much with each bit. Set `.object_bits` when a proof needs more than 4096 objects.
 
+## Vacuous proofs
+
+A proof passes when no input makes one of its checks fail. It also passes when no input reaches
+its checks, and then it proves nothing: it is vacuous. An assume that no input meets makes a
+vacuous proof. So sapo puts a reach check before each `sapo.assert`, and before the call of each
+automatic proof. A proof that holds a reach check that no input reaches fails as `VACUOUS`.
+
+In this proof the last assume is a slip ([`examples/vacuous.zig`](../examples/vacuous.zig)):
+
+```zig
+/// The slip: the last assume is a copy of a line of a proof above the range. No value is below
+/// `low` and above `high`, so no input reaches the assert, and the proof fails as VACUOUS.
+pub fn proof_below_the_range_is_vacuous() void {
+    const value = sapo.any(u8);
+    const low = sapo.any(u8);
+    const high = sapo.any(u8);
+    sapo.assume(low <= high);
+    sapo.assume(value < low);
+    sapo.assume(value > high);
+    sapo.assert(clamp(value, low, high) == low, "a value below the range gives its low end");
+}
+```
+
+The report names the assert that no input reaches:
+
+```text
+sapo: proof_below_the_range_is_vacuous: VACUOUS in 0.26 s, 1 check, 36 MiB
+examples/vacuous.zig:21:16: error: [reach] no input reaches this assert: a value below the range gives its low end
+```
+
+For an automatic proof, the line is at the function that the proof calls. A `sapo_any` of a type
+whose assume no value meets gives such a line
+([`examples/vacuous_levels.zig`](../examples/vacuous_levels.zig)):
+
+```text
+sapo: automatic_raised: VACUOUS in 0.28 s, 25 checks, 36 MiB
+examples/vacuous_levels.zig:19: error: [reach] no input reaches the call of raised
+```
+
+- A vacuous proof makes the run exit with status 1, as a proof that fails does.
+- A proof that sets `.should_fail`, and that no check fails, writes each such line as a note. The
+  line can tell why no check fails.
+- A proof that a check fails, or that CBMC did not decide, writes no reach line.
+- The count of checks leaves out the reach checks. The report writes no trace of a reach check.
+- An assert of the constant false takes no reach check: `sapo.assert(false, "...")` states that
+  no input reaches it, as Zig's `unreachable` does. The asserts of sapo's own code take none
+  either.
+- A stub jumps over the body of the function that it replaces. So no reach check in that body
+  counts, in the proof that holds the stub.
+- A `sapo.assert` in a function that several calls share is one check. Its reach check shows
+  that some call reaches it.
+- A run of [line coverage](#line-coverage) takes no reach check.
+
+`.reach_checks = false` in the options of a proof, or of an automatic set, turns the checks off.
+It is for an assert that no input of the proof reaches on purpose, such as an assert in a helper
+that several proofs share:
+
+```zig
+/// Checks the clamp of one value, for each place of the value. A proof that keeps the value in
+/// one place reaches one branch alone.
+fn check_clamp(value: u8, low: u8, high: u8) void {
+    const result = clamp(value, low, high);
+    if (value < low) {
+        sapo.assert(result == low, "a value below the range gives its low end");
+    } else if (value > high) {
+        sapo.assert(result == high, "a value above the range gives its high end");
+    } else {
+        sapo.assert(result == value, "a value in the range stays");
+    }
+}
+
+/// No input of this proof reaches the first two asserts of `check_clamp`, on purpose. The
+/// option `.reach_checks = false` keeps those asserts from making the proof vacuous.
+pub fn proof_inside_the_range() void {
+    const value = sapo.any(u8);
+    const low = sapo.any(u8);
+    const high = sapo.any(u8);
+    sapo.assume(low <= value and value <= high);
+    check_clamp(value, low, high);
+}
+
+pub const proof_inside_the_range_options: sapo.Options = .{ .reach_checks = false };
+```
+
+A reach check does not find each vacuous proof:
+
+- A proof with no `sapo.assert`, and an assume that no input meets, takes no reach check. Line
+  coverage shows that no input reaches its lines.
+- A reach check shows that some input reaches an assert. It does not show that those inputs are
+  the ones that the proof means. A `sapo.cover` and line coverage show more.
+
+On 4 x86-64 cores, with an empty cache of results, `zig build examples` took about 101 s with
+the reach checks, and about 96 s before them. The examples also gained `examples/vacuous.zig`,
+whose 4 proofs run for each architecture.
+
+[Decision 38](decisions.md#38-vacuous-proofs-2026-12-19) records the rulings.
+
 ## Line coverage
 
 A proof that passes can check less than it seems. An assume can remove each input that reaches a
@@ -779,6 +882,7 @@ fill it with `any`, or declare `sapo_any` in the type that holds it.
 | --- | --- | --- |
 | `.unwind` | none: CBMC unrolls each loop until it ends | The most passes of each loop. A loop that can run more fails at `[unwind]`. |
 | `.should_fail` | `false` | The proof must fail. It then prints `note` in place of `error`. |
+| `.reach_checks` | `true` | Whether a `sapo.assert` that no input reaches makes the proof fail as `VACUOUS`. |
 | `.solver` | the `.solver` of `add_proofs`, else MiniSat | The SAT solver. CBMC links MiniSat and CaDiCaL, and runs Kissat as a program of its own. |
 | `.memory_mib` | the `.memory_mib` of `add_proofs`, else 4096 | The MiB of memory that CBMC may hold on the proof. |
 | `.stubs` | none | The functions that the proof replaces. |
