@@ -1693,3 +1693,135 @@ What the build does:
   3 ms.
 - `build.zig` passed 500 lines. Where the build takes CBMC and Kissat from moved to
   `build/programs.zig`, and the table of the replay tests to `build/checks.zig`.
+
+## 38. Vacuous proofs (2026-12-19)
+
+**owner**: the four rulings below wait on the owner.
+
+A proof passes when no input makes one of its checks fail. It also passes when no input reaches
+its checks. Such a proof is vacuous: it proves nothing, and the report still says PROVED. Each of
+these slips makes a vacuous proof:
+
+- a `sapo.assume` whose condition no input meets;
+- a `sapo_invariant` of a type that no value meets, in an automatic proof (decision 32);
+- a branch that each input takes before the assert, such as a return under a condition that each
+  input meets.
+
+Line coverage (decision 30) shows each line that no input reaches. But a build must ask for it,
+and it runs CBMC a second time on each proof.
+
+On 2026-12-19 a spike read what Kani does, on Kani's main at commit 9bf41c8:
+
+- Kani's compiler puts a reach check before each property: each `kani::assert`, `kani::cover`
+  and `kani::check`, and each check of Rust's MIR, such as an overflow. A reach check is an
+  assertion of false, which fails when an input reaches it (`codegen_reachability_check`, in
+  `kani-compiler/src/codegen_cprover_gotoc/codegen/assert.rs`).
+- When a property passes and no input reaches its reach check, Kani's driver reports the property
+  as UNREACHABLE (`annotate_properties_with_reach_results`, in
+  `kani-driver/src/cbmc_property_renderer.rs`). The harness still passes.
+- An automatic harness fails when no input reaches its function: "Vacuous harness: no generated
+  input reaches" the function (`is_vacuous_harness_cover`, in the same file).
+- `--no-assertion-reach-checks` turns the reach checks off.
+
+The spike then wrote reach checks into the C of the examples, and ran CBMC 6.11.0 with MiniSat
+on 4 x86-64 cores. It ran the 84 proofs for x86-64 that hold no stubs, loop invariants or
+contract, as each is and with the checks:
+
+- Zig writes each safety check as a branch of the C, and sapo writes its property in the branch
+  where the check fails. A reach check there fails only when the check fails, so it adds nothing.
+- Neither batch below put a reach check before an assert of the constant false.
+- A reach check before each `sapo.assert`, each `std.debug.assert` and each `sapo.cover`: the
+  proofs took 54.9 s in place of 42.6 s. `proof_lower_bound_matches_a_linear_scan` took 8.92 s
+  in place of 0.68 s. Two checks were not reached: two `std.debug.assert` calls of `std.unicode`,
+  in branches that the 2-byte text of `proof_utf16_length_of_a_cut_text_fails` does not take.
+  They are no slip of the proof.
+- A reach check before each `sapo.assert` alone: the 72 proofs whose C holds a `sapo.assert`
+  took 39.8 s in place of 38.3 s. Each check was reached. Of the 60 hand-written proofs, each one that does
+  not set `should_fail` reaches a `sapo.assert`, but `proof_two_readers_hold_their_own_bytes`,
+  which states a cover.
+- A reach check at the call of each of the 24 automatic proofs: 8.4 s in place of 8.1 s. Each
+  call was reached. With an assume of false before the call of `automatic_width`, each other check
+  still passed, and the reach check was not reached.
+- A reach check at the end of each proof: 48.2 s in place of 42.0 s. Most of the time went to
+  `proof_lower_bound_matches_a_linear_scan`: 4.44 s in place of 0.61 s. That cost is MiniSat's:
+  with CaDiCaL the proof took 1.19 s in place of 1.15 s, and with Kissat 1.68 s in place of
+  1.32 s. Three proofs did not reach their end, and each one sets `should_fail` and fails on each
+  path.
+- CBMC writes a trace for each reach check that an input reaches. The JSON of
+  `proof_array_list_copies_as_it_grows` grew from 857 KiB to 10 MiB with a check before each
+  `sapo.assert`. With a check at the end too, it grew to 15 MiB.
+- A driver whose rewrite put a reach check before each `sapo.assert` ran each example. Each check
+  was reached but one, before `sapo.assert(false, "a fifth value does not fit")` in
+  `examples/memory.zig`. That assert states that no input takes its branch, so no input reaches
+  its check on purpose. Each proof with loop invariants, stubs or a contract reached each of its
+  checks, through the steps of goto-instrument.
+
+The proposal:
+
+- The driver writes a reach check before each `sapo.assert`, and after the mark of the call of
+  each automatic proof, `sapo_argument_0`. CBMC checks them in the same run as the proof. Two
+  asserts take none:
+  - an assert of the constant false, which states that no input reaches it, as Zig's
+    `unreachable` does;
+  - an assert in sapo's own files, such as those of `sapo.allocator`.
+- A proof that no check fails, and that holds a reach check that no input reaches, is
+  `VACUOUS`, and the driver exits with status 1. The report writes a line for each such check:
+
+  ```text
+  sapo: proof_<name>: VACUOUS in <seconds> s, <count> checks, <MiB> MiB
+  examples/basic.zig:46:16: error: [reach] no input reaches this assert: the midpoint is between its ends
+  ```
+
+  For an automatic proof, the line is at the line of the function:
+
+  ```text
+  examples/type_values_ranges.zig:17: error: [reach] no input reaches the call of width
+  ```
+
+- A proof that a check fails, or that CBMC did not decide, writes no reach check. A proof that
+  sets `should_fail` and that no check fails writes each such line as a note. The line can tell
+  why no check fails.
+- The count of checks leaves the reach checks out, and the report writes no trace of a reach
+  check that an input reaches. A run of coverage takes no reach check.
+- `.reach_checks = false` in the options of a proof, or of an automatic set, turns the checks off.
+  It is for an assert that no input of one proof reaches on purpose, such as an assert in a
+  helper that several proofs share.
+
+What it leaves out:
+
+- A proof with no `sapo.assert` and an assume that no input meets. Only its safety checks would
+  show it, and a reach check there adds nothing. A reach check at the end of each proof would
+  find it (ruling 1).
+- A `sapo.cover` that no input reaches. Its report already says UNSATISFIABLE, and it stays a
+  note.
+- A reach check shows that some input reaches an assert. It does not show that those inputs are
+  the ones the user meant. Covers and line coverage show more.
+- A `sapo.assert` in a function that several calls share is one check. Its reach check shows
+  that some call reaches it.
+
+The rulings asked:
+
+1. Where the reach checks go. Proposed: before each `sapo.assert` but an assert of the constant
+   false, and at the call of each automatic proof. The alternatives:
+   - These, and at the end of each proof too. That finds a vacuous proof with no `sapo.assert`.
+     It cost 48.2 s in place of 42.0 s over 84 proofs, most of it on one proof under MiniSat.
+   - Before each check, as Kani does: also each `std.debug.assert` and each `sapo.cover`. The
+     asserts of a library then give lines that are no slip, and the proofs took 54.9 s in place
+     of 42.6 s.
+2. The verdict of a proof that holds a reach check that no input reaches. Proposed: the proof
+   fails, as `VACUOUS`. The alternatives:
+   - A note, and the proof stays `PROVED`, as Kani reports UNREACHABLE. A build then passes with
+     a vacuous proof.
+   - Only an automatic proof fails, as Kani's automatic harness does, and a hand-written proof
+     writes a note.
+3. How a user turns the checks off. Proposed: `.reach_checks = false` in the options of a proof
+   or of an automatic set. The alternatives:
+   - An option of `add_proofs`, for each proof of the file, as Kani's
+     `--no-assertion-reach-checks` turns them off for each harness.
+   - Both.
+   - No option. A proof must then leave out each assert that no input reaches on purpose.
+4. The names in the report. Proposed: the check `[reach]` and the verdict `VACUOUS`. The
+   alternatives:
+   - The verdict `FAILED`, with the same `[reach]` lines.
+   - The check `[vacuous]`. `[unreachable]` is the name of Zig's check of a reached
+     `unreachable`, so it is not offered.
