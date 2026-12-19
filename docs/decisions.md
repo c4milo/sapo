@@ -1864,7 +1864,8 @@ What the build does:
 
 ## 39. Contracts in automatic proofs (2026-12-19)
 
-**owner**: the four rulings below wait on the owner.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
+of it is built yet.
 
 An automatic proof (decision 31) calls its function with each value of its arguments. A function
 with a precondition then fails at a check that its caller keeps from failing. The user excludes
