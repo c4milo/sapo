@@ -2010,7 +2010,8 @@ What the build does:
 
 ## 40. Sentinel arguments in automatic proofs (2026-12-19)
 
-**owner**: the four rulings below wait on the owner.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
+of it is built yet.
 
 An automatic proof (decision 31) makes an argument of a value type, of a pointer `*T` or `*const T`
 to one, and of a slice `[]T` or `[]const T` of them. It skips a function with a parameter of a
