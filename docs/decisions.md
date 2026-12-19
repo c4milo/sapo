@@ -1491,7 +1491,8 @@ What the build does:
 
 ## 36. A cache of proof results (2026-12-19)
 
-**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
+of it is built yet.
 
 Each build runs CBMC on each proof again, also when nothing changed. A warm `zig build examples`
 took 1 min 37 s on 4 x86-64 cores, and Zig's own cache served each compile. The same build with a
