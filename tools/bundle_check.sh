@@ -6,7 +6,10 @@
 #
 # 1. PATH holds a cbmc whose --version fails. The build must take it, and the driver must stop.
 # 2. PATH holds no cbmc. The build must fetch the bundle of the host, and both proofs must pass,
-#    the proof under Kissat too. The step must also run the replay tests of the proof file.
+#    the proof under Kissat too. The step must also run the replay test of the proof file.
+# 3. `zig build verify -- kissat` must prove only the proof whose name holds kissat, and run no
+#    replay test. `zig build verify -- no_such` must stop the build before any run of CBMC
+#    (decision 37).
 #
 # Then a copy of the project names sapo with the README's entry of build.zig.zon, with this commit
 # and an unfetched hash in place of its placeholders. With no package on hand, `zig build --help`
@@ -105,8 +108,24 @@ fi
 if ! grep -q "sapo: 2 of 2 proofs gave the result they expect" "${work}/bundle.log"; then
   fail "${work}/bundle.log" "the report does not hold both proofs"
 fi
-if ! grep -q -- "- sapo replay success" "${work}/bundle.log"; then
-  fail "${work}/bundle.log" "the step did not run the replay tests"
+if ! grep -q -- "- sapo replay 1 pass (1 total)" "${work}/bundle.log"; then
+  fail "${work}/bundle.log" "the step did not run the replay test"
+fi
+if ! PATH="${work}/gcc:${host_path}" "$zig" build verify --summary all -- kissat >"${work}/name.log" 2>&1; then
+  fail "${work}/name.log" "the proofs did not pass with a name"
+fi
+if ! grep -q "sapo: 1 of 1 proofs gave the result they expect" "${work}/name.log"; then
+  fail "${work}/name.log" "a name did not narrow the proofs to one"
+fi
+if ! grep -q -- "- sapo replay success" "${work}/name.log"; then
+  fail "${work}/name.log" "a name did not filter the replay test"
+fi
+if PATH="${work}/gcc:${host_path}" "$zig" build verify -- no_such >"${work}/no-name.log" 2>&1; then
+  fail "${work}/no-name.log" "the build passed with a name that matches no proof"
+fi
+if ! grep -q "sapo: no proof of the build matches no_such" "${work}/no-name.log" ||
+  grep -q "proofs gave the result they expect" "${work}/no-name.log"; then
+  fail "${work}/no-name.log" "the check of the names did not stop the build before CBMC"
 fi
 write_entry_project "${work}/entry"
 if ! grep -q "#$(git -C "$root" rev-parse HEAD)\"" "${work}/entry/build.zig.zon" ||
@@ -125,4 +144,4 @@ fi
 if [[ -e "${work}/gcc.log" ]]; then
   fail "${work}/gcc.log" "a run started the gcc on PATH"
 fi
-echo "bundle_check.sh: the README's step took the cbmc on PATH first, and else the bundle of the host, with no gcc, and its entry is lazy"
+echo "bundle_check.sh: the README's step took the cbmc on PATH first, and else the bundle of the host, with no gcc, its names narrow the proofs, and its entry is lazy"

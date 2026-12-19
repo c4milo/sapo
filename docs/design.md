@@ -9,19 +9,22 @@
 3. The build compiles the proof file to C with Zig's C backend, for `x86_64-freestanding-none` in
    Debug, or for `aarch64-freestanding-none` when `.architecture` names it (decision 7). The root of that build is `src/root.zig`, and the proof file is its module
    `proofs`.
-4. The driver reads the manifest of the proofs from the C (§2).
-5. The driver indexes the `.zig` files of each module root, and of Zig's `std`, to find the Zig
+4. When `zig build` takes arguments after `--`, the build runs `sapo names` once, on the C of each
+   proof file. It stops the build when a part matches no proof (§2, decision 37).
+5. The driver reads the manifest of the proofs from the C (§2). With `--name=<part>`, it keeps
+   only the proofs whose names hold a part. When it keeps none, it writes so and runs no CBMC.
+6. The driver indexes the `.zig` files of each module root, and of Zig's `std`, to find the Zig
    function of each C function (§4).
-6. The driver rewrites the C: a property at each check call and a comparison of addresses at
+7. The driver rewrites the C: a property at each check call and a comparison of addresses at
    each order of two pointers (§5), C in place of each `asm` (§6), and a `#line` before each line
    of a function it found (§4). It writes the result to
    `proofs.sapo.c`.
-7. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
+8. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
    proof's entry point, `sapo_<name>`, and reads CBMC's JSON (§7). A proof with loop invariants
    first goes through CBMC's `goto-cc` and `goto-instrument` (§10). With `--cache=<dir>`, the
    driver first reads the result of the last step in that directory, and runs the step only when
    the directory holds none (§7, decision 36).
-8. The driver writes one verdict for each proof, and the failed properties at their Zig lines.
+9. The driver writes one verdict for each proof, and the failed properties at their Zig lines.
 
 ## 2. The proof build
 
@@ -109,6 +112,14 @@
   Each line goes in a struct for the module, inside a struct for the architecture. The walk of
   a set reads that table, and gives the reason `Zig refuses it: <error>` before it makes the
   instance. A compile that the step stops at a limit refuses nothing.
+- `sapo names (--c=<file.c> [--proof=<name>]...)... --name=<part>...` reads the manifest of each
+  C file (decision 37). Each `--proof=` narrows the proofs of the `--c=` before it, as the
+  `.proofs` of its run do. The step writes each part that no name of a proof holds, and exits
+  with status 2.
+- `build/names.zig` makes one run of `sapo names` for each build whose `zig build` takes
+  arguments after `--`, which Zig gives as `b.args`. Each run of `add_proofs` of that build gives
+  the step its C and its `.proofs`, gives the driver each part as `--name=<part>`, and waits for
+  the step. Zig gives the build of a dependency no `b.args`, so its proofs take no names.
 - An automatic proof calls the empty C function `sapo_argument_<n>` before it makes argument
   `n`, and `sapo_argument_0` before it calls the function. The driver names each input after
   the last marker before it, and an input after `sapo_argument_0` keeps its line. The proof of an

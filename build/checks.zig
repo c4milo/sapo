@@ -203,6 +203,19 @@ pub const feature_examples = [_]CheckedExample{
     } },
 };
 
+/// The replay tests that `zig build examples` runs. Each replay must stop at the failure that its
+/// proof found. A test runs with no build protocol, so its panic reaches stderr.
+pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: []const u8 }{
+    .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_naive_overflows", .panic = "panic: integer overflow" },
+    .{ .file = "examples/replay.zig", .test_name = "replay proof_value_is_not_seven", .panic = "panic: sapo.assert: the value is not 7" },
+    .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_below_high_fails", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
+    .{ .file = "examples/private.zig", .test_name = "replay proof_sum_narrow_overflows", .panic = "panic: integer overflow" },
+    .{ .file = "examples/automatic.zig", .test_name = "replay automatic_average", .panic = "panic: integer overflow" },
+    .{ .file = "examples/type_values.zig", .test_name = "replay automatic_narrow", .panic = "panic: sapo: narrow breaks the invariant of argument 1" },
+    .{ .file = "examples/type_methods.zig", .test_name = "replay automatic_Counter_add", .panic = "panic: sapo: Counter.add breaks the invariant of argument 1" },
+    .{ .file = "examples/generic.zig", .test_name = "replay automatic_last_u8", .panic = "panic: integer overflow" },
+};
+
 /// The documents whose Zig blocks `tools/document_excerpts.zig` holds to the files they quote.
 pub const excerpt_documents = [_][]const u8{ "README.md", "docs/guide.md" };
 

@@ -18,6 +18,8 @@
 const std = @import("std");
 const checks = @import("build/checks.zig");
 const tables = @import("build/tables.zig");
+const names = @import("build/names.zig");
+const programs = @import("build/programs.zig");
 
 /// What `add_proofs` proves, and how.
 pub const ProofOptions = struct {
@@ -76,28 +78,30 @@ const Parts = struct {
     module: *std.Build.Module,
     proof_root: std.Build.LazyPath,
     driver: *std.Build.Step.Compile,
+    /// The parts of a name that narrow the proofs: the arguments after `--` of `zig build`
+    /// (decision 37). sapo's own examples take none, but the checks of the names.
+    names: ?names.Names,
 };
 
 /// Adds a run of the sapo driver over the proofs of `options.root_source_file`, and returns it.
-/// The run fails when a proof does not give the result it expects.
+/// The run fails when a proof does not give the result it expects. The arguments after `--` of
+/// `zig build` narrow the proofs to those whose names hold one of them (decision 37).
 pub fn add_proofs(b: *std.Build, dependency: *std.Build.Dependency, options: ProofOptions) *std.Build.Step.Run {
     return add_proofs_with(b, .{
         .owner = dependency.builder,
         .module = dependency.module("sapo"),
         .proof_root = dependency.path("src/root.zig"),
         .driver = dependency.artifact("sapo"),
+        .names = names.of_build(b, dependency.artifact("sapo"), b.args),
     }, options);
 }
 
 /// Adds a run of the tests of `options.root_source_file`, built for the host in Debug, and
 /// returns it. A replay test that a report printed runs there, and fails as the proof failed,
-/// with Zig's own panic, until the code changes (decision 14).
+/// with Zig's own panic, until the code changes (decision 14). The arguments after `--` of
+/// `zig build` are the filters of the tests, as for `add_proofs` (decision 37).
 pub fn add_replays(b: *std.Build, dependency: *std.Build.Dependency, options: ProofOptions) *std.Build.Step.Run {
-    return add_replays_with(b, dependency.module("sapo"), options);
-}
-
-fn add_replays_with(b: *std.Build, module: *std.Build.Module, options: ProofOptions) *std.Build.Step.Run {
-    const run = b.addRunArtifact(replay_tests(b, module, options, &.{}));
+    const run = b.addRunArtifact(replay_tests(b, dependency.module("sapo"), options, b.args orelse &.{}));
     run.setName("sapo replay");
     return run;
 }
@@ -174,7 +178,15 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
         if (import.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);
     }
     for (options.proofs) |name| run.addArg(b.fmt("--proof={s}", .{name}));
-    add_programs(b, parts.owner, run, options);
+    if (parts.names) |given| names.add_run(b, given, object.getEmittedBin(), options.proofs, run);
+    programs.add(b, parts.owner, run, options.cbmc, options.kissat);
+    add_settings(b, run, options);
+    _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo");
+    return run;
+}
+
+/// Gives `run` the settings of `options` that are not their default.
+fn add_settings(b: *std.Build, run: *std.Build.Step.Run, options: ProofOptions) void {
     if (options.object_bits) |bits| run.addArg(b.fmt("--object-bits={d}", .{bits}));
     if (options.timeout_seconds) |seconds| run.addArg(b.fmt("--timeout={d}", .{seconds}));
     if (options.solver) |solver| run.addArg(b.fmt("--solver={s}", .{@tagName(solver)}));
@@ -186,92 +198,6 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
         const lcov = b.fmt("coverage/{s}.{t}.lcov", .{ std.fs.path.stem(options.root_source_file.getDisplayName()), options.architecture });
         run.addArg(b.fmt("--coverage={s}", .{b.getInstallPath(.prefix, lcov)}));
     }
-    _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo");
-    return run;
-}
-
-/// Where the build takes a program of the proofs from (decision 23).
-const Source = enum { options, path, bundle };
-
-/// The name that build.zig.zon gives the bundle of CBMC and Kissat for a host, or null for a host
-/// with no bundle (decision 23). The Linux bundles need glibc.
-fn bundle_name(arch: std.Target.Cpu.Arch, os: std.Target.Os.Tag, abi: std.Target.Abi) ?[]const u8 {
-    if (os == .linux and abi.isGnu()) return switch (arch) {
-        .x86_64 => "cbmc_x86_64_linux",
-        .aarch64 => "cbmc_aarch64_linux",
-        else => null,
-    };
-    if (os == .macos and arch == .aarch64) return "cbmc_aarch64_macos";
-    return null;
-}
-
-/// Where the build takes CBMC from: the options' `.cbmc`, else PATH, else the bundle of the host.
-/// A host with no bundle takes cbmc from PATH, and the driver says how to install it.
-fn cbmc_source(cbmc: ?[]const u8, cbmc_on_path: bool, host_has_bundle: bool) Source {
-    if (cbmc != null) return .options;
-    if (cbmc_on_path or !host_has_bundle) return .path;
-    return .bundle;
-}
-
-/// Where the build takes Kissat from: the options' `.kissat`, else the bundle when CBMC comes from
-/// it, else PATH.
-fn kissat_source(kissat: ?[]const u8, cbmc: Source) Source {
-    if (kissat != null) return .options;
-    return if (cbmc == .bundle) .bundle else .path;
-}
-
-/// Gives the driver the CBMC and the Kissat that the proofs run (decision 23). The driver finds
-/// goto-cc and goto-instrument beside cbmc.
-fn add_programs(b: *std.Build, owner: *std.Build, run: *std.Build.Step.Run, options: ProofOptions) void {
-    const host = b.graph.host.result;
-    const name = bundle_name(host.cpu.arch, host.os.tag, host.abi);
-    const on_path = if (b.findProgram(&.{"cbmc"}, &.{})) |_| true else |_| false;
-    const cbmc = cbmc_source(options.cbmc, on_path, name != null);
-    // Null while Zig has not fetched the bundle: the build runner then fetches it and runs the
-    // build again.
-    const bundle = if (cbmc == .bundle) owner.lazyDependency(name.?, .{}) else null;
-    add_program(b, run, .{ .prefix = "--cbmc=", .name = "cbmc", .named = options.cbmc }, cbmc, bundle);
-    const kissat = kissat_source(options.kissat, cbmc);
-    add_program(b, run, .{ .prefix = "--kissat=", .name = "kissat", .named = options.kissat }, kissat, bundle);
-}
-
-/// A program of the proofs, as the driver's argument names it.
-const Program = struct { prefix: []const u8, name: []const u8, named: ?[]const u8 };
-
-fn add_program(b: *std.Build, run: *std.Build.Step.Run, program: Program, source: Source, bundle: ?*std.Build.Dependency) void {
-    switch (source) {
-        .options => run.addArg(b.fmt("{s}{s}", .{ program.prefix, program.named.? })),
-        .path => run.addArg(b.fmt("{s}{s}", .{ program.prefix, program.name })),
-        .bundle => if (bundle) |dependency| {
-            run.addPrefixedFileArg(program.prefix, dependency.path(b.fmt("bin/{s}", .{program.name})));
-        } else {
-            run.addArg(b.fmt("{s}{s}", .{ program.prefix, program.name }));
-        },
-    }
-}
-
-test "bundle_name names a bundle for x86-64 and arm64 Linux with glibc, and arm64 macOS" {
-    try std.testing.expectEqualStrings("cbmc_x86_64_linux", bundle_name(.x86_64, .linux, .gnu).?);
-    try std.testing.expectEqualStrings("cbmc_aarch64_linux", bundle_name(.aarch64, .linux, .gnu).?);
-    try std.testing.expectEqualStrings("cbmc_aarch64_macos", bundle_name(.aarch64, .macos, .none).?);
-    try std.testing.expectEqual(null, bundle_name(.x86_64, .linux, .musl));
-    try std.testing.expectEqual(null, bundle_name(.x86_64, .macos, .none));
-    try std.testing.expectEqual(null, bundle_name(.riscv64, .linux, .gnu));
-    try std.testing.expectEqual(null, bundle_name(.x86_64, .windows, .gnu));
-}
-
-test "cbmc_source takes the options first, then PATH, then the bundle of a host that has one" {
-    try std.testing.expectEqual(Source.options, cbmc_source("/opt/cbmc", false, true));
-    try std.testing.expectEqual(Source.path, cbmc_source(null, true, true));
-    try std.testing.expectEqual(Source.bundle, cbmc_source(null, false, true));
-    try std.testing.expectEqual(Source.path, cbmc_source(null, false, false));
-}
-
-test "kissat_source takes the options first, then the bundle when CBMC comes from it, then PATH" {
-    try std.testing.expectEqual(Source.options, kissat_source("/opt/kissat", .bundle));
-    try std.testing.expectEqual(Source.bundle, kissat_source(null, .bundle));
-    try std.testing.expectEqual(Source.path, kissat_source(null, .path));
-    try std.testing.expectEqual(Source.path, kissat_source(null, .options));
 }
 
 /// CLAUDE.md, Conventions: the cognitive-complexity threshold. Never raised: a function over it is
@@ -342,7 +268,7 @@ pub fn build(b: *std.Build) void {
         refused.expect_errors = .{ .contains = case.error_text };
         test_step.dependOn(&refused.step);
     }
-    // The tests of this file: where the build takes CBMC and Kissat from (decision 23).
+    // The tests of this file and of build/: where the build takes CBMC and Kissat from (decision 23).
     const build_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("build.zig"),
         .target = b.graph.host,
@@ -358,21 +284,9 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&format.step);
 
     const examples_step = b.step("examples", "Prove the example proofs under CBMC, for each architecture");
-    const parts: Parts = .{ .owner = b, .module = module, .proof_root = b.path("src/root.zig"), .driver = driver };
+    const parts: Parts = .{ .owner = b, .module = module, .proof_root = b.path("src/root.zig"), .driver = driver, .names = null };
     for (std.enums.values(Architecture)) |architecture| add_example_proofs(b, parts, examples_step, architecture);
-    // Each replay must stop at the failure that its proof found. A test runs with no build
-    // protocol, so its panic reaches stderr.
-    const replays = [_]struct { file: []const u8, test_name: []const u8, panic: []const u8 }{
-        .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_naive_overflows", .panic = "panic: integer overflow" },
-        .{ .file = "examples/replay.zig", .test_name = "replay proof_value_is_not_seven", .panic = "panic: sapo.assert: the value is not 7" },
-        .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_below_high_fails", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
-        .{ .file = "examples/private.zig", .test_name = "replay proof_sum_narrow_overflows", .panic = "panic: integer overflow" },
-        .{ .file = "examples/automatic.zig", .test_name = "replay automatic_average", .panic = "panic: integer overflow" },
-        .{ .file = "examples/type_values.zig", .test_name = "replay automatic_narrow", .panic = "panic: sapo: narrow breaks the invariant of argument 1" },
-        .{ .file = "examples/type_methods.zig", .test_name = "replay automatic_Counter_add", .panic = "panic: sapo: Counter.add breaks the invariant of argument 1" },
-        .{ .file = "examples/generic.zig", .test_name = "replay automatic_last_u8", .panic = "panic: integer overflow" },
-    };
-    for (replays) |replay| {
+    for (checks.replays) |replay| {
         const tests = replay_tests(b, module, .{ .root_source_file = b.path(replay.file) }, &.{replay.test_name});
         const run = std.Build.Step.Run.create(b, b.fmt("sapo {s}", .{replay.test_name}));
         run.addArtifactArg(tests);
@@ -408,8 +322,32 @@ fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Ste
     const target = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/architecture.zig"), .architecture = architecture });
     target.addCheck(.{ .expect_stdout_match = "sapo: 2 of 2 proofs gave the result they expect\n" });
     examples_step.dependOn(&target.step);
+    // The names of the command line narrow the proofs of each file, and a file whose proofs hold
+    // none runs no CBMC (decision 37). Each run asks for the names, as each run of `add_proofs`
+    // does, and the runs share one check.
+    const named = add_proofs_with(b, with_names(b, parts), .{ .root_source_file = b.path("examples/basic.zig"), .architecture = architecture });
+    named.addCheck(.{ .expect_stdout_match = "sapo: 3 of 3 proofs gave the result they expect\n" });
+    examples_step.dependOn(&named.step);
+    const unnamed = add_proofs_with(b, with_names(b, parts), .{ .root_source_file = b.path("examples/architecture.zig"), .architecture = architecture });
+    unnamed.addCheck(.{ .expect_stdout_exact = "sapo: no proof of examples/architecture.zig matches midpoint\n" });
+    examples_step.dependOn(&unnamed.step);
+    // The check of the names stops the build when a part matches only a proof that `.proofs`
+    // leaves out. The step asks for the check alone.
+    var refused_parts = parts;
+    refused_parts.names = names.make(b, parts.driver, &.{"naive"});
+    _ = add_proofs_with(b, refused_parts, .{ .root_source_file = b.path("examples/basic.zig"), .architecture = architecture, .proofs = &.{"proof_midpoint_stays_between"} });
+    refused_parts.names.?.check.addCheck(.{ .expect_stderr_exact = "sapo: no proof of the build matches naive\n" });
+    refused_parts.names.?.check.addCheck(.{ .expect_term = .{ .exited = 2 } });
+    examples_step.dependOn(&refused_parts.names.?.check.step);
     add_checked_examples(b, parts, examples_step, architecture, &checks.task_examples);
     add_checked_examples(b, parts, examples_step, architecture, &checks.feature_examples);
+}
+
+/// `parts` with the names that the examples' runs by name take, from a call of `names.of_build`.
+fn with_names(b: *std.Build, parts: Parts) Parts {
+    var named = parts;
+    named.names = names.of_build(b, parts.driver, &.{"midpoint"});
+    return named;
 }
 
 /// Adds a run of the proofs of each file of `examples` to `examples_step`, with its checks.
@@ -486,4 +424,8 @@ fn tool_module(b: *std.Build, pepegrillo: *std.Build.Module, comptime name: []co
         .optimize = .Debug,
         .imports = &.{.{ .name = "pepegrillo", .module = pepegrillo }},
     });
+}
+
+test {
+    _ = programs;
 }

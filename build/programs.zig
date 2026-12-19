@@ -1,0 +1,90 @@
+//! Where sapo's build takes the programs of the proofs from (decision 23): CBMC and Kissat from
+//! the proofs' options, else from PATH, else from the bundle of the host, which sapo's
+//! build.zig.zon pins.
+
+const std = @import("std");
+
+/// Where the build takes a program of the proofs from (decision 23).
+const Source = enum { options, path, bundle };
+
+/// The name that build.zig.zon gives the bundle of CBMC and Kissat for a host, or null for a host
+/// with no bundle (decision 23). The Linux bundles need glibc.
+fn bundle_name(arch: std.Target.Cpu.Arch, os: std.Target.Os.Tag, abi: std.Target.Abi) ?[]const u8 {
+    if (os == .linux and abi.isGnu()) return switch (arch) {
+        .x86_64 => "cbmc_x86_64_linux",
+        .aarch64 => "cbmc_aarch64_linux",
+        else => null,
+    };
+    if (os == .macos and arch == .aarch64) return "cbmc_aarch64_macos";
+    return null;
+}
+
+/// Where the build takes CBMC from: the options' `.cbmc`, else PATH, else the bundle of the host.
+/// A host with no bundle takes cbmc from PATH, and the driver says how to install it.
+fn cbmc_source(cbmc: ?[]const u8, cbmc_on_path: bool, host_has_bundle: bool) Source {
+    if (cbmc != null) return .options;
+    if (cbmc_on_path or !host_has_bundle) return .path;
+    return .bundle;
+}
+
+/// Where the build takes Kissat from: the options' `.kissat`, else the bundle when CBMC comes from
+/// it, else PATH.
+fn kissat_source(kissat: ?[]const u8, cbmc: Source) Source {
+    if (kissat != null) return .options;
+    return if (cbmc == .bundle) .bundle else .path;
+}
+
+/// Gives the driver the CBMC and the Kissat that the proofs run (decision 23): `cbmc` and `kissat`
+/// are the `.cbmc` and the `.kissat` of the proofs' options. `owner` is sapo's own build, whose
+/// build.zig.zon names the bundles. The driver finds goto-cc and goto-instrument beside cbmc.
+pub fn add(b: *std.Build, owner: *std.Build, run: *std.Build.Step.Run, cbmc: ?[]const u8, kissat: ?[]const u8) void {
+    const host = b.graph.host.result;
+    const name = bundle_name(host.cpu.arch, host.os.tag, host.abi);
+    const on_path = if (b.findProgram(&.{"cbmc"}, &.{})) |_| true else |_| false;
+    const cbmc_from = cbmc_source(cbmc, on_path, name != null);
+    // Null while Zig has not fetched the bundle: the build runner then fetches it and runs the
+    // build again.
+    const bundle = if (cbmc_from == .bundle) owner.lazyDependency(name.?, .{}) else null;
+    add_program(b, run, .{ .prefix = "--cbmc=", .name = "cbmc", .named = cbmc }, cbmc_from, bundle);
+    const kissat_from = kissat_source(kissat, cbmc_from);
+    add_program(b, run, .{ .prefix = "--kissat=", .name = "kissat", .named = kissat }, kissat_from, bundle);
+}
+
+/// A program of the proofs, as the driver's argument names it.
+const Program = struct { prefix: []const u8, name: []const u8, named: ?[]const u8 };
+
+fn add_program(b: *std.Build, run: *std.Build.Step.Run, program: Program, source: Source, bundle: ?*std.Build.Dependency) void {
+    switch (source) {
+        .options => run.addArg(b.fmt("{s}{s}", .{ program.prefix, program.named.? })),
+        .path => run.addArg(b.fmt("{s}{s}", .{ program.prefix, program.name })),
+        .bundle => if (bundle) |dependency| {
+            run.addPrefixedFileArg(program.prefix, dependency.path(b.fmt("bin/{s}", .{program.name})));
+        } else {
+            run.addArg(b.fmt("{s}{s}", .{ program.prefix, program.name }));
+        },
+    }
+}
+
+test "bundle_name names a bundle for x86-64 and arm64 Linux with glibc, and arm64 macOS" {
+    try std.testing.expectEqualStrings("cbmc_x86_64_linux", bundle_name(.x86_64, .linux, .gnu).?);
+    try std.testing.expectEqualStrings("cbmc_aarch64_linux", bundle_name(.aarch64, .linux, .gnu).?);
+    try std.testing.expectEqualStrings("cbmc_aarch64_macos", bundle_name(.aarch64, .macos, .none).?);
+    try std.testing.expectEqual(null, bundle_name(.x86_64, .linux, .musl));
+    try std.testing.expectEqual(null, bundle_name(.x86_64, .macos, .none));
+    try std.testing.expectEqual(null, bundle_name(.riscv64, .linux, .gnu));
+    try std.testing.expectEqual(null, bundle_name(.x86_64, .windows, .gnu));
+}
+
+test "cbmc_source takes the options first, then PATH, then the bundle of a host that has one" {
+    try std.testing.expectEqual(Source.options, cbmc_source("/opt/cbmc", false, true));
+    try std.testing.expectEqual(Source.path, cbmc_source(null, true, true));
+    try std.testing.expectEqual(Source.bundle, cbmc_source(null, false, true));
+    try std.testing.expectEqual(Source.path, cbmc_source(null, false, false));
+}
+
+test "kissat_source takes the options first, then the bundle when CBMC comes from it, then PATH" {
+    try std.testing.expectEqual(Source.options, kissat_source("/opt/kissat", .bundle));
+    try std.testing.expectEqual(Source.bundle, kissat_source(null, .bundle));
+    try std.testing.expectEqual(Source.path, kissat_source(null, .path));
+    try std.testing.expectEqual(Source.path, kissat_source(null, .options));
+}

@@ -22,6 +22,7 @@ const preprocess = @import("preprocess.zig");
 const shapes = @import("shapes.zig");
 const refusals = @import("refusals.zig");
 const cache = @import("cache.zig");
+const names = @import("names.zig");
 const Runs = main_runs.Runs;
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
@@ -75,6 +76,7 @@ pub fn main(init: std.process.Init) !void {
 pub fn run(context: *const Context, given: []const []const u8) !u8 {
     if (given.len > 0 and std.mem.eql(u8, given[0], "shapes")) return shapes.run(context.arena, context.io, context.errors, given[1..]);
     if (given.len > 0 and std.mem.eql(u8, given[0], "refusals")) return refusals.run(context.arena, context.io, context.errors, given[1..]);
+    if (given.len > 0 and std.mem.eql(u8, given[0], "names")) return names.run(context.arena, context.io, context.errors, given[1..]);
     const arguments = main_arguments.parse_arguments(context.arena, given) catch |failure| {
         const reason = main_arguments.reason_of(failure) orelse return failure;
         try context.errors.print("sapo: {s}\n\n{s}", .{ reason, main_arguments.usage });
@@ -87,6 +89,7 @@ fn verify(context: *const Context, given: Arguments) !u8 {
     const c_text = try read_c(context, given) orelse return exit_unusable;
     if (!try write_skipped(context, given, c_text)) return exit_unusable;
     const proofs = try read_proofs(context, given, c_text) orelse return exit_unusable;
+    if (!try names_select(context, given, proofs)) return exit_success;
     var arguments = given;
     arguments.architecture = try read_architecture(context, given, c_text) orelse return exit_unusable;
     var locator = try locator_of(context, arguments);
@@ -137,8 +140,21 @@ fn read_proofs(context: *const Context, arguments: Arguments, c_text: []const u8
     return proofs;
 }
 
+/// Whether the arguments select a proof of `proofs`. When the names of the command line match none,
+/// the driver writes so, and runs no CBMC (decision 37).
+fn names_select(context: *const Context, arguments: Arguments, proofs: []const manifest.Proof) !bool {
+    for (proofs) |proof| {
+        if (names.selects(proof.name, arguments.proofs, arguments.names)) return true;
+    }
+    const cwd = try std.process.currentPathAlloc(context.io, context.arena);
+    const file = report.shortened(cwd, if (arguments.modules.len > 0) arguments.modules[0] else arguments.c_path);
+    const parts = try std.mem.join(context.arena, " or ", arguments.names);
+    try context.out.print("sapo: no proof of {s} matches {s}\n", .{ file, parts });
+    return false;
+}
+
 /// Writes each function of an automatic set that takes no proof, with the reason, when the
-/// arguments name no proof. Returns false when the C holds a list that sapo's root did not write.
+/// arguments name no proof and no part of a name. Returns false when the C holds a list that sapo's root did not write.
 fn write_skipped(context: *const Context, arguments: Arguments, c_text: []const u8) !bool {
     const skipped = manifest.skipped(context.arena, c_text) catch |failure| switch (failure) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -147,7 +163,7 @@ fn write_skipped(context: *const Context, arguments: Arguments, c_text: []const 
             return false;
         },
     };
-    if (arguments.proofs.len > 0) return true;
+    if (arguments.proofs.len > 0 or arguments.names.len > 0) return true;
     for (skipped) |one| try context.out.print("sapo: {s}: skipped, since {s}\n", .{ one.name, one.reason });
     return true;
 }
@@ -225,7 +241,7 @@ fn run_proofs(
 ) !u8 {
     const arena = context.arena;
     const cwd = try std.process.currentPathAlloc(context.io, arena);
-    const selected = try select(arena, proofs, arguments.proofs);
+    const selected = try select(arena, proofs, arguments);
     if (!try check_programs(context, arguments, rewritten_path, selected)) return exit_unusable;
     var limits = try main_runs.memory_limits(context, arguments, selected) orelse return exit_unusable;
     limits.arguments.cache = try open_cache(context, arguments);
@@ -303,12 +319,12 @@ fn check_programs(context: *const Context, arguments: Arguments, rewritten_path:
     return main_programs.check(context.arena, context.io, context.errors, arguments.environ_map, main_programs.needed(options, &buffer));
 }
 
-/// The proofs to run: those that `wanted` names, or each one when it names none.
-fn select(arena: Allocator, proofs: []const manifest.Proof, wanted: []const []const u8) Allocator.Error![]const manifest.Proof {
-    if (wanted.len == 0) return proofs;
+/// The proofs to run, in the order of the manifest: those that `.proofs` and the names of the
+/// command line select.
+fn select(arena: Allocator, proofs: []const manifest.Proof, arguments: Arguments) Allocator.Error![]const manifest.Proof {
     var selected: std.ArrayList(manifest.Proof) = .empty;
     for (proofs) |proof| {
-        if (contains(wanted, proof.name)) try selected.append(arena, proof);
+        if (names.selects(proof.name, arguments.proofs, arguments.names)) try selected.append(arena, proof);
     }
     return selected.items;
 }
@@ -326,13 +342,6 @@ fn has_proof(proofs: []const manifest.Proof, name: []const u8) bool {
     return false;
 }
 
-fn contains(names: []const []const u8, name: []const u8) bool {
-    for (names) |candidate| {
-        if (std.mem.eql(u8, candidate, name)) return true;
-    }
-    return false;
-}
-
 test {
     _ = cbmc;
     _ = manifest;
@@ -343,6 +352,7 @@ test {
     _ = shapes;
     _ = refusals;
     _ = cache;
+    _ = names;
     _ = @import("cache_record.zig");
     _ = @import("refusals_graph.zig");
     _ = @import("refusals_compile.zig");
@@ -414,6 +424,45 @@ test "run stops before the first proof when a program that the proofs need does 
     try testing.expectEqual(0, out.buffered().len);
 }
 
+test "run gives sapo names its arguments, and a verify whose names match no proof runs no CBMC" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const c_text =
+        \\#define root_sapo_manifest__1 sapo_manifest
+        \\struct arr_9_u8_1 const root_sapo_manifest__1 = {"proof_a unwind=null should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=\n"};
+        \\#define root_sapo_skipped__2 sapo_skipped
+        \\struct arr_9_u8_2 const root_sapo_skipped__2 = {"automatic_a\tit is generic\n"};
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proofs.c", .data = c_text });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var out_buffer: [256]u8 = undefined;
+    var errors_buffer: [2048]u8 = undefined;
+    var out: Io.Writer = .fixed(&out_buffer);
+    var errors: Io.Writer = .fixed(&errors_buffer);
+    const context: Context = .{ .arena = arena, .io = testing.io, .out = &out, .errors = &errors, .features = .{} };
+    try testing.expectEqual(exit_unusable, try run(&context, &.{ "names", "--name=parse" }));
+    try testing.expectStringStartsWith(errors.buffered(), "sapo: --c=<file.c> is missing\n\nusage: sapo names");
+    errors.end = 0;
+    // A CBMC that does not start would end the run with exit status 2.
+    const status = try run(&context, &.{
+        "verify",
+        try std.mem.concat(arena, u8, &.{ "--c=", root, "/proofs.c" }),
+        "--zig-lib=/lib",
+        "--memory-slots=/no/such/slots",
+        "--cbmc=/no/such/cbmc",
+        "--module=/no/such/codec_proofs.zig",
+        "--name=parse",
+        "--name=_b",
+    });
+    try testing.expectEqual(exit_success, status);
+    try testing.expectEqualStrings("sapo: no proof of /no/such/codec_proofs.zig matches parse or _b\n", out.buffered());
+    try testing.expectEqual(0, errors.buffered().len);
+}
+
 test "read_architecture reads the architecture of the C, and refuses one that sapo does not prove" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -439,9 +488,12 @@ test "select keeps the proofs that the arguments name, in the order of the manif
         .{ .name = "proof_b", .unwind = null, .should_fail = false },
         .{ .name = "proof_c", .unwind = null, .should_fail = false },
     };
-    const selected = try select(arena_state.allocator(), proofs, &.{ "proof_c", "proof_a" });
+    const selected = try select(arena_state.allocator(), proofs, .{ .proofs = &.{ "proof_c", "proof_a" } });
     try testing.expectEqual(2, selected.len);
     try testing.expectEqualStrings("proof_a", selected[0].name);
     try testing.expectEqualStrings("proof_c", selected[1].name);
-    try testing.expectEqual(3, (try select(arena_state.allocator(), proofs, &.{})).len);
+    try testing.expectEqual(3, (try select(arena_state.allocator(), proofs, .{})).len);
+    const named = try select(arena_state.allocator(), proofs, .{ .proofs = &.{ "proof_c", "proof_a" }, .names = &.{"_c"} });
+    try testing.expectEqual(1, named.len);
+    try testing.expectEqualStrings("proof_c", named[0].name);
 }

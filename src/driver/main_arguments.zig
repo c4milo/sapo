@@ -24,6 +24,9 @@ pub const usage =
     \\                      gives a directory in Zig's global cache
     \\  --module=<file>     the root file of a module the proofs use; give one for each module
     \\  --proof=<name>      prove only this proof; give it again for each other proof
+    \\  --name=<part>       prove only the proofs whose names hold this part, of the proofs that
+    \\                      --proof= names; give it again for each other part. A file whose
+    \\                      proofs hold no part runs no CBMC
     \\  --cbmc=<program>    the CBMC program (default: cbmc)
     \\  --kissat=<program>  the Kissat program, which CBMC runs for a proof whose solver is
     \\                      kissat (default: kissat)
@@ -59,6 +62,9 @@ pub const Arguments = struct {
     memory_slots: []const u8 = "",
     modules: []const []const u8 = &.{},
     proofs: []const []const u8 = &.{},
+    /// The parts of a name that narrow the proofs: the arguments after `--` of `zig build`
+    /// (decision 37).
+    names: []const []const u8 = &.{},
     cbmc_program: []const u8 = "cbmc",
     /// The Kissat program, which CBMC runs as its external solver (decision 13).
     kissat_program: []const u8 = "kissat",
@@ -107,11 +113,14 @@ pub fn parse_arguments(arena: Allocator, given: []const []const u8) ArgumentErro
     var arguments: Arguments = .{};
     var modules: std.ArrayList([]const u8) = .empty;
     var proofs: std.ArrayList([]const u8) = .empty;
+    var names: std.ArrayList([]const u8) = .empty;
     for (given[1..]) |argument| {
         if (value_of(argument, "--module=")) |value| {
             try modules.append(arena, value);
         } else if (value_of(argument, "--proof=")) |value| {
             try proofs.append(arena, value);
+        } else if (value_of(argument, "--name=")) |value| {
+            try names.append(arena, value);
         } else try parse_path(&arguments, argument);
     }
     if (arguments.c_path.len == 0) return error.MissingC;
@@ -119,6 +128,7 @@ pub fn parse_arguments(arena: Allocator, given: []const []const u8) ArgumentErro
     if (arguments.memory_slots.len == 0) return error.MissingMemorySlots;
     arguments.modules = modules.items;
     arguments.proofs = proofs.items;
+    arguments.names = names.items;
     return arguments;
 }
 
@@ -261,6 +271,11 @@ test "parse_arguments refuses arguments without the C, Zig's lib or the memory s
     const covered = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--coverage=out/p.lcov" });
     try testing.expectEqualStrings("out/p.lcov", covered.coverage_path.?);
     try testing.expectEqual(null, plain.cache_directory);
+    try testing.expectEqual(0, plain.names.len);
+    const named = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--name=parse", "--name=" });
+    try testing.expectEqual(2, named.names.len);
+    try testing.expectEqualStrings("parse", named.names[0]);
+    try testing.expectEqualStrings("", named.names[1]);
     const cached = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--cache=.zig-cache/sapo/results" });
     try testing.expectEqualStrings(".zig-cache/sapo/results", cached.cache_directory.?);
     try testing.expectError(error.ExpectedVerify, parse_arguments(arena, &.{ "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" }));

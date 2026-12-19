@@ -98,10 +98,11 @@ does not compile counts as neither.
 - `src/driver/`: the driver. `main.zig` runs the steps of a verify, `main_arguments.zig` reads the
   arguments and gives each run its options, `main_programs.zig` checks that each program the
   proofs need starts, `main_runs.zig` keeps up to `--jobs` runs of CBMC going at once within
-  `--memory-total`, `manifest.zig` reads the proofs from the C, `refusals.zig` runs `sapo
-  refusals`, which writes the instances that Zig refuses, `refusals_graph.zig` reads the module
-  graph of each proof file and writes the arguments of each compile, `refusals_compile.zig` runs
-  the compiles within the limits of a run,
+  `--memory-total`, `manifest.zig` reads the proofs from the C, `names.zig` says which proofs
+  the names of the command line select and runs `sapo names`, which checks them, `refusals.zig`
+  runs `sapo refusals`, which writes the instances that Zig refuses, `refusals_graph.zig` reads
+  the module graph of each proof file and writes the arguments of each compile,
+  `refusals_compile.zig` runs the compiles within the limits of a run,
   `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
   jumps, `rewrite.zig` writes the C that CBMC reads, `shapes.zig` runs `sapo shapes`, which
@@ -146,11 +147,14 @@ does not compile counts as neither.
   `build/checks.zig` names, and each file there to a block. A block that no file can hold follows
   the comment `<!-- not an excerpt: <reason> -->`, and the test pins the count of these blocks.
 - `build/checks.zig`: the tables of sapo's own checks, which only sapo's own build reads: the
-  error of each refused proof file, the report lines of each example, and the documents and the
-  files that their Zig blocks quote.
+  error of each refused proof file, the report lines of each example, the panic of each replay
+  test, and the documents and the files that their Zig blocks quote.
 - `build/tables.zig`: the steps that write the tables of the automatic sets, which sapo's module
   imports: `sapo shapes` and `sapo refusals`, the arguments that each run of `add_proofs`
   gives them, and the copy of each table at a path that its bytes decide.
+- `build/names.zig`: the step `sapo names`, which each run of `add_proofs` of a build gives its C
+  when `zig build` takes arguments after `--` (decision 37). `build/programs.zig`: where the build
+  takes CBMC and Kissat from (decision 23).
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `tools/cbmc_bundle.sh` builds the bundle of CBMC and Kissat for the machine that runs it
@@ -188,8 +192,9 @@ does not compile counts as neither.
   refuses a tag whose release holds a file, so a new bundle needs a new tag.
 - Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
   `cbmc` on PATH, which the build must take, and with no `cbmc` or `kissat` on PATH, where the
-  build must fetch the bundle of the host. PATH holds no zig, and a gcc that fails comes first on
-  it, so no run may need either. It needs the network the first time. A copy of the project then
-  names sapo with the README's entry of `build.zig.zon`, and Zig must read it as a lazy package
-  that it does not have. The workflow `bundle check` runs it on each push to main and each pull
-  request, on x86-64 Linux, arm64 Linux and arm64 macOS.
+  build must fetch the bundle of the host. Then `zig build verify -- kissat` must prove one proof,
+  and `zig build verify -- no_such` must stop at `sapo names`. PATH holds no zig, and a gcc that
+  fails comes first on it, so no run may need either. It needs the network the first time. A
+  copy of the project then names sapo with the README's entry of `build.zig.zon`, and Zig must
+  read it as a lazy package that it does not have. The workflow `bundle check` runs it on each
+  push to main and each pull request, on x86-64 Linux, arm64 Linux and arm64 macOS.

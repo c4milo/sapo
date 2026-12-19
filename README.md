@@ -155,6 +155,7 @@ fails at the `std.debug.assert`.
    proofs, call `add_verify_step` only when an option of your build asks for it.
 
 4. Run `zig build verify`. It fails when a proof does not give the result it expects.
+   `zig build verify -- parse` proves only the proofs whose names hold `parse`.
 
 ## Write a proof
 
@@ -237,6 +238,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Methods of a type](docs/guide.md#methods-of-a-type) | Proves each method of each type of a module that states a rule, from the set of the module. | main |
 | [Generic functions](docs/guide.md#generic-functions) | Proves each generic function of a module for each type of a list, and skips each instance that Zig refuses. | main |
 | [The cache of results](docs/guide.md#the-cache-of-results) | Gives a proof the result of its last run of CBMC, while its C and CBMC's arguments do not change. | main |
+| [Proofs by name](docs/guide.md#proofs-by-name) | Proves only the proofs whose names hold a part that `zig build verify -- <part>` gives. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.

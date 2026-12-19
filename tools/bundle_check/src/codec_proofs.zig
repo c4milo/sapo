@@ -1,6 +1,8 @@
 //! Two proofs for `tools/bundle_check.sh`: one under MiniSat, which CBMC links, and one under
 //! Kissat, which CBMC runs as a program of its own. Each proves `midpoint` of the module `codec`.
+//! The replay tests of the file hold one test, which the names of the command line filter.
 
+const std = @import("std");
 const codec = @import("codec");
 const sapo = @import("sapo");
 
@@ -17,3 +19,7 @@ pub fn proof_midpoint_stays_between_under_kissat() void {
 }
 
 pub const proof_midpoint_stays_between_under_kissat_options: sapo.Options = .{ .solver = .kissat };
+
+test "midpoint of two equal bounds is the bound" {
+    try std.testing.expectEqual(7, codec.midpoint(7, 7));
+}

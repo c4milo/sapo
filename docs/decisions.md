@@ -1605,8 +1605,8 @@ What the build does:
 
 ## 37. Proofs named at the command line (2026-12-19)
 
-**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
-of it is built yet.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Built on
+2026-12-19, as "What the build does" at the end of this entry says.
 
 `add_proofs` runs each proof of its file, or each proof that its `.proofs` names. To run one proof
 while they write it, a user edits `build.zig`. The driver already takes `--proof=<name>`, and
@@ -1669,3 +1669,27 @@ The rulings asked:
      name.
 4. The replay tests. Proposed: `add_replays` takes the names too. The alternative: it takes none,
    and each replay test runs.
+
+What the build does:
+
+- The driver takes each part as `--name=<part>`. `src/driver/names.zig` holds the match: a proof
+  runs when its name holds a part, among the proofs that `--proof=` names.
+- `sapo names` reads the manifest of the C of each run. Each `--proof=` after a `--c=` narrows
+  the proofs of that C, as the `.proofs` of its run do. For each part that no proof holds, the
+  step writes `sapo: no proof of the build matches <part>`, and it exits with status 2. Zig then
+  stops the build, and `zig build` exits with status 1.
+- `build/names.zig` keeps the names of each build, with their step, in a map by the build. Zig
+  gives the build of a dependency no `b.args`, so the proofs of a dependency take no names.
+- A run whose file holds no proof that a part matches writes no skipped function either.
+- A part that matches a replay test and no proof still stops the build at `sapo names`.
+- `zig build examples` runs `examples/basic.zig` with the part `midpoint`, which must prove 3 of 3
+  proofs. It runs `examples/architecture.zig` with that part too, which must run no CBMC. Each run
+  asks `build/names.zig` for the names, as each run of `add_proofs` does, and the runs of both
+  architectures share one check. A step of its own, whose part `naive` matches only a proof that
+  `.proofs` leaves out, must exit with status 2. `tools/bundle_check.sh` runs
+  `zig build verify -- kissat` and `zig build verify -- no_such` in a project that depends on
+  sapo, with a replay test.
+- On 4 x86-64 cores, in `zig build examples`, the step read the C of four proof builds in 2 to
+  3 ms.
+- `build.zig` passed 500 lines. Where the build takes CBMC and Kissat from moved to
+  `build/programs.zig`, and the table of the replay tests to `build/checks.zig`.

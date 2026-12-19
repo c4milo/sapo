@@ -699,6 +699,41 @@ sapo: proof_midpoint_stays_between: PROVED in 0.28 s, 4 checks, 40 MiB, from the
 On 4 x86-64 cores, a warm `zig build examples` took 21.6 s with the cache, and 1 min 37 s without
 it ([decision 36](decisions.md#36-a-cache-of-proof-results-2026-12-19)).
 
+## Proofs by name
+
+`zig build verify -- <part>` proves only the proofs whose names hold `<part>`. Each run of
+`add_proofs` in the build takes the arguments after `--`:
+
+```sh
+zig build verify -- midpoint
+```
+
+- A proof runs when its name holds one of the parts. `-- midpoint` runs the three midpoint proofs
+  of `examples/basic.zig`, and `-- midpoint sort` runs those and the proof of the sort.
+- The parts narrow `.proofs` of `add_proofs` when it names proofs too.
+- Before any run of CBMC, the step `sapo names` reads the proofs of each proof file of the build.
+  When a part matches no proof, the step writes the part and exits with status 2, and Zig stops
+  the build. So a part with a typo proves nothing and fails:
+
+  ```text
+  sapo: no proof of the build matches midpiont
+  ```
+
+- A proof file whose proofs hold no part runs no CBMC, and writes one line:
+
+  ```text
+  sapo: no proof of examples/architecture.zig matches midpoint
+  ```
+
+- `add_replays` gives the parts to Zig's test filter, so its run holds only the tests whose names
+  hold a part. A replay test takes the name of its proof, as `replay <proof>`.
+- The step `sapo names` reads the C of each proof file of the build. So the build compiles each
+  proof file to C, also a file of a step that the build does not run.
+- A part cannot name a file. When two files hold proofs that a part matches, both files run them.
+- The driver, run by hand, takes each part as `--name=<part>`.
+
+[Decision 37](decisions.md#37-proofs-named-at-the-command-line-2026-12-19) records the rulings.
+
 ## Reference
 
 ### The library
@@ -770,7 +805,8 @@ fill it with `any`, or declare `sapo_any` in the type that holds it.
 | `.coverage` | `false` | Runs CBMC a second time on each proof, and reports each line that no input reaches. See [Line coverage](#line-coverage). |
 | `.cache` | `true` | Keeps the result of each run of CBMC in the project's Zig cache, and gives it to a proof whose C and CBMC's arguments did not change. See [The cache of results](#the-cache-of-results). |
 
-`add_replays` reads `.root_source_file` and `.imports` alone.
+`add_replays` reads `.root_source_file` and `.imports` alone. The arguments after `--` of
+`zig build` narrow the proofs and the tests of both. See [Proofs by name](#proofs-by-name).
 
 ## Limits
 
