@@ -1257,3 +1257,101 @@ The rulings asked:
      are today.
 4. The declarations of decision 32. Proposed: `sapo_any` and `sapo_invariant` take no proof. The
    alternative proves them as each other function, as today's code does.
+
+## 34. Automatic proofs of generic functions (2026-12-19)
+
+**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+
+Decision 31 skips a generic function with the reason "it is generic". On 2026-12-19, the
+reference page of Kani's autoharness said that Kani makes an instance of a generic function with
+types that it chooses: `i32`, `u32`, `usize`, `u8`, `i64`, `u64`, `f64`, `f32`, `bool` and
+`char`, in that order. It tries up to 256 of them, and keeps an instance that compiles.
+
+On 2026-12-19, a spike asked Zig 0.16.0 what it tells of a generic function, on x86-64 Linux:
+
+- `@typeInfo` gives no type to a parameter whose type depends on a `comptime` parameter. It has
+  no flag for a `comptime` parameter either. `@typeName` names each `comptime` parameter, and it
+  names a dependent parameter `anytype`. So `std.mem.eql` reads
+  `fn (comptime type, anytype, anytype) bool`, and Zig does not say that its slices are
+  `[]const T`.
+- A comptime walk of 8 modules of std found 300 generic functions: `mem`, `fmt`, `math`,
+  `ascii`, `unicode`, `sort`, `leb` and `base64`. 47 of them had a type for each runtime
+  parameter, and 15 of these 47 return a type. Each of the other 253 had a parameter with no
+  type: a dependent parameter or an `anytype` parameter.
+- A script read the source of 5 files of std: `mem.zig`, `fmt.zig`, `math.zig`, `sort.zig` and
+  `leb128.zig`. Of their 152 functions with a parameter `comptime T: type`, 117 had each
+  dependent parameter in one of 6 shapes: `T`, `[]const T`, `[]T`, `*const T`, `*T` and `?T`. In
+  `mem.zig`, 87 of 102 did.
+- Zig cannot try an instance and drop it. When a function refuses a type with `@compileError`,
+  as `std.mem.ReverseIterator` refuses `u8`, the build stops. Zig's build gives no public way to
+  read the arguments of a compile. So the driver cannot compile again without an instance and try
+  the next type, as Kani does.
+- The script wrote the `u8` instance of each function of the 6 shapes as a wrapper. The wrapper
+  took the type of each other parameter from `@typeInfo`. Decision 31's `sapo.automatic` then
+  proved the wrappers, with `.unwind = 8` and `.slice_len_max = 4`:
+  - `mem.zig`: each of the 81 wrappers that return no type compiled at the first try. 51 PROVED,
+    28 FAILED and 2 were NOT DECIDED at the limit of 4096 MiB. The proofs took 838 s, and 11 min
+    on 4 cores. Most failures are preconditions that std documents. `min` asserts that its slice
+    is not empty, and `alignForward` asserts that its alignment is a power of two.
+  - `math.zig`: each of the 21 wrappers compiled at the first try. sapo skipped `maxInt` and
+    `minInt`, which return a `comptime_int`. Of the other 19, 12 PROVED and 7 FAILED, in 7 s.
+    `approxEqAbs` failed at its `assert` that `T` is a float.
+- The script also gave `u8` to each `anytype` parameter of `mem.zig` and `math.zig`, and compiled
+  each function apart. Of 44 functions, 16 compiled. The other 28 refused `u8`, as `std.math.sin`
+  refuses each type but a float, and `std.mem.zeroInit` each type but a struct. Each such refusal
+  stops the build.
+- A comptime read of the 6 shapes needs the source in the proof build. `@embedFile` reads a file
+  of the proof's own package alone, so a proof file cannot give the source of std. One pass that
+  found each signature of a copy of `mem.zig`, 198 KB, took 4.7 s of compile time. A search for
+  each name took 2 min 26 s.
+
+The proposal:
+
+- sapo makes an instance of a generic function when each `comptime` parameter is a `type`. Each
+  dependent parameter must have one of the 6 shapes. Each `comptime` parameter takes each type of
+  the set's `.types`, `&.{u8}` by default. sapo makes each runtime argument as decision 31 does.
+- A step of the build reads the shapes from the source, before the proof build. It finds the
+  file of each set's module from the proof file: an `@import` of a file, of `std`, or of a module
+  that `add_proofs` gives, and the declarations that name it. The driver writes the shapes as a
+  Zig file that the proof build and the replay build import. sapo checks each shape against
+  `@typeInfo`. A function whose shapes do not fit keeps the reason "it is generic".
+- An instance takes its types in its path, as `eql(u8)`, and its proof is `automatic_eql_u8`.
+  `proof("eql(u8)")` gives it to a replay. `.exclude` takes `eql`, for each instance, or
+  `eql(u8)`.
+- An instance that does not compile stops the build with Zig's error. The user excludes it, or
+  gives the function types of its own, as `.types_of = &.{.{ "approxEqAbs", &.{f32} }}`.
+- sapo skips a function with an `anytype` parameter, or with a `comptime` parameter of another
+  type than `type`, with the reason.
+- The methods of decision 33 take instances the same way.
+
+What it leaves out:
+
+- A dependent parameter of another shape, such as `*const [@divExact(@typeInfo(T).int.bits,
+  8)]u8` of `std.mem.readInt`, or `[]const []const T` of `std.mem.concat`.
+- A set whose module the step cannot find, such as one that a function returns. Its generic
+  functions keep the reason "it is generic".
+
+The rulings asked:
+
+1. Where sapo reads the type of each dependent parameter. Proposed: a step of the build reads the
+   source. The alternatives:
+   - The proof file gives the source of its module, as `.source = @embedFile("bytes.zig")`, and
+     sapo reads it at comptime. It needs no step, but a set over std gets no instance, and a large
+     file adds seconds of compile time.
+   - The type of the function alone. It needs no source, but about 1 generic function in 10 of
+     the 8 modules takes an instance.
+2. The types that sapo gives a `comptime` parameter. Proposed: each type of `.types`, `&.{u8}` by
+   default, and `.types_of` for one function. `u8` compiled each instance of the spike that
+   returns no type. The alternatives:
+   - Kani's 10 types, one proof each. Many functions refuse a float or a signed type with
+     `@compileError`, as `std.math.log2_int` refuses each type but an unsigned integer. Each such
+     refusal stops the build.
+   - `u8` alone, with no option.
+3. An `anytype` parameter, and a `comptime` parameter of another type than `type`. Proposed: sapo
+   skips the function. In the spike, 28 of 44 functions refused `u8` in an `anytype` parameter.
+   The alternative gives an `anytype` parameter each type of `.types`, and an integer `comptime`
+   parameter the value 2, as Kani gives a `usize` const generic. A user then excludes each
+   function that refuses.
+4. The names. Proposed: the types in the path, as `eql(u8)` and `automatic_eql_u8`. The
+   alternative names an instance as its function, as `automatic_eql`, when `.types` holds one
+   type. A second type then renames each proof.
