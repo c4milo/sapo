@@ -1602,3 +1602,69 @@ What the build does:
   took 54.8 s, and each proof took its result from the cache. After an edit to
   `examples/bounds.zig`, it took 53.1 s, and the 6 proofs of that file ran on each architecture.
   Both of these builds also compiled the driver again.
+
+## 37. Proofs named at the command line (2026-12-19)
+
+**owner**: the four rulings below wait on the owner.
+
+`add_proofs` runs each proof of its file, or each proof that its `.proofs` names. To run one proof
+while they write it, a user edits `build.zig`. The driver already takes `--proof=<name>`, and
+refuses with exit status 2 a name that the file does not hold. No argument of `zig build` reaches
+it.
+
+On 2026-12-19 a spike read what Kani and Zig do:
+
+- Kani's `--harness <filter>` runs each harness whose name holds the filter. The test
+  `check_find_proof_harness_without_exact` of `kani-driver/src/metadata.rs`, on Kani's main, holds
+  `check_three` to `module::not_check_three`. `--exact` matches the whole name. When no harness
+  matches, Kani stops with "Failed to match the following harness(es)".
+- Zig's `--test-filter` runs each test whose name holds the filter. A filter that matches no test
+  of a binary gives `All 0 tests passed`, and exit status 0. Zig 0.16.0 gave both on
+  2026-12-19.
+- `zig build run -- <arguments>` gives the arguments after `--` to a run step, as `b.args`.
+- The driver read the manifest of the 110 KB C of `examples/basic.zig`, and refused a name that it
+  does not hold, in 2 ms.
+
+The proposal:
+
+- `zig build verify -- parse` runs only the proofs whose names hold `parse`. Each run of
+  `add_proofs` in the build gives the driver the arguments after `--` as names. The names narrow
+  `.proofs` when it names proofs too.
+- One step of the build reads the manifest of each proof file of the build, before any run of
+  CBMC. It stops the build with exit status 2 when a name matches no proof of any file, and names
+  it. That step is one run of the driver that each run of `add_proofs` adds its C to, as the
+  step of decision 35 is.
+- A run whose file holds no proof that a name matches runs no CBMC, and writes
+  `sapo: no proof of <file> matches <names>`.
+- `add_replays` gives the same names to Zig's test filter. So `zig build verify -- parse` also
+  runs only the replay tests whose names hold `parse`.
+- The runs of sapo's own `zig build examples` take no names, since their checks expect each proof.
+
+What it leaves out:
+
+- The step of the check compiles each proof file of the build to C, also a file of a step that
+  the user did not ask for.
+- A name of the command line cannot name a file. Two files that hold proofs with one name both
+  run them.
+
+The rulings asked:
+
+1. Where the names come from. Proposed: the arguments after `--`, as `zig build run` takes them.
+   The alternatives:
+   - A build option, `-Dproof=<name>`, which `zig build --help` lists. But `add_proofs` would
+     declare it among the project's own options, where the project can hold an option of that
+     name.
+   - Both.
+2. How a name matches. Proposed: a part of the proof's name, as Kani's `--harness` and Zig's
+   `--test-filter` match. `-- midpoint` then runs the three midpoint proofs of
+   `examples/basic.zig`. The alternatives:
+   - The whole name, as `.proofs` matches. A user then types each name in full.
+   - A part of the name, and the whole name after `--exact`, as Kani does.
+3. A name that matches no proof. Proposed: the step above stops the build with exit status 2, as
+   Kani stops. The alternatives:
+   - No check: each run writes its line, and the build passes, as Zig's test filter does. A name
+     that a user types wrong then proves nothing, and the build still passes.
+   - Each run whose file holds no match fails. A build of two proof files then fails for each
+     name.
+4. The replay tests. Proposed: `add_replays` takes the names too. The alternative: it takes none,
+   and each replay test runs.
