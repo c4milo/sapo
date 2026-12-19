@@ -126,10 +126,14 @@ does not compile counts as neither.
   `examples/`. Each holds a function, a slip in it, a proof of the function and a proof with
   `should_fail` that finds the slip. `task_examples` in `build/checks.zig` names the line of each
   failure and the count of each file's proofs, so a change to an example's lines changes that table.
-  The README's table lists them. Each Zig block of the README and of `docs/guide.md` quotes an
-  example as it is.
+  The README's table lists them.
+- Each Zig block of the README and of `docs/guide.md` quotes a file as it is: a run of its lines,
+  less one indent. `tools/document_excerpts.zig` is the test that holds each block to a file that
+  `build/checks.zig` names, and each file there to a block. A block that no file can hold follows
+  the comment `<!-- not an excerpt: <reason> -->`, and the test pins the count of these blocks.
 - `build/checks.zig`: the tables of sapo's own checks, which only sapo's own build reads: the
-  error of each refused proof file, and the report lines of each example.
+  error of each refused proof file, the report lines of each example, and the documents and the
+  files that their Zig blocks quote.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `tools/cbmc_bundle.sh` builds the bundle of CBMC and Kissat for the machine that runs it
@@ -149,7 +153,8 @@ does not compile counts as neither.
 ## Commands
 
 - Build: `zig build` installs the driver, `zig-out/bin/sapo`.
-- Test: `zig build test` runs the lint, the unit tests and `zig fmt --check`.
+- Test: `zig build test` runs the lint, the unit tests, the test of the documents' Zig blocks and
+  `zig fmt --check`.
 - Lint: `zig build lint` scores the cognitive complexity of each function, and counts the lines
   of each file.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC, for each
