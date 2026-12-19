@@ -11,6 +11,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Types that state their values](#types-that-state-their-values)
 - [Methods of a type](#methods-of-a-type)
 - [Generic functions](#generic-functions)
+- [Pointers with a sentinel](#pointers-with-a-sentinel)
 - [Stubs and contracts](#stubs-and-contracts)
 - [Contracts in a set](#contracts-in-a-set)
 - [Loop invariants](#loop-invariants)
@@ -227,8 +228,11 @@ examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow
 - A file that declares `pub const proofs` declares its sets in that struct. A set outside it is a
   compile error.
 - An argument is a value that `sapo.any` gives, a pointer `*T` or `*const T` to one, or a slice
-  `[]T` or `[]const T` of up to `.slice_len_max` of them. An argument of type `std.mem.Allocator`
-  takes `sapo.allocator`, and the proof frees a slice that the function returns from it.
+  `[]T` or `[]const T` of up to `.slice_len_max` of them. A `[:s]T` and a `[*:s]T` hold up to
+  `.slice_len_max` of them before their sentinel, as
+  [Pointers with a sentinel](#pointers-with-a-sentinel) shows. An argument of type
+  `std.mem.Allocator` takes `sapo.allocator`, and the proof frees a slice that the function
+  returns from it.
 - The set proves a generic function for each choice of its types, as
   [Generic functions](#generic-functions) shows. The proof of `larger` is `automatic_larger_u8`.
 - The set skips a function that returns `noreturn` or a type, a function with more than 16
@@ -258,7 +262,7 @@ The options of `sapo.automatic`:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `.unwind` | 8 | The most passes of each loop. Null lets CBMC unroll each loop until it ends. |
-| `.slice_len_max` | 4 | The most elements of each slice that a proof gives a function. |
+| `.slice_len_max` | 4 | The most elements of each slice that a proof gives a function, and of each pointer with a sentinel before its sentinel. |
 | `.exclude` | none | The paths of the functions that take no proof, with each alias of them, such as `average`, `Counter.add` or `last(i16)`. The path of a type excludes each function of the type. A path that the module does not declare is a compile error, and so is an instance that the set does not make. |
 | `.contracts` | none | The contracts of functions of the set, each as `<contract>.checked`. The proof of such a function checks its contract, as [Contracts in a set](#contracts-in-a-set) shows. |
 | `.types` | `u8` | The types of each `comptime` type parameter and each `anytype` parameter of a generic function. |
@@ -267,17 +271,18 @@ The options of `sapo.automatic`:
 | `.reach_checks` | `true` | Whether a call or a `sapo.assert` that no input reaches makes a proof of the set fail as `VACUOUS`. |
 
 A set of a module of the standard library is one line:
-`pub const ascii = sapo.automatic(std.ascii, .{});`. For Zig 0.16.0's `std.ascii`, it gave 27
-proofs and skipped 2 functions, whose parameters are `[*:0]const u8`. The 27 proofs took 25 s in
-all, on a machine of 4 x86-64 cores, with CBMC 6.11.0 and MiniSat. 24 proofs passed, and 3 failed:
+`pub const ascii = sapo.automatic(std.ascii, .{});`. For Zig 0.16.0's `std.ascii`, it gave 29
+proofs and skipped no function. The 29 proofs took 18 s in all, on a machine of 4 x86-64 cores,
+with CBMC 6.11.0 and MiniSat. 26 proofs passed, and 3 failed:
 
 - `lowerString` and `upperString` fail at the `std.debug.assert` of their precondition,
   `output.len >= ascii_string.len`. Give each one a contract that requires it, or exclude it. With
   a contract of each one that also states `modifies` and the length of the result, both proofs
-  passed, and so did 26 of the 27.
+  passed, and so did 28 of the 29.
 - `findIgnoreCasePosLinear` overflows at `haystack.len - needle.len` when `needle` is longer
   than `haystack`. The proof takes the name of the deprecated alias that std declares first,
   `indexOfIgnoreCasePosLinear`.
+- `orderIgnoreCaseZ` and `boundedOrderIgnoreCaseZ` take `[*:0]const u8`, and both proofs passed.
 
 ## Types that state their values
 
@@ -493,6 +498,75 @@ sapo: automatic_prefix_2_i16: PROVED in 0.35 s, 54 checks, 39 MiB
   each generic function of the type.
 - A function that the module names from another file, as `pub const gcd =
   @import("math/gcd.zig").gcd;`, gets no shapes, and the set skips it.
+
+## Pointers with a sentinel
+
+A set also makes an argument of a slice with a sentinel, `[:s]T`, and of a many-item pointer with
+one, `[*:s]T`, `const` or not (decision 40). Zig names a C string with these types. The module of
+the example holds this function, which copies a C string
+([`examples/sentinel_strings.zig`](../examples/sentinel_strings.zig)):
+
+```zig
+/// Copies `text` and its 0 to the start of `out`, and gives the count of bytes before the 0, or
+/// 0 when `out` is too short. The slip: it checks the room for the bytes and not for the 0.
+pub fn copy_terminated(out: []u8, text: [:0]const u8) usize {
+    if (out.len < text.len) return 0;
+    @memcpy(out[0..text.len], text);
+    out[text.len] = 0;
+    return text.len;
+}
+```
+
+The proof of the set finds the slip
+([`examples/sentinel.zig`](../examples/sentinel.zig)):
+
+```text
+sapo: automatic_copy_terminated: FAILED in 0.49 s, 133 checks, 44 MiB
+examples/sentinel_strings.zig:18:8: error: [index_out_of_bounds] index out of bounds
+    input u8 (4 values) = 20 80 10 04 at argument 1 of copy_terminated
+    input u64 = 4 (0x4) at argument 1 of copy_terminated
+    input u8 (4 values) = 20 40 08 10 at argument 2 of copy_terminated
+    input u64 = 4 (0x4) at argument 2 of copy_terminated
+    in copy_terminated at examples/sentinel_strings.zig:18
+```
+
+- The argument holds up to `.slice_len_max` elements before its sentinel, and the sentinel after
+  them. The proof gives it storage of one element more. A `[*:s]T` takes the pointer of such a
+  slice.
+- An element before the sentinel can hold any value, the sentinel's value included. A `[*:0]u8`
+  with a 0 before its end is a shorter C string. A `[:0]u8` with a 0 before its end is a value that
+  a Zig caller can make. When no caller makes it, give the function a contract that excludes it,
+  as [Contracts in a set](#contracts-in-a-set) shows.
+- A `[*]T` has no length, and a `[*c]T` can be null. The set skips a function with a parameter of
+  either type.
+- Each argument of an automatic proof has storage of its own, so no two arguments share memory. A
+  call with one buffer in two arguments needs a hand proof. For example, `boundedOrderIgnoreCaseZ`
+  of `std.ascii` returns early when its two arguments are the same pointer. Its automatic proof
+  gives two pointers that differ, so it does not reach that branch.
+- The set skips a generic function with a parameter such as `[:0]const T`, whose shape the build
+  does not read, as [Generic functions](#generic-functions) says.
+
+A hand proof takes the same values from the library:
+
+```zig
+/// An element before the sentinel may hold the sentinel's value. `length` stops at the first 0,
+/// so the proof keeps only the texts with no 0 before their end.
+pub fn proof_length_counts_each_byte() void {
+    const text = sapo.any_new_sentinel_slice(u8, 0, 4);
+    for (text) |byte| sapo.assume(byte != 0);
+    sapo.assert(strings.length(text.ptr) == text.len, "the length counts each byte of the text");
+}
+
+/// CBMC cannot see that a loop over a text stops at its sentinel, so each proof bounds its loops.
+pub const proof_length_counts_each_byte_options: sapo.Options = .{ .unwind = 6 };
+```
+
+- `sapo.any_sentinel_slice(T, sentinel, storage)` gives a slice of `storage` with up to
+  `storage.len - 1` elements, and `sentinel` after them.
+- `sapo.any_new_sentinel_slice(T, sentinel, len_max)` gives one on new memory of `len_max + 1`
+  elements, as `sapo.any_new_slice` gives a slice. A type's `sapo_any` can take one.
+- The count of passes of `length` depends on an input. Without `.unwind`, CBMC did not end this
+  proof in 600 s. A set gives each of its proofs an `.unwind` of 8.
 
 ## Stubs and contracts
 
@@ -909,6 +983,8 @@ zig build verify -- midpoint
 | `sapo.any(T)` | Any value of `T`. See the list below this table. |
 | `sapo.any_slice(T, storage)` | Fills `storage` with any values, and gives a slice of it of any length up to `storage.len`. |
 | `sapo.any_new_slice(T, len_max)` | A slice of new memory, with any values, of any length up to `len_max`. See [Types that state their values](#types-that-state-their-values). |
+| `sapo.any_sentinel_slice(T, sentinel, storage)` | Fills `storage` with any values, and gives a slice of it of any length up to `storage.len - 1`, with `sentinel` after it. See [Pointers with a sentinel](#pointers-with-a-sentinel). |
+| `sapo.any_new_sentinel_slice(T, sentinel, len_max)` | A slice of new memory, with any values, of any length up to `len_max`, with `sentinel` after it. |
 | `sapo.assume(condition)` | Keeps only the inputs for which `condition` holds. |
 | `sapo.assert(condition, "message")` | A property with its own message, of at most 200 bytes. |
 | `sapo.cover(condition, "message")` | Reports whether an input reaches this line with `condition` true. |
@@ -937,7 +1013,8 @@ zig build verify -- midpoint
   that declares `sapo_invariant`, only the values that its rule takes.
 
 A pointer, `anyerror` and an untagged union are compile errors. For a pointer, make the storage and
-fill it with `any`, or declare `sapo_any` in the type that holds it.
+fill it with `any`, take a slice from `any_slice` or `any_sentinel_slice`, or declare `sapo_any` in
+the type that holds it.
 
 ### Options of a proof
 

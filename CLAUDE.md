@@ -139,8 +139,9 @@ does not compile counts as neither.
   methods of the types of `examples/type_methods_counters.zig`, `examples/generic.zig` shows
   automatic proofs of the generic functions of `examples/generic_items.zig`,
   `examples/vacuous.zig` shows vacuous proofs, with the module `examples/vacuous_levels.zig`,
-  and `examples/automatic_contracts.zig` shows contracts in a set, with the module
-  `examples/automatic_contracts_buffers.zig`.
+  `examples/automatic_contracts.zig` shows contracts in a set, with the module
+  `examples/automatic_contracts_buffers.zig`, and `examples/sentinel.zig` shows pointers with a
+  sentinel, with the module `examples/sentinel_strings.zig`.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

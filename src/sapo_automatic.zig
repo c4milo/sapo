@@ -93,14 +93,21 @@ pub fn AutomaticWith(comptime Module: type, comptime options: AutomaticOptions, 
     };
 }
 
-/// How a proof makes one argument.
-const Kind = enum { value, one, slice, allocator };
+/// How a proof makes one argument. A sentinel slice is a `[:s]T`, and a sentinel many is a
+/// `[*:s]T` (decision 40).
+const Kind = enum { value, one, slice, sentinel_slice, sentinel_many, allocator };
 
 fn kind_of(comptime T: type) ?Kind {
     if (T == std.mem.Allocator) return .allocator;
     if (@typeInfo(T) != .pointer) return if (value_supported(T)) .value else null;
     const pointer = @typeInfo(T).pointer;
-    if (pointer.sentinel_ptr != null or !value_supported(pointer.child)) return null;
+    if (!value_supported(pointer.child)) return null;
+    // A `[*]T` has no length, and a `[*c]T` can be null, so they stay skipped.
+    if (pointer.sentinel_ptr != null) return switch (pointer.size) {
+        .slice => .sentinel_slice,
+        .many => .sentinel_many,
+        else => null,
+    };
     return switch (pointer.size) {
         .one => .one,
         .slice => .slice,
@@ -163,6 +170,8 @@ fn Storage(comptime F: type, comptime slice_len_max: usize) type {
             .value, .allocator => void,
             .one => @typeInfo(T).pointer.child,
             .slice => [slice_len_max]@typeInfo(T).pointer.child,
+            // One element more than a slice, for the sentinel after the elements.
+            .sentinel_slice, .sentinel_many => [slice_len_max + 1]@typeInfo(T).pointer.child,
         };
     }
     return std.meta.Tuple(&types);
@@ -197,6 +206,8 @@ pub fn Entry(comptime Call: type, comptime slice_len_max: usize, comptime name: 
                         arguments[index] = &storage[index];
                     },
                     .slice => arguments[index] = sapo.any_slice(@typeInfo(T).pointer.child, &storage[index]),
+                    .sentinel_slice => arguments[index] = any_sentinel(T, &storage[index]),
+                    .sentinel_many => arguments[index] = any_sentinel(T, &storage[index]).ptr,
                 }
             }
             if (comptime contract) |checked| sapo_automatic_contract.assume_requires(checked, F, arguments);
@@ -206,6 +217,12 @@ pub fn Entry(comptime Call: type, comptime slice_len_max: usize, comptime name: 
             release(F, result, arguments);
         }
     };
+}
+
+/// The slice with a sentinel that an argument of the pointer type `T` takes, in `storage`.
+inline fn any_sentinel(comptime T: type, storage: []@typeInfo(T).pointer.child) [:@typeInfo(T).pointer.sentinel().?]@typeInfo(T).pointer.child {
+    const pointer = @typeInfo(T).pointer;
+    return sapo.any_sentinel_slice(pointer.child, comptime pointer.sentinel().?, storage);
 }
 
 /// The number of the argument `index` of the proof of `Call`, from 1, among the parameters of the
@@ -306,8 +323,8 @@ const Sample = struct {
         return @splat(0);
     }
 
-    pub fn length(text: [:0]const u8) usize {
-        return text.len;
+    pub fn length(text: [*c]const u8) usize {
+        return text[0];
     }
 
     pub fn first(raw: extern union { byte: u8, word: u16 }) u8 {
@@ -337,7 +354,7 @@ test "functions gives each public function once, and the reason of each that tak
         "it returns a type",
         "sapo makes no argument of type *const fn () void",
         no_shapes_reason,
-        "sapo makes no argument of type [:0]const u8",
+        "sapo makes no argument of type [*c]const u8",
         "sapo makes no argument of type " ++ @typeName(@typeInfo(@TypeOf(Sample.first)).@"fn".params[0].type.?),
         std.fmt.comptimePrint("it has more than {d} parameters", .{arguments_max}),
     };
@@ -401,6 +418,36 @@ const Watched = struct {
         return changed.*;
     }
 };
+
+/// A module of the tests whose function takes two pointers with a sentinel (decision 40).
+const Terminated = struct {
+    pub var seen: [3]usize = .{ 0, 0, 0 };
+
+    pub fn measure(text: [:0]const u8, wide: [*:0xffff]u16) void {
+        var count: usize = 0;
+        while (wide[count] != 0xffff) count += 1;
+        seen = .{ text.len, text[text.len], count };
+    }
+};
+
+test "the walk makes an argument of a pointer with a sentinel, and of no other many pointer" {
+    // Each reason is compared at run time, so a walk that refuses a type fails here.
+    try testing.expectEqualStrings("", comptime refusal(@TypeOf(Terminated.measure)) orelse "");
+    try testing.expectEqualStrings("sapo makes no argument of type [*]const u8", comptime refusal(fn ([*]const u8) void) orelse "");
+    // A sentinel of an element type that `sapo.any` does not make takes no argument either.
+    try testing.expectEqualStrings("sapo makes no argument of type [:null]const ?*const u8", comptime refusal(fn ([:null]const ?*const u8) void) orelse "");
+    // The proof compiles only for a function that the walk takes.
+    if (comptime refusal(@TypeOf(Terminated.measure)) == null) try replay_measure();
+}
+
+/// Replays the proof of `Terminated.measure`. The text holds a 0 before its sentinel, and the
+/// wide text stops at its first 0xffff.
+fn replay_measure() !void {
+    const Set = AutomaticWith(Terminated, .{}, .{});
+    const inputs = [_]u64{ 'a', 'b', 0, 'd', 3, 1, 0xffff, 3, 4, 4 };
+    try testing.expectEqual(inputs.len, replay_taken(Set.proof("measure"), &inputs));
+    try testing.expectEqual([3]usize{ 3, 0, 1 }, Terminated.seen);
+}
 
 test "a proof checks the rule of a mutable argument and of the result after the call" {
     const Set = AutomaticWith(Watched, .{}, .{});

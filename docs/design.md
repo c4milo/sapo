@@ -140,6 +140,11 @@
 - After the call, an automatic proof checks the rule of each value that the call can change. The
   check calls an extern whose name is `sapo_invariant_` and the message in hexadecimal, as
   `sapo.assert` does (decision 32).
+- An automatic proof gives an argument of type `[:s]T` or `[*:s]T` a local of `.slice_len_max + 1`
+  elements (decision 40). `sapo.any_sentinel_slice` fills up to `.slice_len_max` of them and
+  writes the sentinel after them. `sapo.any_new_sentinel_slice` takes its memory from
+  `sapo_new_memory`, as `sapo.any_new_slice` does. Each argument has a local of its own, so no two
+  arguments of an automatic proof point into one object.
 
 ## 3. The C that Zig 0.16.0 writes
 

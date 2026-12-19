@@ -81,8 +81,8 @@ const Contracted = struct {
     pub fn doubled(value: u8) u8 {
         return twice(value);
     }
-    pub fn length(text: [:0]const u8) usize {
-        return text.len;
+    pub fn length(text: [*]const u8) usize {
+        return text[0];
     }
 };
 
@@ -93,8 +93,8 @@ const doubled_contract = sapo.Contract(Contracted.doubled, struct {
 });
 
 const length_contract = sapo.Contract(Contracted.length, struct {
-    pub fn requires(text: [:0]const u8) bool {
-        return text.len > 0;
+    pub fn requires(text: [*]const u8) bool {
+        return text[0] > 0;
     }
 });
 
@@ -324,6 +324,14 @@ const cases = struct {
     pub const new_slice_no_bits = struct {
         pub fn proof_new() void {
             _ = sapo.any_new_slice(void, 2);
+        }
+        comptime {
+            _ = &proof_new;
+        }
+    };
+    pub const new_sentinel_slice_no_bits = struct {
+        pub fn proof_new() void {
+            _ = sapo.any_new_sentinel_slice(void, {}, 2);
         }
         comptime {
             _ = &proof_new;

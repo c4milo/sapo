@@ -209,6 +209,28 @@ pub inline fn any_new_slice(comptime T: type, comptime len_max: usize) []T {
     return any_slice(T, memory[0..len_max]);
 }
 
+/// A slice of `storage` that ends with `sentinel` (decision 40). It holds any count of elements
+/// up to `storage.len - 1`, with any value in each of them, the value of `sentinel` included. The
+/// element after them holds `sentinel`, so the storage holds one element more than the slice.
+/// The caller owns the storage, so the slice stays valid while the storage does.
+pub inline fn any_sentinel_slice(comptime T: type, comptime sentinel: T, storage: []T) [:sentinel]T {
+    const items = any_slice(T, storage[0 .. storage.len - 1]);
+    storage[items.len] = sentinel;
+    return storage[0..items.len :sentinel];
+}
+
+/// A slice that ends with `sentinel`, on new memory of `len_max + 1` elements: any count of
+/// elements up to `len_max`, with any value in each, and `sentinel` after them (decision 40). No
+/// other value shares its memory, as with `any_new_slice`.
+pub inline fn any_new_sentinel_slice(comptime T: type, comptime sentinel: T, comptime len_max: usize) [:sentinel]T {
+    if (@sizeOf(T) == 0) @compileError("sapo.any_new_sentinel_slice: " ++ @typeName(T) ++ " has no bits, so it needs no memory");
+    const memory: [*]T = if (proof_build)
+        @ptrCast(@alignCast(sapo_new_memory((len_max + 1) * @sizeOf(T))))
+    else
+        sapo_replay.replay_memory(T, len_max + 1);
+    return any_sentinel_slice(T, sentinel, memory[0 .. len_max + 1]);
+}
+
 /// Keeps only the inputs for which `condition` holds. A check after it is proved for those
 /// inputs alone.
 pub inline fn assume(condition: bool) void {

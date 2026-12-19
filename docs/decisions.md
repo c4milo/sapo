@@ -2010,8 +2010,8 @@ What the build does:
 
 ## 40. Sentinel arguments in automatic proofs (2026-12-19)
 
-**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
-of it is built yet.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Built on
+2026-12-19, as "What the build does" at the end of this entry says.
 
 An automatic proof (decision 31) makes an argument of a value type, of a pointer `*T` or `*const T`
 to one, and of a slice `[]T` or `[]const T` of them. It skips a function with a parameter of a
@@ -2080,3 +2080,26 @@ The rulings asked:
    - `sapo.any_sentinel_slice` alone. A `sapo_any` then writes its own sentinel after
      `sapo.any_new_slice`.
    - No new name. The set alone makes these values, and a hand proof writes the two lines itself.
+
+What the build does:
+
+- The walk of a set gives a `[:s]T` and a `[*:s]T` the kinds `sentinel_slice` and
+  `sentinel_many`, for each `T` that `sapo.any` makes (ruling 1). A `[*]T` and a `[*c]T` stay
+  skipped.
+- The proof gives such an argument a local of `.slice_len_max + 1` elements (ruling 3).
+  `sapo.any_sentinel_slice` fills up to `.slice_len_max` of them with any values, and writes the
+  sentinel after them (ruling 2). A `[*:s]T` takes the pointer of that slice.
+- `sapo.any_new_sentinel_slice` takes new memory of `len_max + 1` elements, as
+  `sapo.any_new_slice` does (ruling 4). A replay takes it from its own buffer.
+- The shapes of decision 34 stay as they are. A generic function with a parameter such as
+  `[:0]const T` takes no shape, and the set skips it. A test of the shapes reader pins it.
+- In `examples/sentinel.zig`, `automatic_copy_terminated` fails at `[index_out_of_bounds]`,
+  where `copy_terminated` writes its 0 past the end of `out`. The other 3 automatic proofs and
+  the 2 hand proofs are PROVED. A hand proof over a text needs `.unwind`: without it, CBMC did not
+  end the proof of `length` in 600 s.
+- A set of `std.ascii` gave 29 proofs and skipped none. 26 passed, and the 3 failures of decision
+  31 stayed. With the contracts of decision 39, 28 of the 29 passed. On 4 x86-64 cores, two runs
+  of `sapo verify` on the 29 proofs took 17.8 s and 17.2 s.
+- On 4 x86-64 cores, with an empty cache of results, two runs of `zig build examples` took
+  116.2 s and 121.6 s. At the commit before the build, they took 112.2 s and 113.6 s. The build
+  adds 12 proofs: the 6 of `examples/sentinel.zig`, for each architecture.

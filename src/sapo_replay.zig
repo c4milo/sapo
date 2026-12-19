@@ -136,3 +136,21 @@ test "replay aligns each new slice for its type, and gives the whole buffer" {
     };
     try std.testing.expectEqual(1, replay_taken(Full.run, &.{0}));
 }
+
+test "replay gives a sentinel slice its values, its length and its sentinel" {
+    const Proof = struct {
+        var storage: [3]u8 = undefined;
+        var held: [:0]u8 = undefined;
+        var wide: [:0xffff]u16 = undefined;
+        fn run() void {
+            held = sapo.any_sentinel_slice(u8, 0, &storage);
+            wide = sapo.any_new_sentinel_slice(u16, 0xffff, 2);
+        }
+    };
+    try std.testing.expectEqual(6, replay_taken(Proof.run, &.{ 5, 0, 2, 7, 8, 1 }));
+    // An element before the sentinel may hold the sentinel's value (decision 40).
+    try std.testing.expectEqualSlices(u8, &.{ 5, 0 }, Proof.held);
+    try std.testing.expectEqual(0, Proof.storage[2]);
+    try std.testing.expectEqualSlices(u16, &.{7}, Proof.wide);
+    try std.testing.expectEqual(0xffff, Proof.wide.ptr[1]);
+}

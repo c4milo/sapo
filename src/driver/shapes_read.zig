@@ -197,7 +197,7 @@ test "read_container reads each shape of a dependent parameter, and skips a func
         \\pub fn plain(a: u8) u8 { return a; }
         \\fn hidden(comptime T: type) void { _ = T; }
         \\pub fn shapes(comptime T: type, a: T, b: []const T, c: []T, d: *const T, e: *T, f: ?T, g: []const u8) void {}
-        \\pub fn others(comptime n: usize, comptime T: type, a: [n]u8, b: []const []const T, any: anytype) void {}
+        \\pub fn others(comptime n: usize, comptime T: type, a: [n]u8, b: []const []const T, any: anytype, c: [:0]const T) void {}
     , "bytes");
     try testing.expectEqual(2, found.len);
     try testing.expectEqualStrings("bytes", found[0].holder);
@@ -209,7 +209,7 @@ test "read_container reads each shape of a dependent parameter, and skips a func
     }, found[0]);
     try expect_params(&.{
         .{ .kind = .comptime_value }, .{ .kind = .comptime_type }, .{ .kind = .other },
-        .{ .kind = .other },          .{ .kind = .any },
+        .{ .kind = .other },          .{ .kind = .any },           .{ .kind = .other },
     }, found[1]);
 }
 
