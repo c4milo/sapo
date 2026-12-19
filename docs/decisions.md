@@ -1387,3 +1387,79 @@ What the build does:
 - A function that the module names from another file, as `pub const gcd =
   @import("math/gcd.zig").gcd;`, gets no shapes, since the step reads the functions that the file
   declares. Its set skips it.
+
+## 35. Instances that Zig refuses (2026-12-19)
+
+**owner**: this entry waits on the rulings at its end. Nothing of it is built.
+
+Decision 34 gives each `comptime` type parameter and each `anytype` parameter each type of
+`.types`, and the user excludes each instance that Zig refuses. Zig stops the proof build at the
+first refused instance. Its error names a line of the function, and not the path of the
+instance. A set over `std.math` with `u8` stopped at `std/math.zig:249`, in `sin`. The user finds
+each next refusal with one more build.
+
+On 2026-12-19, a spike asked Zig 0.16.0 how it reports a function that it refuses, on a machine
+of 4 x86-64 cores:
+
+- Zig reports each function that it refuses, and then analyzes the next one. A file that exported
+  a function for each of 5 functions of `std.math` over `u8` gave 2 errors, at `sin` and at
+  `cos`.
+- The reference trace of each error names the line of the `@export` that reached the function.
+  sapo exports each proof of a set from one line, so the trace does not tell which instance Zig
+  refused.
+- The spike compiled each instance of the `u8` set over `std.math` on its own, with
+  `zig build-obj -fno-emit-bin`. Each root exported the proof of one instance, with sapo's
+  module, the shapes of decision 34 and the proof file. The spike wrote 54 paths, and the set
+  makes 51 of them. Each compile took 0.04 to 0.05 s, and the 54 took 0.6 s, 4 at a time.
+- Zig refused 13 of the 51 instances. `sin`, `cos`, `tan`, `exp`, `exp2`, `round`, `trunc`,
+  `floor`, `ceil` and `lerp` take a float. `radiansToDegrees` and `degreesToRadians` take a float
+  or a comptime number, and `wrap` takes a float or a signed integer.
+
+The proposal:
+
+- A step of the build runs after the step of decision 34. It compiles the proof file once to list
+  the instances of each set, and then each instance on its own, as many at once as the machine
+  has cores. It compiles no excluded instance.
+- The step writes each instance that Zig refuses, with the first error of its compile, to a Zig
+  file. The proof build imports that file, and the set skips each instance in it, as Kani keeps
+  an instance that compiles. The proof build then compiles, and proves the other instances.
+- The report names each refused instance: `sapo: automatic_sin_u8: skipped, since Zig refuses
+  it: /root/zig/lib/std/math.zig:249:17: error: expected vector of floats or float type, found
+  'u8'`.
+- The build gives the driver the module graph of the proof file: the root file of each module,
+  and the name and the module of each import. The driver runs `zig build-obj -fno-emit-bin` with
+  that graph, for the target of the proof build.
+- The step runs in each build that holds a set, as the step of decision 34 does.
+- `.exclude` stays for an instance with a precondition, and for an instance that the user does
+  not want proved.
+
+What it leaves out:
+
+- The flags of a module other than its root file and its imports, such as the include paths of
+  an `@cImport`. An instance that needs them refuses in the step, and its set skips it with
+  Zig's error. When the list of instances does not compile, the step writes no refusal, and the
+  proof build stops at Zig's error as it does today.
+
+The rulings asked:
+
+1. What a set does with an instance that Zig refuses. Proposed: it skips the instance, with
+   Zig's error as the reason. The alternatives:
+   - A step of its own, which the user runs, prints the refused instances as an `.exclude` list
+     to paste into the proof file. The proof build still stops at the first refusal until the
+     user pastes the list.
+   - The step fails the build and prints that list. Each refusal then needs an exclusion, so the
+     proof file says which instances take no proof.
+2. When the step runs. Proposed: in each build that holds a set, which costs 0.6 s for the set
+   over `std.math`. The alternative keeps the result of each instance until a file that its
+   compile read changes. It saves that time in a build that changes no file, but the step must
+   record each file that each compile reads.
+3. How the driver compiles an instance. Proposed: with the module graph that the build gives it.
+   The alternative runs a `zig build` of the user's project for each instance, with a build
+   option that names the instance. It keeps each flag of each module. But the driver must repeat
+   the options of the user's command, and each run reads `build.zig` again.
+4. The report of a refused instance. Proposed: the skip line with the first error of Zig. The
+   alternatives:
+   - Zig's whole error, with its notes and its reference trace, under the skip line.
+   - A line in the form of a compiler note, at the place of the error:
+     `/root/zig/lib/std/math.zig:249:17: note: [refused] Zig refuses sin(u8): expected vector of
+     floats or float type, found 'u8'`.
