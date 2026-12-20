@@ -236,7 +236,7 @@ fn read_marker(locator: *Locator, mapper: *lines.Mapper, statement: []const u8) 
         return true;
     }
     if (between(statement, "/* inline:", " */")) |fqn| {
-        mapper.inline_block(try locator.of_fqn(fqn), std.mem.startsWith(u8, fqn, "sapo."));
+        mapper.inline_block(try locator.of_fqn(fqn), lines.is_transparent(fqn));
         return true;
     }
     if (between(statement, "zig_block_", ":;")) |digits| {

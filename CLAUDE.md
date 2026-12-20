@@ -90,7 +90,8 @@ does not compile counts as neither.
   `sapo_automatic_instance.zig` plans and calls each instance from the shapes of its parameters,
   `sapo_automatic_contract.zig` finds the contract of each function of a set and refuses one that
   the set does not check,
-  and `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type.
+  `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type, and `sapo_composite.zig`
+  makes the values of composite types and marks the shape of each one for the report.
   `sapo_tables_empty.zig` is the file of the imports `sapo_shapes` and `sapo_refusals` of the
   library's tests.
 - `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
@@ -129,7 +130,8 @@ does not compile counts as neither.
   a run, `memory_slots.zig` locks the slots of memory that every driver shares, `coverage.zig`
   runs CBMC's mode of coverage on a proof, `report_coverage.zig` writes the lines that a proof
   reaches and the LCOV file, `report.zig` writes the report, `report_inputs.zig` writes the inputs
-  of a failure, `report_values.zig` gives the text of the value of each input in its own type,
+  of a failure, `report_composite.zig` writes each composite input as a Zig value,
+  `report_values.zig` gives the text of the value of each input in its own type,
   `report_verdict.zig` gives each proof its verdict, `report_reach.zig` writes each
   reach check that no input reaches, `report_place.zig` gives the place of each failed check, and
   `replay.zig` writes the test that replays a failure.
@@ -151,8 +153,10 @@ does not compile counts as neither.
   functions that a module names through declarations, with the modules
   `examples/aliases_names.zig` and `examples/aliases_parts.zig`, `examples/floats.zig` shows
   conversions between integers and floats, and float inputs in the report,
-  `examples/inputs.zig` shows integer inputs in their own type in the report, and
-  `examples/remainder.zig` shows `@rem` of a float with its exact value.
+  `examples/inputs.zig` shows integer inputs in their own type in the report,
+  `examples/remainder.zig` shows `@rem` of a float with its exact value,
+  `examples/composite.zig` shows composite inputs as Zig values in the report, and
+  `examples/composite_kinds.zig` shows an input of each composite kind.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

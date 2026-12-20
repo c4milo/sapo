@@ -87,6 +87,7 @@ const sapo_invariant = @import("sapo_invariant.zig");
 const sapo_allocator = @import("sapo_allocator.zig");
 const sapo_automatic = @import("sapo_automatic.zig");
 const sapo_type = @import("sapo_type.zig");
+const sapo_composite = @import("sapo_composite.zig");
 const proof_build = sapo_replay.proof_build;
 const replay_next = sapo_replay.replay_next;
 
@@ -145,7 +146,7 @@ pub const x87_float_bits = 80;
 /// `pub fn sapo_any() T` makes its own values, and one that declares `pub fn sapo_invariant(value:
 /// T) bool` keeps only the values that the function takes (decision 32).
 pub inline fn any(comptime T: type) T {
-    if (comptime sapo_type.has_any(T)) return sapo_type.make(T);
+    if (comptime sapo_type.has_any(T)) return sapo_composite.any_custom(T);
     switch (@typeInfo(T)) {
         .void => return {},
         .bool => return nondet_bool(),
@@ -155,50 +156,28 @@ pub inline fn any(comptime T: type) T {
                 ": CBMC computes an 80-bit float as a binary128 on x86-64, and has no model of it on aarch64");
             return @bitCast(any_float_bits(@Int(.unsigned, float.bits)));
         },
-        .@"enum" => return any_enum(T),
-        .@"struct" => return any_struct(T),
-        .array => |array| {
-            var value: T = undefined;
-            for (&value) |*element| element.* = any(array.child);
-            return value;
-        },
-        .vector => |vector| {
-            const elements = any([vector.len]vector.child);
-            return elements;
-        },
-        .optional => |optional| {
-            if (nondet_bool()) return any(optional.child);
-            return null;
-        },
-        .error_union => |error_union| {
-            if (nondet_bool()) return any(error_union.payload);
-            return any_error(error_union.error_set);
-        },
-        .@"union" => return any_union(T),
+        .@"enum" => return sapo_composite.any_enum(T),
+        .@"struct" => return sapo_composite.any_struct(T),
+        .array => return sapo_composite.any_array(T),
+        .vector => return sapo_composite.any_vector(T),
+        .optional => return sapo_composite.any_optional(T),
+        .error_union => return sapo_composite.any_error_union(T),
+        .@"union" => return sapo_composite.any_union(T),
         else => @compileError("sapo.any: no value of type " ++ @typeName(T) ++
             "; a pointer has no storage, so take a slice from sapo.any_slice"),
     }
 }
 
-/// A struct with any value in each field that is not comptime. A packed struct is any value of
-/// its backing integer.
-inline fn any_struct(comptime T: type) T {
-    const info = @typeInfo(T).@"struct";
-    var value: T = undefined;
-    if (info.backing_integer) |Backing| {
-        value = @bitCast(any(Backing));
-    } else {
-        inline for (info.fields) |field| {
-            if (!field.is_comptime) @field(value, field.name) = any(field.type);
-        }
-    }
-    sapo_type.assume_invariant(T, value);
-    return value;
-}
-
 /// A slice of `storage` with any length up to `storage.len`, and any value in each element.
 /// The caller owns the storage, so the slice stays valid while the storage does.
 pub inline fn any_slice(comptime T: type, storage: []T) []T {
+    sapo_composite.begin(sapo_composite.slice_kind(T), []T);
+    defer sapo_composite.end();
+    return any_elements(T, storage);
+}
+
+/// The elements of `any_slice`, which marks the slice for the report (decision 46).
+inline fn any_elements(comptime T: type, storage: []T) []T {
     for (storage) |*element| element.* = any(T);
     const len = any(usize);
     assume(len <= storage.len);
@@ -223,7 +202,9 @@ pub inline fn any_new_slice(comptime T: type, comptime len_max: usize) []T {
 /// element after them holds `sentinel`, so the storage holds one element more than the slice.
 /// The caller owns the storage, so the slice stays valid while the storage does.
 pub inline fn any_sentinel_slice(comptime T: type, comptime sentinel: T, storage: []T) [:sentinel]T {
-    const items = any_slice(T, storage[0 .. storage.len - 1]);
+    sapo_composite.begin(sapo_composite.slice_kind(T), [:sentinel]T);
+    defer sapo_composite.end();
+    const items = any_elements(T, storage[0 .. storage.len - 1]);
     storage[items.len] = sentinel;
     return storage[0..items.len :sentinel];
 }
@@ -337,46 +318,6 @@ inline fn any_float_bits(comptime Bits: type) Bits {
 inline fn nondet_bool() bool {
     if (!proof_build) return replay_next(u1) == 1;
     return sapo_nondet_bool();
-}
-
-inline fn any_enum(comptime T: type) T {
-    const info = @typeInfo(T).@"enum";
-    const tag = any(info.tag_type);
-    if (info.is_exhaustive) {
-        var named = false;
-        inline for (info.fields) |field| named = named or tag == field.value;
-        assume(named);
-    }
-    const value: T = @enumFromInt(tag);
-    sapo_type.assume_invariant(T, value);
-    return value;
-}
-
-inline fn any_union(comptime T: type) T {
-    const info = @typeInfo(T).@"union";
-    const Tag = info.tag_type orelse @compileError("sapo.any: an untagged union has no tag to choose " ++
-        "a field by: " ++ @typeName(T));
-    const tag = any(Tag);
-    inline for (info.fields) |field| {
-        if (tag == @field(Tag, field.name)) {
-            const value = @unionInit(T, field.name, any(field.type));
-            sapo_type.assume_invariant(T, value);
-            return value;
-        }
-    }
-    unreachable;
-}
-
-inline fn any_error(comptime Set: type) Set {
-    const errors = @typeInfo(Set).error_set orelse @compileError("sapo.any: anyerror has no list " ++
-        "of errors to choose from");
-    if (errors.len == 0) @compileError("sapo.any: an empty error set has no value");
-    const index = any(usize);
-    assume(index < errors.len);
-    inline for (errors, 0..) |error_value, at| {
-        if (index == at) return @field(Set, error_value.name);
-    }
-    unreachable;
 }
 
 /// The panic handler of a proof. The proof root exports it as `panic`, so each Zig safety check

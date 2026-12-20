@@ -2570,3 +2570,113 @@ and the guide says that a proof of `@mod` of a float checks it. This beat two al
   stop the test where they do not hold.
 - A search over many `f128` values can pass its time limit and end NOT DECIDED, as the table shows.
 - Decision 42's note on `fmod` is history: sapo now gives `fmod` a body.
+
+## 46. Composite inputs as Zig values (2026-12-20)
+
+**Ruled** on 2026-12-20. The owner took each proposed answer. The answers: the type's name as
+`@typeName` gives it, values with no bits inside a composite input, bytes as a string literal, and
+a slice cut to its length. Built on 2026-12-20.
+
+The report gave each scalar part of an input on a line of its own. `sapo.any(Point)` of a struct of
+an `i16`, a `u8` and an `f32` gave three lines with no names of fields:
+
+```text
+    input i16 = -5 (0xfffb) at struct_proof.zig:7
+    input u8 = 7 (0x7) at struct_proof.zig:7
+    input f32 = 0 (0x0) at struct_proof.zig:7
+```
+
+An enum gave the number of its tag, and an optional a bool and then its payload. A slice gave each
+element of its storage, then its length. The report now gives one line for each call of `sapo.any`:
+
+```text
+    input struct_proof.Point = .{ .x = -5, .y = 7, .scale = 0 } at struct_proof.zig:7
+```
+
+### How the report learns the shape
+
+`sapo.any` of a composite type marks its value in the trace. A mark is a call of an extern that
+takes nothing and gives nothing, whose name holds a kind and a name in hexadecimal, as the name of a
+check holds its message (decision 4). The driver gives each mark an empty body, so CBMC's trace
+holds each call in order, among the calls of the nondet functions:
+
+- `sapo_input_<kind>_<type>` starts the value. The kinds are a struct, a list, which is an array, a
+  vector or a tuple, the bytes of an array of `u8`, a slice, the bytes of a slice of `u8`, an
+  optional, an error union, an error, an enum, a union, a packed struct and a type that declares
+  `sapo_any`.
+- `sapo_input_field_<name>` comes before each field of a struct.
+- `sapo_input_name_<name>` names the tag of an enum or an error. An `inline for` compares the tag
+  with each field, and calls the mark of the field that the tag names. So the driver needs no table
+  of the values of an enum.
+- `sapo_input_end` ends the value.
+
+The makers of composite values moved to `src/sapo_composite.zig`. The driver maps an inline
+function of that file to the line of its caller, as it maps one of `sapo.zig` (design §4). Each
+mark's name is a declaration of its own, since Zig counts the backward branches of each declaration
+apart. With the names in the caller's count, an enum of 256 tags passed Zig's limit of 1000.
+
+This beat two alternatives:
+
+- A table of the shape of each type in the manifest, which the driver matches with the nondet calls
+  in order. A proof can call `sapo.any` in a branch or a loop, so the order of the calls does not
+  follow from the text of the proof. And Zig's comptime has no list that grows across calls, so the
+  library cannot collect each type.
+- The name of the type and the field in each nondet function, as decision 44 names an integer
+  type. The trace still would not say where a struct ends, or where the elements of a slice stop.
+
+### The rulings
+
+1. The line names the type as `@typeName` gives it, which is the name that the Zig compiler gives
+   in an error: `struct_proof.Point`. This beat the name with no path of its module, as `Point`.
+   sapo would need a rule of its own to shorten the name of a generic type.
+2. A value inside a composite input shows no bits. The replay test holds every bit, and a scalar
+   input on its own line keeps its bits. This beat each value with its bits, which makes the lines
+   about twice as long.
+3. An array or a slice of `u8` shows as a string literal, as Zig's `std.zig.fmtString` writes it:
+   `"h\n"`. This beat hexadecimal bytes in a literal, at six characters for each byte, and the
+   hexadecimal digits of a run of bytes, which are not a Zig value inside a struct.
+4. A slice shows its elements up to its length, the last value inside its marks. The proof reads
+   no element past the length. This beat each element of the storage, then the length.
+
+### Choices with no ruling
+
+- A packed struct shows the value of its backing integer, with its bits. Its fields are bits of one
+  nondet value, and the driver would need the width and the type of each field.
+- A type that declares `sapo_any` shows the inputs that its `sapo_any` took, as `sapo_any(3, 9)`.
+  Code of the proof makes its fields from them, and the trace holds the inputs alone.
+- A `bool` inside a composite input shows as `true` or `false`, as Zig writes it. A `bool` on its
+  own line keeps `TRUE` or `FALSE`.
+- An enum's tag that names no field shows as `@enumFromInt(7)`. A union's tag with no payload shows
+  alone, as `.none`, and a payload of no bits as `{}`.
+- Inputs of one type from one line still join into a run, composite inputs as well: a loop of
+  `sapo.any(Point)` gives `input p.Point (3 values) = .{ .x = 0 }, .{ .x = 6 }, .{ .x = 0 }`.
+- A trace that ends inside a composite input shows the values that came.
+- The name of an anonymous struct holds a number that Zig picks, as
+  `kinds.proof_custom_and_open__struct_3436`. The guide asks for a named type.
+
+### What the marks cost
+
+Each mark is a call, so CBMC has more steps to run. Three proofs with many composite inputs, each
+PROVED, CBMC 6.11.0 with MiniSat, the median of three runs on 4 x86-64 cores:
+
+| Proof | Before | After |
+| --- | --- | --- |
+| `sapo.any` of an enum of 256 tags | 0.42 s, 43 MiB | 0.49 s, 49 MiB |
+| `sapo.any([64]Point)` of a struct of 3 fields | 2.86 s, 139 MiB | 3.12 s, 146 MiB |
+| `sapo.any([16]?struct { a: u8, b: ?u8 })` | 0.69 s, 51 MiB | 0.83 s, 59 MiB |
+
+### What the build does
+
+- The report of a failure gives each composite input on one line, in place of one line for each
+  scalar part. A filter of the report that reads `input u8 (4 values)` for a slice must read
+  `input []u8 = "..."`.
+- The replay does not change: each mark does nothing in a native build, so the replay reads the
+  same values in the same order.
+- `examples/composite.zig` holds 3 proofs. A store of keys runs a put with a body, and no put
+  without one. A proof that a put of up to 512 bytes runs fails as it expects, at a request of the
+  put of 512 bytes. A lookup that compares the start of each key fails as it expects, at a key of
+  one byte. Its replay test stops at the first assert.
+- `examples/composite_kinds.zig` holds 4 proofs. Each one fails at one value of each of its
+  inputs alone, so the check of the examples holds the whole line of an input of each kind.
+  It also shows that a tuple and an error set take the names of their fields, as
+  `struct { u8, bool }` and `error{Full,ReadOnly}`.

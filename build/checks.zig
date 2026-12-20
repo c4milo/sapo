@@ -203,7 +203,8 @@ pub const feature_examples = [_]CheckedExample{
             "examples/floats.zig:71:16: note: [assert] the largest f16 plus 32 is finite\n",
             "    input f16 = 65500 (0x7bff) at examples/floats.zig:69\n",
             "examples/floats.zig:81:16: note: [assert] the sum does not depend on its order\n",
-            "    input f32 (3 values) = ",
+            // An array is one input, as a Zig value (decision 46).
+            "    input [3]f32 = .{ ",
         },
     },
     // The remainder of a float: sapo gives `fmodf`, `fmod`, `fmodq` and `__fmodh` an exact body,
@@ -218,6 +219,39 @@ pub const feature_examples = [_]CheckedExample{
             "    input f32 = ",
             "sapo: proof_seven_rem_three: PROVED in ",
             "sapo: proof_rem_under_unwind: PROVED in ",
+        },
+    },
+    // A composite input is one line of the report, as a Zig value: a struct with its fields, an
+    // enum by its tag, bytes as a string literal, and a slice up to its length (decision 46). The
+    // solver picks the key and the bytes, so the check holds the parts that the slips fix.
+    .{
+        .file = "examples/composite.zig",
+        .proofs = 3,
+        .failures = &.{
+            "sapo: proof_put_needs_a_body: PROVED in ",
+            "examples/composite.zig:42:16: note: [assert] a put of up to size_max bytes runs\n" ++
+                "    input composite.Request = .{ .method = .put, .key = \"",
+            "\", .size = 512 } at examples/composite.zig:40\n",
+            "examples/composite.zig:59:41: note: [assert] the store finds only a whole key\n    input []u8 = \"",
+        },
+    },
+    // Each proof fails at one value of each input alone, so the check holds the whole line of an
+    // input of each composite kind (decision 46).
+    .{
+        .file = "examples/composite_kinds.zig",
+        .proofs = 4,
+        .failures = &.{
+            "    input struct { u8, bool } = .{ 1, true } at examples/composite_kinds.zig:31\n",
+            "    input @Vector(2, u16) = .{ 1, 300 } at examples/composite_kinds.zig:32\n",
+            "    input []i8 = .{ -1, 4 } at examples/composite_kinds.zig:34\n",
+            "    input composite_kinds.Open = @enumFromInt(7) at examples/composite_kinds.zig:43\n",
+            "    input composite_kinds.Shape = .{ .circle = 3 } at examples/composite_kinds.zig:44\n",
+            "    input composite_kinds.Shape = .none at examples/composite_kinds.zig:45\n",
+            "    input ?u8 = null at examples/composite_kinds.zig:52\n",
+            "    input error{Full,ReadOnly}!u8 = error.Full at examples/composite_kinds.zig:53\n",
+            "    input ?void = {} at examples/composite_kinds.zig:54\n",
+            "    input composite_kinds.Flags = 5 (0x5) at examples/composite_kinds.zig:61\n",
+            "    input composite_kinds.Range = sapo_any(3, 9) at examples/composite_kinds.zig:62\n",
         },
     },
     // The report gives each input in its own type: a signed input with its sign, and an input of
@@ -266,11 +300,13 @@ pub const feature_examples = [_]CheckedExample{
             "sapo: proof_between_gives_the_range_back: PROVED in ",
             "sapo: automatic_width: PROVED in ",
             "examples/type_values_ranges.zig:27: error: [type_invariant] narrow breaks the invariant of argument 1\n",
+            "    input type_values_ranges.Range = .{ .low = ",
             " at argument 2 of narrow\n    replay:",
             "    sapo.replay(ranges_proofs.proof(\"narrow\"), &.{",
             "sapo: automatic_next: PROVED in ",
             "sapo: automatic_remaining: PROVED in ",
             "examples/type_values_ranges.zig:61: error: [type_invariant] skip breaks the invariant of argument 1\n",
+            "    input type_values_ranges.Reader = sapo_any(\"",
             " at argument 2 of skip\n    replay:",
         },
     },
@@ -283,12 +319,14 @@ pub const feature_examples = [_]CheckedExample{
         .failures = &.{
             "sapo: automatic_Counter_init: PROVED in ",
             "examples/type_methods_counters.zig:20: error: [type_invariant] Counter.add breaks the invariant of argument 1\n",
+            "    input type_methods_counters.Counter = .{ .count = ",
             " at argument 2 of Counter.add\n    replay:",
             "    sapo.replay(counters_proofs.proof(\"Counter.add\"), &.{",
             "sapo: automatic_Counter_left: PROVED in ",
             "sapo: automatic_Window_init: PROVED in ",
             "sapo: automatic_Window_first: PROVED in ",
             "examples/type_methods_counters.zig:55: error: [type_invariant] Window.drop breaks the invariant of argument 1\n",
+            "    input type_methods_counters.Window = sapo_any(\"",
         },
     },
     // The report names the line that an assume keeps each input from, and the body that a
@@ -325,7 +363,9 @@ pub const feature_examples = [_]CheckedExample{
             "sapo: proof_upper_keeps_the_length: PROVED in ",
             "sapo: automatic_length: PROVED in ",
             "examples/sentinel_strings.zig:18:8: error: [index_out_of_bounds] index out of bounds\n",
+            "    input []u8 = \"",
             " at argument 1 of copy_terminated\n",
+            "    input [:0]u8 = \"",
             " at argument 2 of copy_terminated\n",
             "    sapo.replay(set.proof(\"copy_terminated\"), &.{",
             "sapo: automatic_upper_in_place: PROVED in ",
@@ -352,6 +392,7 @@ pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: 
     .{ .file = "examples/aliases.zig", .test_name = "replay automatic_midpoint_u8", .panic = "panic: integer overflow" },
     .{ .file = "examples/floats.zig", .test_name = "replay proof_percent_byte", .panic = "panic: integer part of floating point value out of bounds" },
     .{ .file = "examples/remainder.zig", .test_name = "replay proof_wrap_degrees_below_turn", .panic = "panic: sapo.assert: the wrapped angle is less than 360" },
+    .{ .file = "examples/composite.zig", .test_name = "replay proof_put_up_to_the_largest_body_runs", .panic = "panic: sapo.assert: a put of up to size_max bytes runs" },
 };
 
 /// The documents whose Zig blocks `tools/document_excerpts.zig` holds to the files they quote.
@@ -373,6 +414,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/floats.zig",
     "examples/inputs.zig",
     "examples/remainder.zig",
+    "examples/composite.zig",
     "examples/type_values_ranges.zig",
     "examples/type_methods.zig",
     "examples/type_methods_counters.zig",

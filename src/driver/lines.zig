@@ -38,6 +38,19 @@ const Frame = struct {
     call_site: ?Position,
 };
 
+/// The prefixes of the fully qualified names of the inline functions of sapo's library whose
+/// statements keep the position of their call: those of `sapo.zig`, and those of
+/// `sapo_composite.zig`, where `sapo.any` makes a composite input (decision 46).
+const transparent_prefixes = [_][]const u8{ "sapo.", "sapo_composite." };
+
+/// Whether the inline function named `fqn` is a sapo helper, whose frame is transparent.
+pub fn is_transparent(fqn: []const u8) bool {
+    for (transparent_prefixes) |prefix| {
+        if (std.mem.startsWith(u8, fqn, prefix)) return true;
+    }
+    return false;
+}
+
 pub const Mapper = struct {
     frames: [frames_max]Frame = undefined,
     frames_len: usize = 0,
@@ -139,6 +152,13 @@ fn fixture_locator(arena: std.mem.Allocator, tmp: *testing.TmpDir) !Locator {
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "lines.zig", .data = fixture });
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     return .init(arena, testing.io, &.{root});
+}
+
+test "is_transparent takes the inline functions of sapo.zig and sapo_composite.zig alone" {
+    try testing.expect(is_transparent("sapo.any"));
+    try testing.expect(is_transparent("sapo_composite.any_struct"));
+    try testing.expect(!is_transparent("sapo_type.make"));
+    try testing.expect(!is_transparent("harness.midpoint"));
 }
 
 test "the mapper follows an inline block and ends it at its label" {

@@ -1,5 +1,6 @@
 //! Writes the inputs of a failed property: each value that a `sapo_nondet_` function gave, at
-//! the line of its call, or for an automatic proof at its argument (decision 31).
+//! the line of its call, or for an automatic proof at its argument (decision 31). A composite
+//! input, such as a struct, is one input, written as a Zig value (decision 46).
 
 const std = @import("std");
 const Io = std.Io;
@@ -9,6 +10,7 @@ const report_place = @import("report_place.zig");
 const Place = report_place.Place;
 const shortened = @import("report.zig").shortened;
 const report_values = @import("report_values.zig");
+const report_composite = @import("report_composite.zig");
 
 /// The prefix of the C name of each function that marks an argument of an automatic proof:
 /// `sapo_argument_<index>`, where index 0 marks the call (decision 31).
@@ -57,34 +59,60 @@ const Input = struct {
 /// The inputs of a trace, in the order the proof took them. `library` is the directory of Zig's
 /// standard library, which the place of an input of `sapo.allocator` passes over.
 fn inputs_of(arena: Allocator, library: []const u8, trace: []const cbmc.Step) ![]const Input {
+    var reader: Reader = .{ .library = library };
+    for (trace) |step| try reader.read(arena, step);
+    if (try reader.builder.finish(arena)) |value| try reader.append(arena, value);
+    return reader.inputs.items;
+}
+
+/// Reads the inputs of a trace, one step at a time. A composite input is one input, at the line
+/// of its begin mark (decision 46).
+const Reader = struct {
+    library: []const u8,
+    inputs: std.ArrayList(Input) = .empty,
+    stack: report_place.CallStack = .{},
+    place: Place = .{ .path = "", .line = 0, .column = 0 },
+    argument: u32 = 0,
+    parts: report_values.Parts = .{},
+    builder: report_composite.Builder = .{},
+
+    /// The prefix of the C name of each nondet function.
     const function_prefix = "sapo_nondet_";
+    /// The variable that CBMC assigns the value of a nondet function to.
     const value_prefix = "goto_symex$$return_value$$sapo_nondet_";
-    var inputs: std.ArrayList(Input) = .empty;
-    var stack: report_place.CallStack = .{};
-    var place: Place = .{ .path = "", .line = 0, .column = 0 };
-    var argument: u32 = 0;
-    var parts: report_values.Parts = .{};
-    for (trace) |step| {
-        stack.follow(step);
-        if (argument_of(step)) |index| argument = index;
-        if (step.kind == .call and std.mem.startsWith(u8, step.function, function_prefix)) {
-            place = stack.input_place(step, library);
-        }
-        if (step.kind != .assignment or !std.mem.startsWith(u8, step.lhs, value_prefix)) continue;
+
+    fn read(reader: *Reader, arena: Allocator, step: cbmc.Step) !void {
+        reader.stack.follow(step);
+        if (argument_of(step)) |index| reader.argument = index;
+        if (step.kind == .call) return reader.read_call(arena, step);
+        if (step.kind != .assignment or !std.mem.startsWith(u8, step.lhs, value_prefix)) return;
         const type_name = step.lhs[value_prefix.len..];
-        const binary = try parts.add(arena, type_name, step.binary) orelse continue;
+        const binary = try reader.parts.add(arena, type_name, step.binary) orelse return;
         const text = try report_values.text_of(arena, type_name, step.value, binary);
-        try inputs.append(arena, .{
-            .type_name = type_name,
-            .value = text.value,
-            .hex = text.hex,
-            .path = place.path,
-            .line = place.line,
-            .argument = argument,
+        const value: report_composite.Value = .{ .type_name = type_name, .value = text.value, .hex = text.hex };
+        if (try reader.builder.take(arena, value)) |input| try reader.append(arena, input);
+    }
+
+    /// Reads a call: a mark of a composite input, or the call of a nondet function, which sets
+    /// the place of an input that no composite holds.
+    fn read_call(reader: *Reader, arena: Allocator, step: cbmc.Step) !void {
+        const mark = try report_composite.mark_of(arena, step.function);
+        const starts = if (mark) |known| known == .begin else std.mem.startsWith(u8, step.function, function_prefix);
+        if (starts and reader.builder.depth() == 0) reader.place = reader.stack.input_place(step, reader.library);
+        if (try reader.builder.read(arena, mark orelse return)) |input| try reader.append(arena, input);
+    }
+
+    fn append(reader: *Reader, arena: Allocator, value: report_composite.Value) !void {
+        try reader.inputs.append(arena, .{
+            .type_name = value.type_name,
+            .value = value.value,
+            .hex = value.hex,
+            .path = reader.place.path,
+            .line = reader.place.line,
+            .argument = reader.argument,
         });
     }
-    return inputs.items;
-}
+};
 
 /// The index of the argument that a call of a marker of an automatic proof names, or null for
 /// another step.
@@ -273,6 +301,32 @@ test "write_inputs writes an integer in its own type, and joins one of more than
         \\    input u7 = 127 (0x7f) at p.zig:4
         \\    input i7 (2 values) = -64, 63 at p.zig:5
         \\    input u128 = 340282366920938463463374607431768211455 (0xffffffffffffffffffffffffffffffff) at p.zig:6
+        \\
+    , out.buffered());
+}
+
+/// A call of the function `function` at `line` of `/w/p.zig`.
+fn call_step(function: []const u8, line: u32) cbmc.Step {
+    return .{ .kind = .call, .function = function, .path = "/w/p.zig", .line = line };
+}
+
+test "write_inputs writes a composite input as one value, at the line of its first mark" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const flag = [_]cbmc.Step{
+        call_step("sapo_nondet_bool", 31),
+        .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = "goto_symex$$return_value$$sapo_nondet_bool", .value = "TRUE", .binary = "00000001" },
+    };
+    // The values inside take other lines, as in a type's `sapo_any`, and the input keeps line 7.
+    const trace = [_]cbmc.Step{ call_step("sapo_input_struct_702e506f696e74", 7), call_step("sapo_input_field_78", 7) } ++
+        nondet_steps("i16", 30, "1111111111111011") ++ [_]cbmc.Step{call_step("sapo_input_field_6f6b", 7)} ++ flag ++
+        [_]cbmc.Step{call_step("sapo_input_end", 7)} ++ nondet_steps("u8", 9, "00000111");
+    var buffer: [256]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try write_inputs(&out, arena_state.allocator(), "/w", "", "", &trace);
+    try testing.expectEqualStrings(
+        \\    input p.Point = .{ .x = -5, .ok = true } at p.zig:7
+        \\    input u8 = 7 (0x7) at p.zig:9
         \\
     , out.buffered());
 }

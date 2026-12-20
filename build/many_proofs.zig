@@ -40,6 +40,11 @@ pub const wide_proofs_count = 2;
 /// needs the quota of the stubs too. Zig refused an options declaration of 1000 stubs.
 pub const stubs_per_proof = 500;
 
+/// The tags of the enum whose input each proof of the second file takes. The mark of each tag's name
+/// is a declaration of its own, since Zig stopped at 1000 branches when the proof counted the names
+/// of 256 tags (decision 46).
+pub const enum_tags_count = 256;
+
 /// The public declarations of the third file, beside its struct, which holds an automatic set of
 /// `items_source` alone. `Namespace` reads each declaration of the file, so `skipped`, `instances`
 /// and `export_instance` need the quota of the declarations too.
@@ -116,11 +121,13 @@ fn plain_text(allocator: std.mem.Allocator) ![]const u8 {
     return source.items;
 }
 
-/// The source of the second file: `stubs_per_proof` functions, each with a stand-in, and
-/// `wide_proofs_count` proofs that each stub every function.
+/// The source of the second file: an enum of `enum_tags_count` tags, `stubs_per_proof` functions,
+/// each with a stand-in, and `wide_proofs_count` proofs that each stub every function.
 fn wide_text(allocator: std.mem.Allocator) ![]const u8 {
     var source: std.ArrayList(u8) = .empty;
-    try source.appendSlice(allocator, "const sapo = @import(\"sapo\");\n");
+    try source.appendSlice(allocator, "const sapo = @import(\"sapo\");\nconst Tag = enum(u8) {");
+    for (0..enum_tags_count) |index| try source.print(allocator, " tag_{d},", .{index});
+    try source.appendSlice(allocator, " };\n");
     for (0..stubs_per_proof) |index| {
         try source.print(allocator,
             \\fn function_{d}(x: u8) u8 {{
@@ -136,6 +143,7 @@ fn wide_text(allocator: std.mem.Allocator) ![]const u8 {
         try source.print(allocator,
             \\pub fn proof_wide_{d}() void {{
             \\    sapo.assert(function_0(sapo.any(u8)) <= 255, "a u8 is at most 255");
+            \\    sapo.assert(@intFromEnum(sapo.any(Tag)) <= 255, "a tag is at most 255");
             \\}}
             \\pub const proof_wide_{d}_options: sapo.Options = .{{ .stubs = &.{{
             \\

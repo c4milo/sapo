@@ -7,6 +7,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Check names](#check-names)
 - [Replay a failure](#replay-a-failure)
 - [Inputs of a failure](#inputs-of-a-failure)
+- [Composite inputs](#composite-inputs)
 - [Proofs of private functions](#proofs-of-private-functions)
 - [Automatic proofs](#automatic-proofs)
 - [Types that state their values](#types-that-state-their-values)
@@ -191,11 +192,78 @@ examples/inputs.zig:11:16: note: [integer_overflow] integer overflow
 - An integer of more than 64 bits shows as one input, with its whole decimal. The `i100` of
   `proof_refund` shows as `input i100 = -633825300114114700748351602688
   (0x8000000000000000000000000)`.
-- The values of one call, as `sapo.any([3]u8)` gives, show on one line with no bits: each byte in
-  two hexadecimal digits, as `input u8 (3 values) = 01 ab 00`, and each other value in its type.
+- The values of separate calls on one line, as `sum(sapo.any(u8), sapo.any(u8))` makes, show on
+  one line with no bits: each byte in two hexadecimal digits, as `input u8 (2 values) = 80 81`, and
+  each other value in its type. A composite input is one value, as
+  [Composite inputs](#composite-inputs) says.
 - A `bool` shows as `TRUE` or `FALSE`, with no bits. CBMC gives a `bool` all the bits of a byte,
   and any bit set makes it TRUE.
 - A float shows its value, as [Floats](#floats) says.
+
+## Composite inputs
+
+An input of a struct, an array, a slice, an optional, an error union, an enum or a union is one
+line of the report, as a Zig value (decision 46). The store of the example refuses a put of its
+largest body ([`examples/composite.zig`](../examples/composite.zig)):
+
+```zig
+const Method = enum(u8) { get, put, delete };
+
+/// A request to a store of keys of `key_len` bytes.
+const Request = struct {
+    method: Method,
+    key: [key_len]u8,
+    /// The size of the body, or null for a request that has no body.
+    size: ?u16,
+};
+
+/// Whether the store runs `request`. A get runs. A put runs with a body of up to `size_max`
+/// bytes. A delete runs on each key but "cfg". The slip: a put of `size_max` bytes does not run.
+fn runs(request: Request) bool {
+    return switch (request.method) {
+        .get => true,
+        .put => if (request.size) |size| size < size_max else false,
+        .delete => !std.mem.eql(u8, &request.key, "cfg"),
+    };
+}
+```
+
+```text
+sapo: proof_put_up_to_the_largest_body_runs: FAILED, as should_fail expects in 0.53 s, 329 checks, 43 MiB
+examples/composite.zig:42:16: note: [assert] a put of up to size_max bytes runs
+    input composite.Request = .{ .method = .put, .key = "cfg", .size = 512 } at examples/composite.zig:40
+    in proof_put_up_to_the_largest_body_runs at examples/composite.zig:42
+```
+
+- The line names the type as `@typeName` gives it, which is the name that the Zig compiler gives
+  in an error. The name of an anonymous struct holds a number that Zig picks, so give the type of
+  an input a name. A tuple and an error set take the names of their fields, as
+  `struct { u8, bool }` and `error{Full,ReadOnly}`.
+- A struct gives each field by its name. A tuple, an array or a vector gives each element, as
+  `.{ 1, 300 }`. A value inside a composite input shows no bits, and the replay test holds them.
+- An enum gives its tag, as `.put`. A tag of a non-exhaustive enum that names no field shows as
+  `@enumFromInt(7)`. A tagged union gives its tag and its payload, as `.{ .circle = 3 }`, and a tag
+  with no payload alone, as `.none`.
+- An optional gives its payload or `null`. An error union gives its payload or its error, as
+  `error.Full`. A payload of no bits, as of `?void`, shows as `{}`.
+- An array or a slice of `u8` gives its bytes as a string literal. A byte that is not printable
+  ASCII shows as an escape, as Zig writes it: `"h\n"`, `"\x80"`.
+- A slice of `sapo.any_slice`, or of the other slice functions of sapo, gives its elements up to
+  its length alone. The proof reads no element past the length. The slip of `lookup` shows a key
+  of one byte:
+
+  ```text
+  examples/composite.zig:59:41: note: [assert] the store finds only a whole key
+      input []u8 = "c" at examples/composite.zig:58
+  ```
+
+- A packed struct gives the value of its backing integer, with its bits, as a scalar input does.
+- A type that declares `sapo_any` gives the inputs that its `sapo_any` took, as `sapo_any(3, 9)`.
+- A `bool` inside a composite input shows as `true` or `false`, as Zig writes it.
+
+Each proof of [`examples/composite_kinds.zig`](../examples/composite_kinds.zig) fails at one value
+of each of its inputs alone. Its report shows an input of each kind above, and the check of the
+examples holds each line.
 
 ## Proofs of private functions
 
@@ -288,10 +356,9 @@ examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow
   and the second fails, as the inputs of `sapo.allocator` at the lines of their calls show:
 
   ```text
-  sapo: automatic_sealed: FAILED in 0.93 s, 384 checks, 76 MiB
+  sapo: automatic_sealed: FAILED in 1.39 s, 382 checks, 80 MiB
   examples/automatic_bytes.zig:41: error: [leak] the proof ends with memory that it allocated and did not free
-      input u8 (4 values) = 08 00 00 00 at argument 2 of sealed
-      input u64 = 4 (0x4) at argument 2 of sealed
+      input []u8 = "\x00\x00\x00\x00" at argument 2 of sealed
       input bool = FALSE at examples/automatic_bytes.zig:42
       input bool = TRUE at examples/automatic_bytes.zig:43
   ```
@@ -385,10 +452,10 @@ optional or an error union. A rule that the call breaks fails the check `[type_i
 line of the function ([`examples/type_values.zig`](../examples/type_values.zig)):
 
 ```text
-sapo: automatic_narrow: FAILED in 0.31 s, 82 checks, 39 MiB
+sapo: automatic_narrow: FAILED in 0.43 s, 80 checks, 42 MiB
 examples/type_values_ranges.zig:27: error: [type_invariant] narrow breaks the invariant of argument 1
-    input u32 (2 values) = 2147483648, 2147483648 at argument 1 of narrow
-    input u32 = 3586588795 (0xd5c7007b) at argument 2 of narrow
+    input type_values_ranges.Range = .{ .low = 0, .high = 2147483648 } at argument 1 of narrow
+    input u32 = 2147483649 (0x80000001) at argument 2 of narrow
 ```
 
 The automatic proofs of `width` and `remaining` pass, since the rule keeps each subtraction from
@@ -436,10 +503,10 @@ pub const counters_proofs = sapo.automatic(counters, .{});
 
 ```text
 sapo: automatic_Counter_init: PROVED in 0.30 s, 32 checks, 37 MiB
-sapo: automatic_Counter_add: FAILED in 0.33 s, 68 checks, 37 MiB
+sapo: automatic_Counter_add: FAILED in 0.41 s, 66 checks, 41 MiB
 examples/type_methods_counters.zig:20: error: [type_invariant] Counter.add breaks the invariant of argument 1
-    input u8 (2 values) = 40 80 at argument 1 of Counter.add
-    input u8 = 204 (0xcc) at argument 2 of Counter.add
+    input type_methods_counters.Counter = .{ .count = 128, .limit = 251 } at argument 1 of Counter.add
+    input u8 = 206 (0xce) at argument 2 of Counter.add
 sapo: automatic_Counter_left: PROVED in 0.31 s, 45 checks, 37 MiB
 ```
 
@@ -494,10 +561,9 @@ The report names each instance by its types:
 ```text
 sapo: automatic_is_even_i16: skipped, since Zig refuses it: examples/generic_items.zig:20:12: error: remainder division with 'i16' and 'comptime_int': signed integers and floats must use @rem or @mod
 sapo: automatic_midpoint: skipped, since sapo reads no shape of argument 2
-sapo: automatic_last_u8: FAILED in 0.39 s, 52 checks, 39 MiB
+sapo: automatic_last_u8: FAILED in 0.46 s, 52 checks, 42 MiB
 examples/generic_items.zig:8:28: error: [integer_overflow] integer overflow
-    input u8 (4 values) = 00 00 00 00 at argument 2 of last(u8)
-    input u64 = 0 (0x0) at argument 2 of last(u8)
+    input []u8 = "" at argument 2 of last(u8)
     in last at examples/generic_items.zig:8
 sapo: automatic_last_or_null_u8: PROVED in 0.36 s, 58 checks, 38 MiB
 sapo: automatic_last_or_null_i16: PROVED in 0.40 s, 61 checks, 38 MiB
@@ -614,12 +680,10 @@ The proof of the set finds the slip
 ([`examples/sentinel.zig`](../examples/sentinel.zig)):
 
 ```text
-sapo: automatic_copy_terminated: FAILED in 0.49 s, 133 checks, 44 MiB
+sapo: automatic_copy_terminated: FAILED in 0.59 s, 133 checks, 45 MiB
 examples/sentinel_strings.zig:18:8: error: [index_out_of_bounds] index out of bounds
-    input u8 (4 values) = 20 80 10 04 at argument 1 of copy_terminated
-    input u64 = 4 (0x4) at argument 1 of copy_terminated
-    input u8 (4 values) = 20 40 08 10 at argument 2 of copy_terminated
-    input u64 = 4 (0x4) at argument 2 of copy_terminated
+    input []u8 = "\x04\x02\x10\x04" at argument 1 of copy_terminated
+    input [:0]u8 = "\x04\x10\x08\x10" at argument 2 of copy_terminated
     in copy_terminated at examples/sentinel_strings.zig:18
 ```
 
@@ -872,10 +936,9 @@ that the call can change, and frees a slice that the function returns, as each a
 does. The `ensures` of `last` finds the slip of the module, at the line of the function:
 
 ```text
-sapo: automatic_last: FAILED in 1.20 s, 40 checks, 100 MiB
+sapo: automatic_last: FAILED in 1.33 s, 40 checks, 102 MiB
 examples/automatic_contracts_buffers.zig:17: error: [ensures] the result meets the ensures of the contract
-    input u8 (4 values) = 26 1b 39 19 at argument 1 of last
-    input u64 = 4 (0x4) at argument 1 of last
+    input []u8 = "pK\t\x0b" at argument 1 of last
 ```
 
 - `.contracts` takes each contract as `<contract>.checked`, as the option `.contract` of a proof

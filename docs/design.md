@@ -62,6 +62,13 @@
   driver gives a body to each declaration that the prelude does not define (decision 44).
 - `sapo.any(T)` of a struct, an enum or a union that declares `pub fn sapo_any() T` calls it. It
   assumes `sapo_invariant` of each value of such a type that declares it (decision 32).
+- `sapo.any` of a struct, an array, a vector, an optional, an error union, an enum, a union or a
+  type that declares `sapo_any`, and each slice function of sapo, mark the value's shape in the
+  trace (decision 46). A mark is a call of an extern that takes nothing and gives nothing:
+  `sapo_input_<kind>_<type>` before the value, `sapo_input_field_<name>` before each field of a
+  struct, `sapo_input_name_<name>` for the name of an enum's tag or of an error, and
+  `sapo_input_end` after the value. The type's name and each name are in hexadecimal. The driver
+  gives each mark an empty body. The makers and the marks are in `src/sapo_composite.zig`.
 - `sapo.any_new_slice` calls the extern `sapo_new_memory`. The driver gives it the body
   `__CPROVER_allocate(len, 0)`. CBMC's `malloc` records an object that the check of leaks can
   report, and `__CPROVER_allocate` records none.
@@ -252,6 +259,9 @@ each one. A Zig update must check each fact again.
   <name>(void);`, as `zig_extern uint8_t sapo_nondet_u7(void);`. A call of it is `t<n> =
   <name>();`. The test of `rewrite_nondet.zig` pins the line that the driver reads, and the proofs
   of `examples/inputs.zig` fail at `[no-body]` without its bodies.
+- A function that `@extern` declares, with no parameters and no result, has the line `zig_extern
+  void <name>(void);`, as `zig_extern void sapo_input_end(void);`. A test of `rewrite_nondet.zig`
+  pins it, and the proofs of `examples/composite.zig` fail at `[no-body]` without its bodies.
 - A loop's body starts with a label `zig_loop_<n>:`, and the labels of a function come in the order
   of its loops in the source. Each loop has exactly one `goto zig_loop_<n>;`, at the end of its
   body, also when the loop has a `continue`.
@@ -278,8 +288,9 @@ each one. A Zig update must check each fact again.
   that the function's C has not named. It ends at its own label or at a smaller one.
 - A statement whose line or column cannot be in the inline function also ends its frame. Its line
   is outside the function's lines, or no token of the function starts at its column.
-- The frames of `sapo.*` functions keep the position of their call. A failed `sapo.assert` then
-  points at the proof's line and not at `src/sapo.zig`.
+- The frames of `sapo.*` and `sapo_composite.*` functions keep the position of their call. A failed
+  `sapo.assert` then points at the proof's line and not at `src/sapo.zig`, and an input of a struct
+  at the line of its `sapo.any` and not at `src/sapo_composite.zig`.
 - The driver writes `#line <n> "<path>"` before each line of a function it mapped, and gives the C
   its own lines again after the function's `}`.
 
@@ -401,7 +412,12 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - The driver reads each property's status and its trace. The inputs are the return values of the
   `sapo_nondet_` functions in the trace, at the Zig line of their call. An input of
   `sapo.allocator` is at the line of the allocator's caller (§5). The report joins the
-  inputs of one type from one line, as `sapo.any([32]u8)` gives, into one line.
+  inputs of one type from one line, as two calls of `sapo.any(u8)` give, into one line.
+- The report reads the marks of a composite input (§2) and the values between them, and writes
+  the input as one Zig value at the line of its first mark: `.{ .x = -5, .y = 7 }`, `.put`,
+  `null`, `error.Full`, `.{ .circle = 3 }` or `"GET"` (decision 46). A slice writes its elements up
+  to its length, the last value inside its marks. A value inside a composite input shows no bits.
+  A trace that ends inside a composite input writes the values that came.
 - CBMC writes some integers as the C expression that gave them, as
   `sizeof(struct arr_10_u8_1286) /*10ul*/`. So the report writes an integer input from its bits,
   which are exact. It takes the bits of the type's width, the low bits of the storage, and writes
@@ -480,7 +496,8 @@ gives the proof the values that CBMC chose, and the proof runs natively under `z
   pointer check or an unwinding assertion, are not in the native code. Inline assembly runs there
   as the CPU runs it.
 - The replay of an automatic proof calls `<set>.proof("<path>")`, the body of the proof. A
-  marker of an argument does nothing in a native build.
+  marker of an argument, and a mark of a composite input, do nothing in a native build. So the
+  replay reads the same values in the same order as before decision 46.
 - In a replay, `sapo.any_new_slice` takes its memory from a buffer of 64 KiB,
   `replay_memory_bytes_max`, and panics when a proof needs more (decision 32).
 - `add_replays` builds the proof file's tests for the host in Debug and runs them.
