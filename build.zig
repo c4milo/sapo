@@ -20,6 +20,7 @@ const checks = @import("build/checks.zig");
 const tables = @import("build/tables.zig");
 const names = @import("build/names.zig");
 const programs = @import("build/programs.zig");
+const many_proofs = @import("build/many_proofs.zig");
 
 /// What `add_proofs` proves, and how.
 pub const ProofOptions = struct {
@@ -268,6 +269,7 @@ pub fn build(b: *std.Build) void {
         refused.expect_errors = .{ .contains = case.error_text };
         test_step.dependOn(&refused.step);
     }
+    many_proofs.add(b, test_step, driver, memory_slots_path(b));
     // The tests of this file and of build/: where the build takes CBMC and Kissat from (decision 23).
     const build_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("build.zig"),

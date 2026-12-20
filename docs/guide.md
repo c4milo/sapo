@@ -1167,6 +1167,9 @@ the type that holds it.
   hold at most half of the machine's memory, in slots of 1 GiB that they share. sapo stops a run
   past its limit and reports NOT DECIDED. Each result line ends with the proof's peak, so set
   `.memory_mib` from it.
+- A proof file holds any count of proofs. Its compile takes longer for each proof: a file of 550
+  proofs took 11 s to compile to C, on a machine of 4 x86-64 cores. Zig refused one declaration of
+  options that held 1000 stubs, and took 500.
 
 ## Speed
 

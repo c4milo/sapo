@@ -168,6 +168,9 @@ does not compile counts as neither.
 - `build/names.zig`: the step `sapo names`, which each run of `add_proofs` of a build gives its C
   when `zig build` takes arguments after `--` (decision 37). `build/programs.zig`: where the build
   takes CBMC and Kissat from (decision 23).
+- `build/many_proofs.zig`: the check of three proof files that `zig build test` writes: one of
+  550 proofs, one of 1000 stubs, and one of 600 public declarations. Each must compile and give
+  the manifest lines of its last proofs.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `tools/cbmc_bundle.sh` builds the bundle of CBMC and Kissat for the machine that runs it
@@ -187,8 +190,8 @@ does not compile counts as neither.
 ## Commands
 
 - Build: `zig build` installs the driver, `zig-out/bin/sapo`.
-- Test: `zig build test` runs the lint, the unit tests, the test of the documents' Zig blocks and
-  `zig fmt --check`.
+- Test: `zig build test` runs the lint, the unit tests, the test of the documents' Zig blocks, the
+  check of `build/many_proofs.zig` and `zig fmt --check`.
 - Lint: `zig build lint` scores the cognitive complexity of each function, and counts the lines
   of each file.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC, for each

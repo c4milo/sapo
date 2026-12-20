@@ -41,6 +41,11 @@
   contract that the proof checks (§9), also for an automatic proof (decision 39). `reach_checks`
   is the option of decision 38.
   `sapo.manifest` writes it at compile time. `namespace` is empty for a proof of the file itself.
+- Each function of `src/sapo_proofs.zig` that reads the proofs of the file sets Zig's quota of
+  comptime branches. The quota grows with the public declarations of the file and of its
+  `proofs`, and with the stubs of its proofs. Zig's default quota of 1000 stopped a file of 56
+  proofs. `build/many_proofs.zig` holds the quota to a file of 550 proofs, one of 1000 stubs, and one of
+  600 public declarations.
 - `src/root.zig` exports each proof as a C function `sapo_<name>`, so the C keeps it and CBMC can
   start there.
 - `sapo.any(T)` calls the externs `sapo_nondet_<type>`. The driver adds a body for each to the C:

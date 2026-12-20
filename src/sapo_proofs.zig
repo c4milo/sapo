@@ -26,18 +26,33 @@ pub const contract_function_prefix = "sapo_contract_function_";
 /// The prefix of the C name of the exported pointer to the places of that contract.
 pub const contract_places_prefix = "sapo_contract_places_";
 
+/// Zig's quota of comptime branches for each declaration of the proof file, and for each stub of
+/// its proofs, in the code that reads its proofs. The line of a proof in the manifest took 1500 to
+/// 2000 branches, most of them to format it, and a stub took fewer than 400. Zig's default quota
+/// of 1000 stopped a file of 56 proofs.
+pub const branches_per_declaration = 8000;
+
+/// Zig's quota of comptime branches for each pair of a stub and another stub of its proof, or of a
+/// stub and a contract that a proof of the file checks. `check_stubs` compares each stub of a
+/// proof with the stubs before it, and a stub of a contract with each such contract. A file of 2
+/// proofs that each stub 500 functions took at most 1 branch for each pair.
+pub const branches_per_stub_pair = 4;
+
 /// The proofs of `File`, one line each: the name, then `unwind=`, `should_fail=`, `reach_checks=`,
 /// `solver=`, `memory_mib=`, `object_bits=`, `stubs=`, `invariants=`, `contract=` and
 /// `namespace=`. The proof root exports it as `sapo_manifest`, and the driver reads it from the C.
 /// `contract=` gives the count of the places of the contract that the proof checks, or null.
 pub fn manifest(comptime File: type) []const u8 {
     comptime {
+        @setEvalBranchQuota(capped(declaration_branches(File)));
         const Proofs = Namespace(File);
+        const checked = checked_contracts(Proofs);
+        @setEvalBranchQuota(capped(declaration_branches(File) + stub_branches(Proofs, checked.len)));
         const namespace = if (Proofs == File) "" else namespace_name;
         var text: []const u8 = "";
         for (proof_names(Proofs)) |name| {
             const options = proof_options(Proofs, name);
-            check_stubs(Proofs, name, options.stubs);
+            check_stubs(checked, name, options.stubs);
             check_limits(name, options);
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
             const places_len: ?u32 = if (options.contract) |contract| contract.places_len else null;
@@ -62,19 +77,57 @@ pub fn manifest(comptime File: type) []const u8 {
 /// Each function of an automatic set that takes no proof, with the reason (decision 31). The
 /// proof root exports it as `sapo_skipped`.
 pub fn skipped(comptime File: type) []const u8 {
+    @setEvalBranchQuota(capped(declaration_branches(File)));
     return sapo_automatic_manifest.skipped(Namespace(File));
 }
 
 /// Each instance of a generic function that each automatic set of `File` makes, which the root of
 /// `sapo refusals` exports as `sapo_instances` (decision 35).
 pub fn instances(comptime File: type) []const u8 {
+    @setEvalBranchQuota(capped(declaration_branches(File)));
     return sapo_automatic_manifest.instances(Namespace(File));
 }
 
 /// Exports the proof of the instance at `path` of the automatic set `set` of `File`, alone, for
 /// a root of `sapo refusals` (decision 35).
 pub fn export_instance(comptime File: type, comptime set: []const u8, comptime path: []const u8) void {
+    @setEvalBranchQuota(capped(declaration_branches(File)));
     sapo_automatic_manifest.export_instance(Namespace(File), set, path);
+}
+
+/// The largest quota of comptime branches that Zig takes, or `branches` when it is smaller.
+fn capped(comptime branches: comptime_int) u32 {
+    return @min(std.math.maxInt(u32), branches);
+}
+
+/// The comptime branches of the code that reads the declarations of `File` and of its `pub const
+/// proofs`. The count reads no loop, so it takes no branch of the default quota.
+fn declaration_branches(comptime File: type) comptime_int {
+    return branches_per_declaration * (declarations_count(File) + 1);
+}
+
+/// The comptime branches of the stubs of the proofs of `Proofs`, when the file checks
+/// `contracts_count` contracts. The count reads each proof, so the code raises the quota for the
+/// declarations first.
+fn stub_branches(comptime Proofs: type, comptime contracts_count: usize) comptime_int {
+    var stubs = 0;
+    var pairs = 0;
+    for (proof_names(Proofs)) |name| {
+        const proof_stubs = proof_options(Proofs, name).stubs.len;
+        stubs += proof_stubs;
+        pairs += proof_stubs * (proof_stubs + contracts_count);
+    }
+    return branches_per_declaration * stubs + branches_per_stub_pair * pairs;
+}
+
+/// The public declarations of `File`, and those of its `pub const proofs` when it is a struct.
+fn declarations_count(comptime File: type) usize {
+    const own = @typeInfo(File).@"struct".decls.len;
+    if (!@hasDecl(File, namespace_name)) return own;
+    const Proofs = @field(File, namespace_name);
+    if (@TypeOf(Proofs) != type) return own;
+    if (@typeInfo(Proofs) != .@"struct") return own;
+    return own + @typeInfo(Proofs).@"struct".decls.len;
 }
 
 /// Refuses a limit of a proof's options that CBMC or the driver cannot take.
@@ -108,37 +161,49 @@ fn joined(comptime names: []const []const u8) []const u8 {
 }
 
 /// Refuses two stubs of one function in one proof, and the stub of a contract that no proof of
-/// the file checks: Kani's `stub_verified` refuses it too (decision 15).
-fn check_stubs(comptime Proofs: type, comptime name: []const u8, comptime stubs: []const sapo.Stub) void {
+/// the file checks, of those in `checked`: Kani's `stub_verified` refuses it too (decision 15).
+fn check_stubs(comptime checked: []const *const anyopaque, comptime name: []const u8, comptime stubs: []const sapo.Stub) void {
     for (stubs, 0..) |stub, index| {
         for (stubs[0..index]) |earlier| {
             if (earlier.original == stub.original) @compileError("sapo: proof " ++ name ++ " stubs one function twice");
         }
         const check = stub.contract orelse continue;
-        if (!checks_contract(Proofs, check)) @compileError("sapo: proof " ++ name ++ " stubs a contract that no proof of the file " ++
+        if (!contains(checked, check)) @compileError("sapo: proof " ++ name ++ " stubs a contract that no proof of the file " ++
             "checks; give the proof that calls its check the option .contract");
     }
 }
 
-/// Whether a proof of `Proofs` checks the contract whose `check` is `check`: a proof with the
-/// option `.contract`, or the automatic set that lists it in `.contracts` (decision 39).
-fn checks_contract(comptime Proofs: type, comptime check: *const anyopaque) bool {
-    for (proof_names(Proofs)) |other| {
-        const contract = proof_options(Proofs, other).contract orelse continue;
-        if (contract.check == check) return true;
-    }
-    for (sapo_automatic_manifest.sets(Proofs)) |set| {
-        for (@field(Proofs, set).sapo_automatic_options.contracts) |contract| {
-            if (contract.check == check) return true;
-        }
+/// Whether `checked` holds the `check` of a contract.
+fn contains(comptime checked: []const *const anyopaque, comptime check: *const anyopaque) bool {
+    for (checked) |each| {
+        if (each == check) return true;
     }
     return false;
+}
+
+/// The `check` of each contract that a proof of `Proofs` checks: a proof with the option
+/// `.contract`, or the automatic set that lists it in `.contracts` (decision 39). `manifest`
+/// reads the list once, and each stub of a contract compares its check with each one.
+fn checked_contracts(comptime Proofs: type) []const *const anyopaque {
+    comptime {
+        var checks: []const *const anyopaque = &.{};
+        for (proof_names(Proofs)) |name| {
+            const contract = proof_options(Proofs, name).contract orelse continue;
+            checks = checks ++ .{contract.check};
+        }
+        for (sapo_automatic_manifest.sets(Proofs)) |set| {
+            for (@field(Proofs, set).sapo_automatic_options.contracts) |contract| checks = checks ++ .{contract.check};
+        }
+        return checks;
+    }
 }
 
 /// Exports each proof of `File` as a C function named `sapo_<proof>`, the entry CBMC starts at.
 pub fn export_proofs(comptime File: type) void {
     comptime {
+        @setEvalBranchQuota(capped(declaration_branches(File)));
         const Proofs = Namespace(File);
+        @setEvalBranchQuota(capped(declaration_branches(File) + stub_branches(Proofs, 0)));
         for (proof_names(Proofs)) |name| {
             const Entry = struct {
                 fn run() callconv(.c) void {
@@ -245,6 +310,34 @@ fn proof_options(comptime Proofs: type, comptime name: []const u8) sapo.Options 
     return @field(Proofs, options_name);
 }
 
+test "the quota counts each declaration of the file and of its struct proofs" {
+    const File = struct {
+        pub const other = 1;
+        pub const proofs = struct {
+            pub fn proof_a() void {}
+            pub const proof_a_options: sapo.Options = .{};
+            pub fn helper() void {}
+        };
+    };
+    // 2 declarations of the file, 3 of the struct, and 1 more.
+    try std.testing.expectEqual(@as(u64, branches_per_declaration * 6), declaration_branches(File));
+}
+
+fn first() void {}
+fn second() void {}
+fn stand_in() void {}
+
+test "the quota counts each stub, and each pair of a stub with a stub of its proof or a contract" {
+    const Proofs = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .stubs = &.{ sapo.stub(first, stand_in), sapo.stub(second, stand_in) } };
+        pub fn proof_b() void {}
+        pub const proof_b_options: sapo.Options = .{ .stubs = &.{sapo.stub(first, stand_in)} };
+    };
+    // 3 stubs. With 3 contracts, proof_a has 2 * (2 + 3) pairs, and proof_b 1 * (1 + 3).
+    try std.testing.expectEqual(@as(u64, branches_per_declaration * 3 + branches_per_stub_pair * 14), stub_branches(Proofs, 3));
+}
+
 test "manifest lists each proof with its options" {
     const Proofs = struct {
         pub fn proof_a() void {}
@@ -321,4 +414,14 @@ test "manifest gives the count of the places of the contract that a proof checks
         "proof_a unwind=null should_fail=false reach_checks=true solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=2 namespace=\n",
         comptime manifest(Proofs),
     );
+}
+
+test "the checked contracts are the contract of each proof that checks one" {
+    const Proofs = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .contract = clear_contract.checked };
+        pub fn proof_b() void {}
+    };
+    const expected = [_]*const anyopaque{clear_contract.checked.check};
+    try std.testing.expectEqualSlices(*const anyopaque, &expected, comptime checked_contracts(Proofs));
 }
