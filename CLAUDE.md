@@ -111,7 +111,8 @@ does not compile counts as neither.
   jumps, `rewrite.zig` writes the C that CBMC reads, `rewrite_floats.zig` gives the conversions
   between integers and floats, the casts between float types and `tan` their bodies,
   `rewrite_nondet.zig` gives a body to each nondet function of an integer that the prelude does not
-  define,
+  define, `rewrite_remainder.zig` gives `fmodf`, `fmod`, `fmodq` and `__fmodh` the exact remainder
+  and the loop counts of `--unwindset`,
   `shapes.zig` runs `sapo shapes`, which
   writes the shapes of the generic functions of each set's module, `shapes_resolve.zig` finds the
   file of each set's module and the function that a declaration names, `shapes_read.zig` reads the parameters of its generic functions,
@@ -149,8 +150,9 @@ does not compile counts as neither.
   sentinel, with the module `examples/sentinel_strings.zig`, `examples/aliases.zig` shows
   functions that a module names through declarations, with the modules
   `examples/aliases_names.zig` and `examples/aliases_parts.zig`, `examples/floats.zig` shows
-  conversions between integers and floats, and float inputs in the report, and
-  `examples/inputs.zig` shows integer inputs in their own type in the report.
+  conversions between integers and floats, and float inputs in the report,
+  `examples/inputs.zig` shows integer inputs in their own type in the report, and
+  `examples/remainder.zig` shows `@rem` of a float with its exact value.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

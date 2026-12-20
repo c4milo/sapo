@@ -73,6 +73,10 @@
   `zig_has_f<bits>` and `zig_has_int128`.
 - The driver also adds a body for `tan`, `tanf` and `tanl`, which CBMC lacks (§7). It gives NaN
   for NaN and the infinities, 0 for 0, and a finite value for each other input (decision 42).
+- The driver also adds a body for `fmodf`, `fmod`, `fmodq` and `__fmodh`, which `@rem` of a float
+  calls (§3, §7). Each one takes the remainder of the two significands as integers, so it is exact,
+  as IEEE 754 states. `__fmodh` takes the remainder of its values as `f32` values (decision 45,
+  `rewrite_remainder.zig`).
 - `sapo.any` refuses an 80-bit float at compile time, and an automatic set makes no argument of
   one (§7, decision 42).
 - `sapo.allocator` calls the externs `sapo_malloc`, `sapo_free` and `sapo_object_size`. The
@@ -227,8 +231,11 @@ each one. A Zig update must check each fact again.
   at `[no-body]`, so the example pins the calls.
 - `@sin`, `@tan`, `@sqrt` and the other math builtins of an `f32` or an `f64` call the function of
   libc, as `tan` and `tanf`. Those of an `f16`, an `f80` or an `f128` call a function of
-  compiler-rt, as `__sinh`, `__tanx` or `sqrtq`. `@rem` of a float calls `fmod`, and `@mod` of a
-  float is `lhs - floor(lhs / rhs) * rhs`.
+  compiler-rt, as `__sinh`, `__tanx` or `sqrtq`. `@rem` of a float calls `fmodf`, `fmod`,
+  `__fmodh`, `fmodq` or `__fmodx`. The last three are asm labels, as
+  `zig_fmod_f16(zig_f16 x, zig_f16 y) __asm("__fmodh")`. `examples/remainder.zig` pins the four
+  names that sapo gives a body. `@mod` of a float is `lhs - floor(lhs / rhs) * rhs`, with each step
+  rounded.
 - `@returnAddress()` is `__builtin_extract_return_addr(__builtin_return_address(0))`, and
   `@frameAddress()` is `__builtin_frame_address(0)`, because `zig cc` has the builtins. CBMC has
   no body for the three builtins. `examples/memory.zig` pins this fact.
@@ -346,8 +353,9 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   models `exp`, `log`, `log2`, `log10` and `pow` by bounds alone, and `exp2` calls `pow`. A proof
   that `@exp(0)` is 1 fails. The library has no `tan`.
 - CBMC 6.11.0's `fmod` gives 0.0 for 7 and 3, for 8.5 and 3, and for -8.5 and 3, also in C with no
-  Zig. So a check that reads `@rem` of a float can give a wrong verdict. sapo gives `fmod` no body
-  of its own.
+  Zig. It computes `x - (x / y) * y` with each step rounded. So sapo gives `fmod`, `fmodf`, `fmodq`
+  and `__fmodh` an exact body of its own (§2, decision 45). The body assumes the bounds of its
+  result: its magnitude is less than that of y, and at most that of x.
 - The driver then runs `cbmc <file>.sapo_<name>.i --function sapo_<name> --arch <arch> --os linux
   --json-ui --trace --drop-unused-functions --memory-leak-check --object-bits <bits> --sat-solver
   <solver>`. CBMC reads
@@ -370,7 +378,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - The driver runs up to `--jobs` CBMC processes at once, the number of CPUs by default, and
   writes the report in the order of the proof file (decision 12).
 - A proof with `.unwind = n` adds `--unwind n --unwinding-assertions`. An unwinding assertion that
-  fails reports `[unwind]` at the loop's line.
+  fails reports `[unwind]` at the loop's line. It also adds `--unwindset` with the count of each
+  loop of the remainder's bodies and one more, so `n` does not cut them (decision 45).
 - A proof with no `.unwind` lets CBMC unroll each loop until its condition is false. A loop whose
   bound depends on an input then never ends. The driver stops CBMC after `--timeout` seconds,
   600 by default, and the verdict is NOT DECIDED (decision 11).
@@ -593,8 +602,10 @@ these checks prints no replay.
 - A NaN that `@intFromFloat` converts. Zig 0.16.0 writes no check of a NaN there, so the
   conversion gives a value and no property fails.
 - An 80-bit float: `sapo.any` refuses one (§7).
-- The value of a function that CBMC models by bounds alone, and of `@rem` of a float (§7). A check
-  that reads such a value can fail on correct code.
+- The value of a function that CBMC models by bounds alone (§7). A check that reads such a value
+  can fail on correct code.
+- `@rem` of an 80-bit float. CBMC has no body for `__fmodx`, so a proof that reaches it fails at
+  `[no-body]` (§3).
 - A math builtin of an `f16` or an `f128`. CBMC has no body for its function, so a proof that
   reaches one fails at `[no-body]` (§3).
 - A clause of a contract that writes memory. The clauses run in Zig, outside the function under

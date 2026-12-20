@@ -15,6 +15,7 @@ const cbmc_process = @import("cbmc_process.zig");
 const cbmc_steps = @import("cbmc_steps.zig");
 const json = @import("cbmc_json.zig");
 const cache = @import("cache.zig");
+const rewrite_remainder = @import("rewrite_remainder.zig");
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
 /// The most lines of one range of a block's lines, such as `16-18`. A longer range is not a range
@@ -244,7 +245,8 @@ test "argv runs the proof's command in the mode of coverage, with no trace and n
     const options: cbmc.Options = .{ .c_path = "w/p.sapo.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .unwind = 3, .coverage = true, .features = undefined };
     const joined = try std.mem.join(arena, " ", try argv(arena, options, "w/p.sapo.c.sapo_proof_a.i"));
     try testing.expectEqualStrings("cbmc w/p.sapo.c.sapo_proof_a.i --function sapo_proof_a --arch x86_64 --os linux --json-ui " ++
-        "--drop-unused-functions --unwind 3 --object-bits 16 --sat-solver minisat2 --cover location --no-assertions", joined);
+        "--drop-unused-functions --unwind 3 --unwindset " ++ rewrite_remainder.unwindset ++
+        " --object-bits 16 --sat-solver minisat2 --cover location --no-assertions", joined);
 }
 
 test "argv reads the goto program of a proof with contracts" {

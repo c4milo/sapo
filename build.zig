@@ -21,6 +21,7 @@ const tables = @import("build/tables.zig");
 const names = @import("build/names.zig");
 const programs = @import("build/programs.zig");
 const many_proofs = @import("build/many_proofs.zig");
+const rewrite_remainder = @import("src/driver/rewrite_remainder.zig");
 
 /// What `add_proofs` proves, and how.
 pub const ProofOptions = struct {
@@ -254,6 +255,8 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
         .imports = &.{.{ .name = "stdx", .module = stdx }},
     }) });
+    // The remainder's bodies, compiled natively, which a test holds to Zig's @rem (decision 45).
+    driver_tests.root_module.addCSourceFile(.{ .file = b.addWriteFiles().add("sapo_remainder.c", rewrite_remainder.native_source) });
     test_step.dependOn(&b.addRunArtifact(driver_tests).step);
     for (checks.refused_cases) |case| {
         const options = b.addOptions();

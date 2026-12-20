@@ -2474,3 +2474,99 @@ cost the driver no dependency.
   which shows as an `i32`, a `u7` of 127, an `i5` of -16, a `u128` of 2^128 - 1 and an `i100` of
   -2^99. Two replay tests give the values of the `c_int` and of the `i100` to their proofs, and each
   stops at the overflow.
+
+## 45. An exact remainder of a float (2026-12-20)
+
+**Ruled** on 2026-12-20. The owner took each proposed answer. The answers: an exact body with its
+bounds assumed, the same body for an `f128`, an `f16` through `fmodf`, and a note on `@mod`. Built
+on 2026-12-20.
+
+`@rem` of a float calls `fmodf`, `fmod`, `fmodq` or `__fmodh`, for an `f32`, an `f64`, an `f128` or
+an `f16` (design §3). CBMC 6.11.0 computes `fmod` and `fmodf` as `x - (x / y) * y`, with each step
+rounded. Its source says that this "matches neither fmod() nor IEEE"
+(`src/solvers/flattening/boolbv_floatbv_mod_rem.cpp`). So 7 rem 3 gave 0, where the remainder is 1.
+CBMC has no body for `fmodq` and `__fmodh`, so a proof that reached one failed at `[no-body]`.
+Decision 42 named the fault and gave `fmod` no body.
+
+### The body
+
+The prelude now gives `fmodf`, `fmod` and `fmodq` a body each, from one C macro
+(`rewrite_remainder.zig`). The body reads the bits of its two values. It gives each significand its
+top bit, and then the remainder is `x * 2^d mod y`, where `d` is the difference of the exponents.
+The body computes `2^d mod y` by squares and doublings, one bit of `d` a step. It computes each
+product modulo `y` by doublings and sums, one bit of a factor a step. Each value stays less than
+`y`, so the result is exact, as IEEE 754 states.
+
+The body also assumes the bounds of its result: its magnitude is less than that of y, and at most
+that of x. Each fmod meets these bounds, and with them CBMC proves a bound of a proof's own at once.
+
+`__fmodh` converts its two values to `f32`, calls `fmodf`, and converts the result back. Each `f16`
+converts to an `f32` exactly, and the remainder fits in an `f16`, so the result is exact.
+
+The ruling beat these alternatives:
+
+- The same body with no assumed bounds. With the long division below, CBMC did not prove the
+  bounds over each pair of `f32` values in 900 s.
+- Bounds alone, as for `tan` (decision 42): any value less than y in magnitude, with the sign of x.
+  It never lets wrong code pass, but a proof that 7 rem 3 is 1 fails.
+- `[no-body]` for an `f128` or an `f16`, as before.
+
+### The steps of the body
+
+The owner ruled on a long division of the significands, one bit of the quotient a step. That body
+needs a step for each value of `d`: 276 for an `f32`, 2,097 for an `f64` and 32,877 for an `f128`.
+Through sapo, with MiniSat, a proof that 7 rem 3 is 1 for an `f128` gave no result in 600 s, and
+held 6,683 MiB. At the default limit of 4,096 MiB it stopped at the limit. So the build takes the
+remainder by squares: `d` has at most 9, 12 or 16 bits, and a product takes one step for each bit
+of the significand. The result is the same exact value.
+
+Each measure is of CBMC 6.11.0 on 4 x86-64 cores, on C of the body with no Zig:
+
+| Check | Long division | Squares |
+| --- | --- | --- |
+| 7 rem 3 is 1, `f64` | 2.4 s, Kissat | 1.5 s, MiniSat |
+| 7 rem 3 is 1, `f128` | 83 s, Kissat | 7.7 s, MiniSat; 18.3 s, Kissat |
+| Bounds over each pair of `f32` values | 6.4 s, Kissat | 2.0 s, MiniSat; 6.5 s, Kissat |
+| Bounds over each pair of `f64` values | 279 s, Kissat | 62.7 s, MiniSat; 65.9 s, Kissat |
+| A pair of `f32` values whose remainder is 0.5 | found in 10 s, Kissat | found in 2.5 s, MiniSat; 6.6 s, Kissat |
+| A pair of `f64` values whose remainder is 0.5 | not run | found in 84.9 s, MiniSat |
+| A pair of `f128` values below 10^6 whose remainder is 0.5 | not run | no result in 900 s, MiniSat |
+
+Natively, the long division gave the bits of libc's `fmod` and `fmodf` on 20,000,000 pairs of each
+width, and of libquadmath's `fmodq` on 2,000,000 pairs. The squares gave the bits of all three on
+5,000,000 pairs of each width.
+
+### Loops under an `.unwind`
+
+The body has five loops, each with a fixed count. A proof that sets `.unwind` would cut them, and
+its unwinding assertions would fail. So the driver gives each loop of each body its count and one
+more with `--unwindset`, beside the loop of CBMC's write set (`cbmc_contracts.unwindset`). CBMC
+takes an entry for a function that the program does not hold, with no warning.
+
+### `@mod`
+
+zig.h writes `@mod` of a float as `lhs - floor(lhs / rhs) * rhs`, with each step rounded. LLVM's
+`@mod` takes a remainder, adds `rhs`, and takes a second remainder. So `@mod(-1e-20, 1.0)` gave 0
+with LLVM, and 1 with Zig's own x86-64 backend and with the C. The ruling keeps zig.h's formula,
+and the guide says that a proof of `@mod` of a float checks it. This beat two alternatives:
+
+- LLVM's steps for each `@mod` of a float. sapo would then check another computation than the C
+  that it reads.
+- No change and no note.
+
+### What the build does
+
+- A proof that reads `@rem` of an `f32` or an `f64` gets the exact remainder, so its verdict can
+  change. A check that failed on correct code passes. A check that passed on a wrong value fails.
+  A proof that reached `@rem` of an `f16` or an `f128` no longer fails at `[no-body]`.
+- `@rem` of an 80-bit float calls `__fmodx`, which still has no body (decision 42).
+- `examples/remainder.zig` holds 4 proofs. A function that wraps an angle into degrees from 0 to
+  360 meets its bounds. A proof that the angle is less than 360 fails as it expects, since a small
+  negative remainder plus 360 rounds to 360. Its replay test stops at the same assert. 7 rem 3 is
+  1 for an `f16`, an `f32`, an `f64` and an `f128`. A proof with `.unwind = 2` proves that 10 rem
+  4 is 2.
+- A test compiles the bodies natively. It holds them to Zig's own `@rem` on 200,000 pairs of
+  `f32`, `f64` and `f16` values, and on 50,000 pairs of `f128` values. There the assumed bounds
+  stop the test where they do not hold.
+- A search over many `f128` values can pass its time limit and end NOT DECIDED, as the table shows.
+- Decision 42's note on `fmod` is history: sapo now gives `fmod` a body.

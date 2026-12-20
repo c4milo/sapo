@@ -11,6 +11,7 @@ const cbmc_trace = @import("cbmc_trace.zig");
 const checks = @import("checks.zig");
 const invariants = @import("invariants.zig");
 const contract_check = @import("contract_check.zig");
+const rewrite_remainder = @import("rewrite_remainder.zig");
 const preprocess = @import("preprocess.zig");
 const cache = @import("cache.zig");
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
@@ -158,9 +159,7 @@ pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const 
     if (options.unwind) |unwind| {
         try arguments.appendSlice(arena, &.{ "--unwind", try std.fmt.allocPrint(arena, "{d}", .{unwind}) });
     }
-    if (options.goto_path != null) {
-        try arguments.appendSlice(arena, &.{ "--unwindset", try std.fmt.allocPrint(arena, "{s}:{d}", .{ cbmc_contracts.write_set_loop, cbmc_contracts.targets_max(options.contracts) + 1 }) });
-    }
+    if (try cbmc_contracts.unwindset(arena, options)) |set| try arguments.appendSlice(arena, &.{ "--unwindset", set });
     if (options.unwind != null or options.goto_path != null) try arguments.append(arena, "--unwinding-assertions");
     try arguments.appendSlice(arena, &.{ "--object-bits", try std.fmt.allocPrint(arena, "{d}", .{options.object_bits}) });
     try arguments.appendSlice(arena, &solver_arguments(options));
@@ -361,7 +360,8 @@ test "argv passes the unwind bound and the unwinding assertions together" {
     defer arena_state.deinit();
     const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .unwind = 7, .features = .{} });
     const joined = try std.mem.join(arena_state.allocator(), " ", arguments);
-    try testing.expectEqualStrings("cbmc p.c --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --memory-leak-check --unwind 7 --unwinding-assertions --object-bits 16 --sat-solver minisat2", joined);
+    try testing.expectEqualStrings("cbmc p.c --function sapo_proof_a --arch x86_64 --os linux --json-ui --trace --drop-unused-functions --memory-leak-check --unwind 7 " ++
+        "--unwindset " ++ rewrite_remainder.unwindset ++ " --unwinding-assertions --object-bits 16 --sat-solver minisat2", joined);
 }
 
 test "argv on a goto program bounds the loop of CBMC's write set by its loop contracts" {

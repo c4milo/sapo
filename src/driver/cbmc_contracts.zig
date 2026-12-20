@@ -27,6 +27,7 @@ const checks = @import("checks.zig");
 const invariants = @import("invariants.zig");
 const invariants_json = @import("invariants_json.zig");
 const preprocess = @import("preprocess.zig");
+const rewrite_remainder = @import("rewrite_remainder.zig");
 
 /// The loop of CBMC's contract library that walks the places of a write set. The driver unwinds
 /// it once more than the most places of one contract, with an unwinding assertion.
@@ -72,6 +73,18 @@ pub fn targets_max(contracts: []const invariants.Contract) u32 {
     var most: u32 = 0;
     for (contracts) |contract| most = @max(most, contract.targets);
     return most;
+}
+
+/// The bounds that `--unwindset` gives a run, or null: the loop of the write set on a goto program,
+/// and each loop of the remainder's bodies when the proof sets `.unwind` (decision 45).
+pub fn unwindset(arena: Allocator, options: cbmc.Options) Allocator.Error!?[]const u8 {
+    var parts: std.ArrayList([]const u8) = .empty;
+    if (options.goto_path != null) {
+        try parts.append(arena, try std.fmt.allocPrint(arena, "{s}:{d}", .{ write_set_loop, targets_max(options.contracts) + 1 }));
+    }
+    if (options.unwind != null) try parts.append(arena, rewrite_remainder.unwindset);
+    if (parts.items.len == 0) return null;
+    return try std.mem.join(arena, ",", parts.items);
 }
 
 /// Gives a property of DFCC the check and the message of sapo's report.
@@ -256,4 +269,22 @@ test "compile_argv gives goto-cc the architecture of the C, not the host's" {
     const aarch64 = compile_argv(aarch64_options, "w/p.i", "w/p.goto");
     try testing.expectEqualStrings("--target=aarch64-linux-gnu", aarch64[1]);
     try testing.expectEqualStrings("/b/goto-cc", aarch64[0]);
+}
+
+test "unwindset joins the write set of a goto program and the remainder's loops of an .unwind" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const contract: invariants.Contract = .{ .function = "f", .holds = "h", .goto_id = 0, .invariant = "", .assigns = "", .symbol_map = "", .targets = 2 };
+    const options: cbmc.Options = .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .features = undefined };
+    try testing.expectEqual(null, try unwindset(arena, options));
+    var both = options;
+    both.goto_path = "p.goto";
+    both.contracts = &.{contract};
+    try testing.expectEqualStrings(write_set_loop ++ ":3", (try unwindset(arena, both)).?);
+    both.unwind = 4;
+    try testing.expectEqualStrings(write_set_loop ++ ":3," ++ rewrite_remainder.unwindset, (try unwindset(arena, both)).?);
+    var unwound = options;
+    unwound.unwind = 4;
+    try testing.expectEqualStrings(rewrite_remainder.unwindset, (try unwindset(arena, unwound)).?);
 }

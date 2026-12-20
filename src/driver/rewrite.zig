@@ -15,6 +15,7 @@ const Locator = @import("locate.zig").Locator;
 const report_place = @import("report_place.zig");
 const rewrite_floats = @import("rewrite_floats.zig");
 const rewrite_nondet = @import("rewrite_nondet.zig");
+const rewrite_remainder = @import("rewrite_remainder.zig");
 const call_marker = report_place.call_marker;
 
 /// The bodies of the functions that sapo.zig declares `extern`, and of the builtins of zig.h and
@@ -37,7 +38,7 @@ pub const prelude =
     \\  __CPROVER_assert(0, "unrewritten|0|a safety check failed that sapo did not turn into a property");
     \\  __CPROVER_assume(0);
     \\}
-++ address_builtins ++ allocator_externs ++ new_memory_extern ++ rewrite_floats.prelude;
+++ address_builtins ++ allocator_externs ++ new_memory_extern ++ rewrite_floats.prelude ++ rewrite_remainder.prelude;
 
 /// The builtins that zig.h writes for `@returnAddress()` and `@frameAddress()`, which CBMC has no
 /// body for (design §3). Each address is 0, the value that zig.h writes for a C compiler without

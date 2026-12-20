@@ -694,11 +694,9 @@ examples/floats.zig:14:12: error: [float_to_int_out_of_bounds] integer part of f
 - Zig 0.16.0's check of `@intFromFloat` does not catch a NaN. In Debug, `@intFromFloat` of a NaN
   to a `u8` gave 0 natively and 255 in the C, with no panic. So compare a float with its range
   before the conversion, as `!(percent >= 0)` does.
-- CBMC models `@sqrt`, `@floor`, `@ceil`, `@trunc`, `@round`, `@abs`, `@mod`, `@min`, `@max` and
-  `@mulAdd` exactly.
-- `@rem` of a float calls `fmod`, and CBMC 6.11.0's `fmod` gives a wrong value: 0 for 7 and 3,
-  where the remainder is 1. A check that reads the result of `@rem` of a float can fail on correct
-  code, and one that should fail can pass.
+- CBMC models `@sqrt`, `@floor`, `@ceil`, `@trunc`, `@round`, `@abs`, `@min`, `@max` and
+  `@mulAdd` exactly. sapo gives `@rem` an exact body, as
+  [The remainder of a float](#the-remainder-of-a-float) says.
 - CBMC models `@sin`, `@cos`, `@exp`, `@exp2`, `@log`, `@log2` and `@log10` by bounds: each gives
   any value between two bounds. sapo gives `@tan` bounds too: NaN for NaN and the infinities, 0
   for 0, and a finite value for each other input. So a check that needs the value of one of these
@@ -710,6 +708,49 @@ examples/floats.zig:14:12: error: [float_to_int_out_of_bounds] integer part of f
   reaches them fails at `[no-body]`.
 - The math builtins of `f16` and `f128` call functions that CBMC has no body for, such as `__sinh`
   and `sqrtq`. A proof that reaches one fails at `[no-body]`.
+
+### The remainder of a float
+
+`@rem` of a float calls `fmodf`, `fmod`, `fmodq` or `__fmodh`. CBMC 6.11.0's own `fmod` gives 0 for
+7 and 3, and CBMC has no body for `fmodq` and `__fmodh`. So sapo gives each one a body that computes
+the remainder exactly, as IEEE 754 states (decision 45). The example wraps an angle into degrees
+([`examples/remainder.zig`](../examples/remainder.zig)):
+
+```zig
+/// The angle in degrees, from 0 to 360. `@rem` keeps the sign of the angle, so a negative angle
+/// takes one turn more. The slip: a small negative remainder plus 360 rounds to 360.
+fn wrap_degrees(angle: f32) f32 {
+    const turn = @rem(angle, 360.0);
+    return if (turn < 0) turn + 360.0 else turn;
+}
+```
+
+A proof that the result is from 0 to 360 passes. A proof that it is less than 360 fails at a small
+negative angle:
+
+```text
+sapo: proof_wrap_degrees_below_turn: FAILED, as should_fail expects in 0.69 s, 7 checks, 61 MiB
+examples/remainder.zig:26:16: note: [assert] the wrapped angle is less than 360
+    input f32 = -1.0844684e-19 (0xa000080c) at examples/remainder.zig:24
+    in proof_wrap_degrees_below_turn at examples/remainder.zig:26
+```
+
+- The body takes the remainder of the two significands as integers. `__fmodh` takes the remainder
+  of its values as `f32` values, which is exact too.
+- The body assumes the bounds of its result: its magnitude is less than that of y, and at most that
+  of x. Each fmod meets them. With them, CBMC proves a bound of a proof's own at once, as
+  `proof_wrap_degrees_bounds` does.
+- The remainder of an `f128` costs the most. The example's `proof_seven_rem_three` took 13.7 s and
+  1,138 MiB on 4 x86-64 cores, most of it for its `f128`. A search over `f128` values below 10^6
+  for a remainder of 0.5 gave no result in 900 s. So such a proof can end NOT DECIDED.
+- A proof with `.unwind` still runs each loop of the body to its end. The driver gives each loop
+  its count with `--unwindset`.
+- `@mod` of a float computes `x - floor(x / y) * y`, as zig.h writes it, with each step rounded.
+  LLVM's `@mod` takes a remainder, adds y, and takes a second remainder. So `@mod(-1e-20, 1.0)` gave
+  0 with LLVM, and 1 with Zig's own x86-64 backend and with the C. A proof of `@mod` of a float
+  checks zig.h's formula.
+- `@rem` of an 80-bit float calls `__fmodx`, which CBMC has no body for. A proof that reaches it
+  fails at `[no-body]`.
 
 ## Stubs and contracts
 

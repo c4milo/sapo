@@ -206,6 +206,20 @@ pub const feature_examples = [_]CheckedExample{
             "    input f32 (3 values) = ",
         },
     },
+    // The remainder of a float: sapo gives `fmodf`, `fmod`, `fmodq` and `__fmodh` an exact body,
+    // and a proof with an `.unwind` of its own still runs each loop of that body to its end
+    // (decision 45). The solver picks the angle, so the check holds the type of the input alone.
+    .{
+        .file = "examples/remainder.zig",
+        .proofs = 4,
+        .failures = &.{
+            "sapo: proof_wrap_degrees_bounds: PROVED in ",
+            "examples/remainder.zig:26:16: note: [assert] the wrapped angle is less than 360\n",
+            "    input f32 = ",
+            "sapo: proof_seven_rem_three: PROVED in ",
+            "sapo: proof_rem_under_unwind: PROVED in ",
+        },
+    },
     // The report gives each input in its own type: a signed input with its sign, and an input of
     // an odd width or of more than 64 bits with the bits of its width alone. A `c_int` shows as an
     // `i32`, and the high part of an `i100` comes first (decision 44).
@@ -337,6 +351,7 @@ pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: 
     .{ .file = "examples/generic.zig", .test_name = "replay automatic_last_u8", .panic = "panic: integer overflow" },
     .{ .file = "examples/aliases.zig", .test_name = "replay automatic_midpoint_u8", .panic = "panic: integer overflow" },
     .{ .file = "examples/floats.zig", .test_name = "replay proof_percent_byte", .panic = "panic: integer part of floating point value out of bounds" },
+    .{ .file = "examples/remainder.zig", .test_name = "replay proof_wrap_degrees_below_turn", .panic = "panic: sapo.assert: the wrapped angle is less than 360" },
 };
 
 /// The documents whose Zig blocks `tools/document_excerpts.zig` holds to the files they quote.
@@ -357,6 +372,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/sentinel_strings.zig",
     "examples/floats.zig",
     "examples/inputs.zig",
+    "examples/remainder.zig",
     "examples/type_values_ranges.zig",
     "examples/type_methods.zig",
     "examples/type_methods_counters.zig",
