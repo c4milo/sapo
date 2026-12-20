@@ -42,9 +42,11 @@ pub const branches_per_declaration = 8000;
 pub const branches_per_stub_pair = 4;
 
 /// The proofs of `File`, one line each: the name, then `unwind=`, `should_fail=`, `reach_checks=`,
-/// `solver=`, `memory_mib=`, `object_bits=`, `stubs=`, `invariants=`, `contract=` and
-/// `namespace=`. The proof root exports it as `sapo_manifest`, and the driver reads it from the C.
-/// `contract=` gives the count of the places of the contract that the proof checks, or null.
+/// `solver=`, `memory_mib=`, `object_bits=`, `stubs=`, `stub_paths=`, `invariants=`, `contract=`
+/// and `namespace=`. The proof root exports it as `sapo_manifest`, and the driver reads it from
+/// the C. `stub_paths=` gives `<index>:<path>` for each stub of a private function, joined by
+/// commas (decision 49). `contract=` gives the count of the places of the contract that the proof
+/// checks, or null.
 pub fn manifest(comptime File: type) []const u8 {
     comptime {
         @setEvalBranchQuota(capped(declaration_branches(File)));
@@ -59,7 +61,7 @@ pub fn manifest(comptime File: type) []const u8 {
             check_limits(name, options);
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
             const places_len: ?u32 = if (options.contract) |contract| contract.places_len else null;
-            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} reach_checks={} solver={s} memory_mib={?d} object_bits={?d} stubs={d} invariants={s} contract={?d} namespace={s}\n", .{
+            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} reach_checks={} solver={s} memory_mib={?d} object_bits={?d} stubs={d} stub_paths={s} invariants={s} contract={?d} namespace={s}\n", .{
                 name,
                 options.unwind,
                 options.should_fail,
@@ -68,6 +70,7 @@ pub fn manifest(comptime File: type) []const u8 {
                 options.memory_mib,
                 options.object_bits,
                 options.stubs.len,
+                stub_paths_text(options.stubs),
                 invariants_text(options.loop_invariants),
                 places_len,
                 namespace,
@@ -159,6 +162,17 @@ fn invariants_text(comptime invariants: []const sapo.LoopInvariant) []const u8 {
     return text;
 }
 
+/// `<index>:<path>` for each stub of a private function, joined by commas (decision 49).
+fn stub_paths_text(comptime stubs: []const sapo.Stub) []const u8 {
+    var text: []const u8 = "";
+    for (stubs, 0..) |stub, index| {
+        if (stub.original != null) continue;
+        const separator = if (text.len == 0) "" else ",";
+        text = text ++ std.fmt.comptimePrint("{s}{d}:{s}", .{ separator, index, stub.path });
+    }
+    return text;
+}
+
 fn joined(comptime names: []const []const u8) []const u8 {
     var text: []const u8 = "";
     for (names, 0..) |name, index| text = text ++ (if (index == 0) "" else ",") ++ name;
@@ -170,12 +184,21 @@ fn joined(comptime names: []const []const u8) []const u8 {
 fn check_stubs(comptime checked: []const *const anyopaque, comptime name: []const u8, comptime stubs: []const sapo.Stub) void {
     for (stubs, 0..) |stub, index| {
         for (stubs[0..index]) |earlier| {
-            if (earlier.original == stub.original) @compileError("sapo: proof " ++ name ++ " stubs one function twice");
+            if (same_function(earlier, stub)) @compileError("sapo: proof " ++ name ++ " stubs one function twice");
         }
         const check = stub.contract orelse continue;
         if (!contains(checked, check)) @compileError("sapo: proof " ++ name ++ " stubs a contract that no proof of the file " ++
             "checks; give the proof that calls its check the option .contract");
     }
+}
+
+/// Whether two stubs name one function: one original, or one path of a private function. The
+/// driver refuses a private stub and a stub of the same function by its name, since only the C
+/// shows that they are one (decision 49).
+fn same_function(comptime one: sapo.Stub, comptime other: sapo.Stub) bool {
+    if (one.original != null and other.original != null) return one.original == other.original;
+    if (one.original == null and other.original == null) return std.mem.eql(u8, one.path, other.path);
+    return false;
 }
 
 /// Whether `checked` holds the `check` of a contract.
@@ -233,10 +256,11 @@ fn export_stubs(comptime name: []const u8, comptime stubs: []const sapo.Stub) vo
         // export as an alias with no `#define`.
         const Pointers = struct {
             const export_suffix = suffix;
-            const original: *const anyopaque = stub.original;
+            const original: ?*const anyopaque = stub.original;
             const replacement: *const anyopaque = stub.replacement;
         };
-        @export(&Pointers.original, .{ .name = stub_original_prefix ++ Pointers.export_suffix });
+        // A stub of a private function names no original: the driver finds it by its path.
+        if (stub.original != null) @export(&Pointers.original, .{ .name = stub_original_prefix ++ Pointers.export_suffix });
         @export(&Pointers.replacement, .{ .name = stub_replacement_prefix ++ Pointers.export_suffix });
     }
 }
@@ -355,6 +379,19 @@ test "the quota counts each stub, and each pair of a stub with a stub of its pro
     try std.testing.expectEqual(@as(u64, branches_per_declaration * 3 + branches_per_stub_pair * 14), stub_branches(Proofs, 3));
 }
 
+test "manifest gives the index and the path of each stub of a private function" {
+    const Proofs = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .stubs = &.{
+            sapo.stub(first, stand_in),
+            sapo.stub_private("lines.count", stand_in),
+            sapo.stub_private("lines.Scanner.step", stand_in),
+        } };
+    };
+    const line = comptime manifest(Proofs);
+    try std.testing.expect(std.mem.indexOf(u8, line, " stubs=3 stub_paths=1:lines.count,2:lines.Scanner.step ") != null);
+}
+
 test "manifest lists each proof with its options" {
     const Proofs = struct {
         pub fn proof_a() void {}
@@ -364,7 +401,7 @@ test "manifest lists each proof with its options" {
         pub fn helper() void {}
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=9 should_fail=false reach_checks=true solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=\nproof_b unwind=null should_fail=true reach_checks=false solver=cadical memory_mib=512 object_bits=10 stubs=0 invariants= contract=null namespace=\n",
+        "proof_a unwind=9 should_fail=false reach_checks=true solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants= contract=null namespace=\nproof_b unwind=null should_fail=true reach_checks=false solver=cadical memory_mib=512 object_bits=10 stubs=0 stub_paths= invariants= contract=null namespace=\n",
         comptime manifest(Proofs),
     );
 }
@@ -400,7 +437,7 @@ test "manifest writes the loop, the values, the memory and the decreases of each
         } };
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=null should_fail=false reach_checks=true solver=null memory_mib=null object_bits=null stubs=0 invariants=0/index,n,total//;2/a,b,c/out,rest/;1/a,b,c//0;3/a,b,c//2 contract=null namespace=\n",
+        "proof_a unwind=null should_fail=false reach_checks=true solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants=0/index,n,total//;2/a,b,c/out,rest/;1/a,b,c//0;3/a,b,c//2 contract=null namespace=\n",
         comptime manifest(Proofs),
     );
 }
@@ -417,7 +454,7 @@ test "manifest lists the proofs of the struct proofs, and names it" {
     };
     try std.testing.expect(Namespace(File) == File.proofs);
     try std.testing.expectEqualStrings(
-        "proof_secret unwind=2 should_fail=false reach_checks=true solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=proofs\n",
+        "proof_secret unwind=2 should_fail=false reach_checks=true solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants= contract=null namespace=proofs\n",
         comptime manifest(File),
     );
 }
@@ -439,7 +476,7 @@ test "manifest gives the count of the places of the contract that a proof checks
         pub const proof_a_options: sapo.Options = .{ .contract = clear_contract.checked };
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=null should_fail=false reach_checks=true solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=2 namespace=\n",
+        "proof_a unwind=null should_fail=false reach_checks=true solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants= contract=2 namespace=\n",
         comptime manifest(Proofs),
     );
 }

@@ -44,8 +44,8 @@ pub const Options = struct {
     /// driver's `--memory`, 4096 MiB by default. The report gives each proof's peak, so set it
     /// from that number (decision 19).
     memory_mib: ?u32 = null,
-    /// The functions that the proof replaces: `sapo.stub(original, replacement)`, or the `stub` of
-    /// a contract (decision 15).
+    /// The functions that the proof replaces: `sapo.stub(original, replacement)`, the `stub` of a
+    /// contract (decision 15), or `sapo.stub_private(path, replacement)` (decision 49).
     stubs: []const Stub = &.{},
     /// The contract that the proof checks, as `<contract>.checked`: the body calls the contract's
     /// `check`, as Kani's `#[kani::proof_for_contract]` marks a proof. CBMC checks that the
@@ -82,6 +82,7 @@ pub const message_len_max = 200;
 const sapo_replay = @import("sapo_replay.zig");
 const sapo_proofs = @import("sapo_proofs.zig");
 const sapo_contract = @import("sapo_contract.zig");
+const sapo_contract_stub = @import("sapo_contract_stub.zig");
 const sapo_check = @import("sapo_check.zig");
 const sapo_invariant = @import("sapo_invariant.zig");
 const sapo_allocator = @import("sapo_allocator.zig");
@@ -92,8 +93,9 @@ const proof_build = sapo_replay.proof_build;
 const replay_next = sapo_replay.replay_next;
 
 pub const replay = sapo_replay.replay;
-pub const Stub = sapo_contract.Stub;
-pub const stub = sapo_contract.stub;
+pub const Stub = sapo_contract_stub.Stub;
+pub const stub = sapo_contract_stub.stub;
+pub const stub_private = sapo_contract_stub.stub_private;
 pub const Contract = sapo_contract.Contract;
 pub const ContractCheck = sapo_contract.ContractCheck;
 pub const Place = sapo_contract.Place;
@@ -415,6 +417,7 @@ test {
     _ = sapo_replay;
     _ = sapo_proofs;
     _ = sapo_contract;
+    _ = sapo_contract_stub;
     _ = sapo_check;
     _ = sapo_invariant;
     _ = sapo_allocator;

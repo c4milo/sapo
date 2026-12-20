@@ -12,14 +12,17 @@ const sapo = @import("sapo.zig");
 const sapo_replay = @import("sapo_replay.zig");
 const replay_taken = sapo_replay.replay_taken;
 const sapo_check = @import("sapo_check.zig");
+const sapo_contract_stub = @import("sapo_contract_stub.zig");
+const Stub = sapo_contract_stub.Stub;
+const check_function = sapo_contract_stub.check_function;
 
 /// The message of a failed `requires`: the report names the check `requires`.
 pub const requires_message = "the arguments meet the requires of the contract";
 /// The message of a failed `ensures`: the report names the check `ensures`.
 pub const ensures_message = "the result meets the ensures of the contract";
 
-/// The most parameters that a function under a contract takes.
-pub const parameters_max = 8;
+/// The most parameters that a function under a contract takes: the most that a stub replaces.
+pub const parameters_max = sapo_contract_stub.parameters_max;
 
 /// The most places that the `modifies` of a contract gives.
 pub const places_max = 16;
@@ -52,22 +55,6 @@ pub const ContractCheck = struct {
     /// The count of the places: 0 when the spec declares no `modifies`.
     places_len: u32,
 };
-
-/// One stub of a proof: each call to `original` calls `replacement`.
-pub const Stub = struct {
-    original: *const anyopaque,
-    replacement: *const anyopaque,
-    /// The `check` of the contract that `replacement` stands for, or null for a stub that `stub`
-    /// made. A field of type `type` would make the C backend write a struct of the wrong size.
-    contract: ?*const anyopaque = null,
-};
-
-/// A stub: the proof calls `replacement` in place of each call to `original`. The two take the
-/// same parameters and give the same result.
-pub fn stub(comptime original: anytype, comptime replacement: @TypeOf(original)) Stub {
-    comptime check_function(@TypeOf(original));
-    return .{ .original = @ptrCast(&original), .replacement = @ptrCast(&replacement) };
-}
 
 /// The contract of `function`. `Spec` declares one or more of these clauses, each a `pub fn`:
 ///
@@ -364,17 +351,6 @@ fn check_targets(comptime Targets: type) void {
 
 /// Refuses a function that sapo cannot stub: a generic one, one with more than `parameters_max`
 /// parameters, and one with a calling convention other than Zig's own.
-fn check_function(comptime Function: type) void {
-    const info = switch (@typeInfo(Function)) {
-        .@"fn" => |known| known,
-        else => @compileError("sapo: a stub replaces a function, not a " ++ @typeName(Function)),
-    };
-    if (info.is_generic or info.is_var_args) @compileError("sapo: a stub cannot replace a generic function");
-    if (info.params.len > parameters_max) @compileError("sapo: a stub replaces a function of at most 8 parameters");
-    if (info.calling_convention != .auto) @compileError("sapo: a stub replaces a function with Zig's calling convention");
-    if (info.return_type == null) @compileError("sapo: a stub cannot replace a function whose result type is generic");
-}
-
 // Tests.
 
 fn midpoint(low: u32, high: u32) u32 {
@@ -393,7 +369,7 @@ const midpoint_contract = Contract(midpoint, struct {
 test "a contract's stub takes the parameters of its function" {
     const replacement: *const fn (u32, u32) u32 = @ptrCast(@alignCast(midpoint_contract.stub.replacement));
     try std.testing.expect(@intFromPtr(replacement) != @intFromPtr(&midpoint));
-    try std.testing.expectEqual(@intFromPtr(&midpoint), @intFromPtr(midpoint_contract.stub.original));
+    try std.testing.expectEqual(@intFromPtr(&midpoint), @intFromPtr(midpoint_contract.stub.original.?));
     try std.testing.expectEqual(@intFromPtr(&midpoint_contract.check), @intFromPtr(midpoint_contract.stub.contract.?));
     try std.testing.expectEqual(@intFromPtr(&midpoint), @intFromPtr(midpoint_contract.checked.function));
     try std.testing.expectEqual(0, midpoint_contract.checked.places_len);

@@ -6,15 +6,14 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const cbmc_contracts = @import("cbmc_contracts.zig");
-const contract_check = @import("contract_check.zig");
 const manifest = @import("manifest.zig");
 const report = @import("report.zig");
 const report_coverage = @import("report_coverage.zig");
 const rewrite = @import("rewrite.zig");
 const stubs = @import("stubs.zig");
-const invariants = @import("invariants.zig");
 const Locator = @import("locate.zig").Locator;
 const main_runs = @import("main_runs.zig");
+const main_rewrite = @import("main_rewrite.zig");
 const main_arguments = @import("main_arguments.zig");
 const main_programs = @import("main_programs.zig");
 const memory_slots = @import("memory_slots.zig");
@@ -93,7 +92,7 @@ fn verify(context: *const Context, given: Arguments) !u8 {
     var arguments = given;
     arguments.architecture = try read_architecture(context, given, c_text) orelse return exit_unusable;
     var locator = try locator_of(context, arguments);
-    const rewritten_path = try write_rewritten(context, arguments, &locator, c_text, proofs) orelse
+    const rewritten_path = try main_rewrite.write_rewritten(context, arguments, &locator, c_text, proofs) orelse
         return exit_unusable;
     arguments.preprocessor = try preprocess.write_program(context.arena, context.io, work_of(arguments), arguments.zig_program, arguments.architecture);
     arguments.environ_map = try steps_environ(context, arguments.preprocessor);
@@ -101,7 +100,7 @@ fn verify(context: *const Context, given: Arguments) !u8 {
 }
 
 /// The directory of the driver's files: `--work`, else the directory of the C.
-fn work_of(arguments: Arguments) []const u8 {
+pub fn work_of(arguments: Arguments) []const u8 {
     return arguments.work orelse (std.fs.path.dirname(arguments.c_path) orelse ".");
 }
 
@@ -192,43 +191,6 @@ fn locator_of(context: *const Context, arguments: Arguments) !Locator {
     var locator: Locator = try .init(context.arena, context.io, roots.items);
     locator.library = library;
     return locator;
-}
-
-/// Writes the C that CBMC reads, and returns its path, or null when a stub is not in the C or a
-/// loop invariant cannot be made into a contract.
-fn write_rewritten(
-    context: *const Context,
-    arguments: Arguments,
-    locator: *Locator,
-    c_text: []const u8,
-    proofs: []manifest.Proof,
-) !?[]const u8 {
-    const arena = context.arena;
-    const work = work_of(arguments);
-    const rewritten_path = try std.fs.path.join(arena, &.{ work, "proofs.sapo.c" });
-    const stubbed = stubs.resolve(arena, c_text, proofs) catch |failure| {
-        try context.errors.print("sapo: {s} holds no pointer to a function of a stub ({s}); build it from sapo's proof root\n", .{ arguments.c_path, @errorName(failure) });
-        return null;
-    };
-    const output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, stubbed);
-    var refusal: []const u8 = "";
-    invariants.resolve(arena, output.text, locator, proofs, &refusal) catch |failure| switch (failure) {
-        error.InvariantRefused => {
-            try context.errors.print("sapo: {s}\n", .{refusal});
-            return null;
-        },
-        error.OutOfMemory => return error.OutOfMemory,
-    };
-    contract_check.resolve(arena, output.text, proofs, &refusal) catch |failure| switch (failure) {
-        error.ContractRefused => {
-            try context.errors.print("sapo: {s}\n", .{refusal});
-            return null;
-        },
-        error.OutOfMemory => return error.OutOfMemory,
-    };
-    try Io.Dir.cwd().createDirPath(context.io, work);
-    try Io.Dir.cwd().writeFile(context.io, .{ .sub_path = rewritten_path, .data = output.text });
-    return rewritten_path;
 }
 
 /// Runs CBMC on each selected proof, writes the report, and returns the exit status.
@@ -383,6 +345,7 @@ test {
     _ = @import("report_inputs.zig");
     _ = @import("coverage.zig");
     _ = report_coverage;
+    _ = main_rewrite;
 }
 
 const testing = std.testing;

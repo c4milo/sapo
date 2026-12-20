@@ -146,6 +146,28 @@ const cases = struct {
         };
     };
 
+    pub const stub_private_twice = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{
+            .stubs = &.{ sapo.stub_private("lines.count", same), sapo.stub_private("lines.count", same) },
+        };
+    };
+
+    pub const stub_private_path = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.stub_private("lines/scan.count", same)} };
+    };
+
+    pub const stub_private_name = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.stub_private("count", same)} };
+    };
+
+    pub const stub_private_long = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.stub_private("a." ++ "b" ** 255, same)} };
+    };
+
     pub const contract_unchecked = struct {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .stubs = &.{twice_contract.stub} };

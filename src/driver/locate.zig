@@ -31,6 +31,9 @@ pub const Function = struct {
     source: *const Source,
     /// The function's declaration in the tree of `source`.
     node: Ast.Node.Index,
+    /// The path of its file inside its module, with dots, then the names of its containers and
+    /// its own name, as `sapo.stub_private` takes it (decision 49).
+    qualified: []const u8 = "",
 
     /// The line of a statement that the C backend marks `/* file:<relative_line>:<column> */`.
     pub fn absolute_line(function: Function, relative_line: u32) u32 {
@@ -81,6 +84,8 @@ pub const Locator = struct {
     /// Each file's path inside its module, written as the C backend writes a name, to the paths
     /// of the files with that key. Two modules can hold a file with the same key.
     files: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
+    /// Each file's path to its path inside its module, with dots.
+    dotted: std.StringHashMapUnmanaged([]const u8) = .empty,
     sources: std.StringHashMapUnmanaged(?*Source) = .empty,
     functions: std.StringHashMapUnmanaged(?Function) = .empty,
     /// The directory of Zig's standard library. The report passes over its calls to find the
@@ -130,6 +135,7 @@ pub const Locator = struct {
         const result = try locator.files.getOrPut(locator.arena, key);
         if (!result.found_existing) result.value_ptr.* = .empty;
         try result.value_ptr.append(locator.arena, path);
+        try locator.dotted.put(locator.arena, path, dotted);
     }
 
     /// The function a C function name names, such as `unicode_utf8_encoding_decode__1234`.
@@ -163,11 +169,18 @@ pub const Locator = struct {
         const source = try locator.source_of(path) orelse return null;
         const tree = &source.tree;
         var containers: std.ArrayList(Ast.Node.Index) = .empty;
+        var qualified: std.ArrayList(u8) = .empty;
+        try qualified.appendSlice(locator.arena, locator.dotted.get(path) orelse "");
         var rest = declarations;
         var depth: usize = 0;
         while (depth < declaration_depth_max) : (depth += 1) {
             const member = try best_member(locator.arena, tree, if (depth == 0) null else containers.items, rest) orelse return null;
-            if (rest.len == member.ident_len) return function_of(source, member.node, member.name);
+            try qualified.print(locator.arena, ".{s}", .{member.name});
+            if (rest.len == member.ident_len) {
+                var function = function_of(source, member.node, member.name) orelse return null;
+                function.qualified = qualified.items;
+                return function;
+            }
             rest = skip_arguments(rest[member.ident_len + 1 ..]);
             containers.clearRetainingCapacity();
             try direct_containers(locator.arena, tree, member.node, &containers);
@@ -324,7 +337,7 @@ fn skip_arguments(rest: []const u8) []const u8 {
 }
 
 /// `name` without the `__<index>` that the C backend appends.
-fn strip_index(name: []const u8) []const u8 {
+pub fn strip_index(name: []const u8) []const u8 {
     const split = std.mem.lastIndexOf(u8, name, "__") orelse return name;
     const digits = name[split + 2 ..];
     if (digits.len == 0) return name;
@@ -335,7 +348,7 @@ fn strip_index(name: []const u8) []const u8 {
 }
 
 /// `name` without the `__anon_<index>` of a generic function's instance.
-fn strip_generic(name: []const u8) []const u8 {
+pub fn strip_generic(name: []const u8) []const u8 {
     const split = std.mem.lastIndexOf(u8, name, "__anon_") orelse return name;
     return name[0..split];
 }
@@ -433,6 +446,8 @@ test "the locator finds a function, a method and a generic type's method, with t
 
     const accept = (try locator.of_fqn("unicode.codec.Validator.accept")).?;
     try testing.expectEqual(12, accept.decl_line);
+    try testing.expectEqualStrings("unicode.codec.Validator.accept", accept.qualified);
+    try testing.expectEqualStrings("unicode.codec.decode", decode.qualified);
 
     const push_back = (try locator.of_c_name("unicode_codec_Queue_28u8_29_push_back__77")).?;
     try testing.expectEqual(25, push_back.decl_line);

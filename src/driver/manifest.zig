@@ -21,6 +21,9 @@ pub const Proof = struct {
     object_bits: ?u32 = null,
     /// The stubs of the proof (decision 15).
     stubs: u32 = 0,
+    /// The stubs of private functions, each with its index among `stubs` and the path that
+    /// names its original (decision 49).
+    stub_paths: []const StubPath = &.{},
     /// The struct of the proof file that holds the proof, `proofs`, or empty when the file itself
     /// holds it (decision 18).
     namespace: []const u8 = "",
@@ -53,6 +56,12 @@ pub const LoopInvariant = struct {
     /// Null for no `.decreases`, 0 for one that gives an unsigned integer, and else the fields of
     /// the tuple that it gives (decision 47).
     decreases: ?u32 = null,
+};
+
+/// A stub of a private function, as the manifest lists it: `<index>:<path>`.
+pub const StubPath = struct {
+    index: u32,
+    path: []const u8,
 };
 
 /// The most loop invariants of one proof: the library's `sapo.loop_invariants_max`.
@@ -122,6 +131,7 @@ fn parse_entry(arena: Allocator, entry: []const u8) Error!Proof {
     var proof: Proof = .{ .name = name, .unwind = null, .should_fail = false };
     while (fields.next()) |field| try parse_field(arena, &proof, field);
     if (automatic) |start| try parse_automatic(&proof, entry[start + automatic_field.len ..]);
+    try check_stub_paths(proof);
     return proof;
 }
 
@@ -160,7 +170,33 @@ fn parse_other_field(arena: Allocator, proof: *Proof, field: []const u8) Error!v
         proof.loop_invariants = try parse_invariants(arena, value);
     } else if (value_of(field, "contract=")) |value| {
         proof.contract_places = try parse_places(value);
+    } else if (value_of(field, "stub_paths=")) |value| {
+        proof.stub_paths = try parse_stub_paths(arena, value);
     } else return error.ManifestMalformed;
+}
+
+/// The stubs of private functions of `value`, `<index>:<path>` joined by commas, or none when it
+/// is empty.
+fn parse_stub_paths(arena: Allocator, value: []const u8) Error![]const StubPath {
+    if (value.len == 0) return &.{};
+    var paths: std.ArrayList(StubPath) = .empty;
+    var entries = std.mem.splitScalar(u8, value, ',');
+    while (entries.next()) |entry| {
+        const colon = std.mem.indexOfScalar(u8, entry, ':') orelse return error.ManifestMalformed;
+        if (colon + 1 == entry.len) return error.ManifestMalformed;
+        try paths.append(arena, .{ .index = try parse_number(entry[0..colon]), .path = entry[colon + 1 ..] });
+    }
+    return paths.items;
+}
+
+/// Refuses a stub path whose index is not below the count of the proof's stubs, or not above the
+/// index before it. So a proof lists at most `stubs` paths.
+fn check_stub_paths(proof: Proof) Error!void {
+    var next: u32 = 0;
+    for (proof.stub_paths) |stub_path| {
+        if (stub_path.index < next or stub_path.index >= proof.stubs) return error.ManifestMalformed;
+        next = stub_path.index + 1;
+    }
 }
 
 /// The count of the places of a contract, or null, at most `places_max`.
@@ -239,6 +275,20 @@ fn parse_solver(value: []const u8) Error!Solver {
 // Tests.
 
 const testing = std.testing;
+
+test "parse_entry reads the stubs of private functions, and refuses an index out of order" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const proof = try parse_entry(arena, "proof_a stubs=3 stub_paths=0:lines.count,2:lines.Scanner.step");
+    try testing.expectEqual(2, proof.stub_paths.len);
+    try testing.expectEqual(2, proof.stub_paths[1].index);
+    try testing.expectEqualStrings("lines.Scanner.step", proof.stub_paths[1].path);
+    try testing.expectEqual(0, (try parse_entry(arena, "proof_a stubs=1 stub_paths=")).stub_paths.len);
+    for ([_][]const u8{ "stubs=2 stub_paths=2:a.b", "stubs=2 stub_paths=1:a.b,0:a.c", "stubs=2 stub_paths=1:a.b,1:a.c", "stubs=1 stub_paths=0:", "stubs=1 stub_paths=a.b" }) |fields| {
+        try testing.expectError(error.ManifestMalformed, parse_entry(arena, try std.fmt.allocPrint(arena, "proof_a {s}", .{fields})));
+    }
+}
 
 test "parse reads each proof and its options" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);

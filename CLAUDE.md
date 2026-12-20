@@ -80,8 +80,8 @@ does not compile counts as neither.
 ## Layout
 
 - `src/sapo.zig`: the library a proof imports. `sapo_replay.zig` replays a failure natively,
-  `sapo_proofs.zig` writes the manifest and exports the proofs, `sapo_contract.zig` holds stubs and
-  contracts, `sapo_invariant.zig` holds loop invariants and their `.decreases`, `sapo_check.zig` names the C symbol of a
+  `sapo_proofs.zig` writes the manifest and exports the proofs, `sapo_contract.zig` holds
+  contracts, `sapo_contract_stub.zig` holds stubs and the stubs of private functions, `sapo_invariant.zig` holds loop invariants and their `.decreases`, `sapo_check.zig` names the C symbol of a
   check, `sapo_allocator.zig` holds `sapo.allocator`, `sapo_automatic.zig` makes the
   automatic proofs of a module's public functions, `sapo_automatic_walk.zig` finds those
   functions and the functions of the module's types that state a rule,
@@ -101,7 +101,8 @@ does not compile counts as neither.
 - `src/driver/`: the driver. `main.zig` runs the steps of a verify, `main_arguments.zig` reads the
   arguments and gives each run its options, `main_programs.zig` checks that each program the
   proofs need starts, `main_runs.zig` keeps up to `--jobs` runs of CBMC going at once within
-  `--memory-total`, `manifest.zig` reads the proofs from the C, `manifest_bytes.zig` reads the
+  `--memory-total`, `main_rewrite.zig` runs the steps that write the C that CBMC reads, and
+  stops at a refusal, `manifest.zig` reads the proofs from the C, `manifest_bytes.zig` reads the
   bytes of its text, `names.zig` says which proofs the names of the command line select and
   runs `sapo names`, which checks them, `refusals.zig` runs `sapo refusals`, which writes the
   instances that Zig refuses, `refusals_graph.zig` reads the module graph of each proof file and
@@ -109,7 +110,7 @@ does not compile counts as neither.
   `refusals_compile.zig` runs the compiles within the limits of a run,
   `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
-  jumps, `rewrite.zig` writes the C that CBMC reads, `rewrite_floats.zig` gives the conversions
+  jumps, `stubs_private.zig` finds the original of a stub of a private function by its path, `rewrite.zig` writes the C that CBMC reads, `rewrite_floats.zig` gives the conversions
   between integers and floats, the casts between float types and `tan` their bodies,
   `rewrite_nondet.zig` gives a body to each nondet function of an integer that the prelude does not
   define, `rewrite_remainder.zig` gives `fmodf`, `fmod`, `fmodq` and `__fmodh` the exact remainder
@@ -138,7 +139,8 @@ does not compile counts as neither.
   `replay.zig` writes the test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
   contracts, `examples/loop_invariant.zig` shows loop invariants, `examples/private.zig` shows
-  proofs of private functions in `pub const proofs`, `examples/architecture.zig` shows a proof
+  proofs of private functions in `pub const proofs`, `examples/private_stub.zig` shows a stub of a
+  private function of another file, with the module `examples/private_stub_lines.zig`, `examples/architecture.zig` shows a proof
   whose result depends on the architecture, `examples/memory.zig` shows proofs over an
   allocator of `std`, `examples/allocator.zig` shows proofs over `sapo.allocator`,
   `examples/coverage.zig` shows line coverage, `examples/std_unicode.zig` shows proofs of

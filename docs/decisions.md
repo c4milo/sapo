@@ -242,6 +242,9 @@ Amended 2026-12-17 by decision 22. A spec now declares `modifies` and `old` too,
 what the function writes. The stub gives any value to the places of `modifies` alone. `.contract`
 takes `<contract>.checked`, which holds the function and the places as well as `check`.
 
+Amended 2026-12-20 by decision 49. `sapo.stub_private` names a private function of another file by
+its path, and the driver finds its C function.
+
 ## 16. pepegrillo scores cognitive complexity and counts lines (2026-12-17)
 
 `zig build test` runs pepegrillo's cognitive-complexity scorer over build.zig, `src/`, `examples/`
@@ -2838,3 +2841,79 @@ its own copies, a struct for each module of the graph.
   them to one copy of a module that two modules import, to sapo's own module, and to modules that
   import each other.
 - `tools/bundle_check` makes `codec` with the build's target and mode, as the README shows.
+
+## 49. A stub of a private function names it by its path (2026-12-20)
+
+**Ruled** on 2026-12-20. The owner took each proposed answer. The answers: a path,
+`sapo.stub_private` beside `sapo.stub`, a comparison of the C types, and a refusal that names other
+functions. Built on 2026-12-20.
+
+`sapo.stub` names its original as a Zig function (decision 15). A proof file cannot name a private
+function of another file, so it could not stub one. A loop in such a function then made each proof
+of its callers unwind it.
+
+### The spike
+
+colibri's h11 scanner calls the private `line_content_len` of `message/message_scan.zig` once for
+each line. A spike on 2026-12-20 proved the scanner on any input of 16 bytes:
+
+- With `--unwind 17`, CBMC stopped at 12 GB of memory after 155 s.
+- A bound for each loop, `--unwindset line_content_len.3:2`, stopped at 12 GB after 63.5 s. The
+  loop of the scanner and the tail loop of each call give a formula that grows as the square of
+  the length.
+- On 8 bytes, a stub of `line_content_len` that was edited into the C by hand ran in 20.9 s at
+  302 MiB. With no stub, the run took 28.2 s and 1,096 MiB.
+- With `sapo.stub_private`, the proof on 16 bytes proved in 20.4 s at 347 MiB.
+
+So the spike chose stubs of private functions over a bound for each loop.
+
+### The rulings
+
+1. A stub names a private function by its path, as a string. The path gives its file inside its
+   module, with a `.` for each `/` and no `.zig`, then its containers and its name. The C backend
+   makes the function's C name from that path. This beat a pointer that the function's file
+   exports, which each project would have to add. It also beat a C name, which changes with each
+   build.
+2. `sapo.stub_private(path, replacement)` makes the stub, and a proof lists it in `.stubs` beside
+   the stubs of `sapo.stub`. This beat an option of `sapo.stub`, whose original then would be
+   `anytype` or a string. A private function has no contract to stub: no proof outside its file
+   can call the function to check one.
+3. The driver compares the C types of the original and of the replacement: the result and each
+   parameter. A difference stops the run with exit status 2, and the message gives both. Zig cannot
+   compare the types, since it cannot name the original. This beat no check, where CBMC would read
+   a call with arguments of other types.
+4. A path that names no C function, or more than one, stops the run with exit status 2. For no
+   function, the message gives each C function whose name is the last part of the path, with its
+   path and line. This beat a warning and a proof with no stub, which proves other code than the
+   code the proof names.
+
+### Choices with no ruling
+
+- The library refuses at compile time a path that is not two or more Zig identifiers joined by
+  `.`, or that passes 256 bytes. It refuses two stubs of one path in one proof, as it refuses two
+  stubs of one function.
+- The manifest gives `stub_paths=`, the index and the path of each stub of a private function. The
+  proof root exports no pointer to its original. So `sapo.Stub.original` is now optional, and
+  `sapo.Stub.path` holds the path.
+- The C name writes each `.` as `_`, so two paths can give one C name. When the locator finds the
+  Zig function of a C function, the function's path must be the path of the stub.
+- The driver reads a definition only for a name of the C backend, `<name>__<index>`. It compares
+  the C types without `static` and `zig_cold`, which do not change a type (design §3).
+- A stub of a private function and a stub of the same function by its name stop the run. Only the
+  C shows that the two name one function.
+- A refusal names at most 8 functions, and the count of the others.
+
+### What it costs
+
+The driver reads the definitions of the C once, at the first stub of a private function. A proof
+file with no such stub reads nothing more.
+
+### What the build does
+
+- `examples/private_stub.zig` stubs the private `line_len` of `examples/private_stub_lines.zig`.
+  One proof proves `rest` on texts of 64 bytes, and one finds the slip of `rest_slip` at the line
+  of the module.
+- Four proof files of `src/sapo_refused_test.zig` hold the refusals of the library: a path with
+  no `.`, a part that is not an identifier, a path of 257 bytes, and one path twice.
+- The unit tests of `src/driver/stubs_private.zig` hold each refusal of the driver, and the
+  comparison without the words that change no type.

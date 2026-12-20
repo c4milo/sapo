@@ -10,11 +10,14 @@
 //! ```
 //!
 //! A proof with the stub passes CBMC `-D SAPO_STUB_lib_twice__346=<replacement>`, so the jump
-//! calls the replacement in that proof alone.
+//! calls the replacement in that proof alone. A stub of a private function exports no pointer to
+//! its original, and `stubs_private.zig` finds the original by its path (decision 49).
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const manifest = @import("manifest.zig");
+const locate = @import("locate.zig");
+const stubs_private = @import("stubs_private.zig");
 
 pub const original_prefix = "sapo_stub_original_";
 pub const replacement_prefix = "sapo_stub_replacement_";
@@ -27,20 +30,66 @@ pub const Stub = struct {
     replacement: []const u8,
 };
 
-pub const Error = error{StubMissing} || Allocator.Error;
+/// Each error sets the finder's `refusal`.
+pub const Error = error{ StubMissing, StubRefused } || Allocator.Error;
 
-/// The stubs of the proof `name`, which has `count` of them.
-pub fn of_proof(arena: Allocator, c_text: []const u8, name: []const u8, count: u32) Error![]const Stub {
-    const stubs = try arena.alloc(Stub, count);
+/// What finds the originals of the stubs of private functions (decision 49), and the refusal of a
+/// stub.
+pub const Finder = struct {
+    locator: *locate.Locator,
+    /// The directory that shortens each path of a refusal.
+    cwd: []const u8 = "",
+    refusal: []const u8 = "",
+    /// The functions that the C defines, which the finder reads at its first stub of a private
+    /// function.
+    defined: ?[]const stubs_private.Definition = null,
+};
+
+/// The stubs of `proof`.
+pub fn of_proof(arena: Allocator, c_text: []const u8, finder: *Finder, proof: manifest.Proof) Error![]const Stub {
+    const stubs = try arena.alloc(Stub, proof.stubs);
+    var paths = proof.stub_paths;
     for (stubs, 0..) |*stub, index| {
-        const original = try std.fmt.allocPrint(arena, "{s}{s}_{d}", .{ original_prefix, name, index });
-        const replacement = try std.fmt.allocPrint(arena, "{s}{s}_{d}", .{ replacement_prefix, name, index });
-        stub.* = .{
-            .original = pointee(c_text, original) orelse return error.StubMissing,
-            .replacement = pointee(c_text, replacement) orelse return error.StubMissing,
-        };
+        const replacement = try exported(arena, c_text, finder, replacement_prefix, proof.name, index);
+        const original = if (paths.len > 0 and paths[0].index == index) original: {
+            const request: stubs_private.Request = .{ .proof = proof.name, .path = paths[0].path, .replacement = replacement };
+            paths = paths[1..];
+            break :original try private_original(arena, c_text, finder, request);
+        } else try exported(arena, c_text, finder, original_prefix, proof.name, index);
+        stub.* = .{ .original = original, .replacement = replacement };
     }
+    try check_private_twice(arena, finder, proof, stubs);
     return stubs;
+}
+
+/// The C name that the exported pointer `<prefix><proof>_<index>` points at.
+fn exported(arena: Allocator, c_text: []const u8, finder: *Finder, prefix: []const u8, proof: []const u8, index: usize) Error![]const u8 {
+    const export_name = try std.fmt.allocPrint(arena, "{s}{s}_{d}", .{ prefix, proof, index });
+    return pointee(c_text, export_name) orelse {
+        finder.refusal = try std.fmt.allocPrint(arena, "the C holds no pointer {s} to a function of a stub; build it from sapo's proof root", .{export_name});
+        return error.StubMissing;
+    };
+}
+
+fn private_original(arena: Allocator, c_text: []const u8, finder: *Finder, request: stubs_private.Request) Error![]const u8 {
+    const defined = finder.defined orelse try stubs_private.definitions(arena, c_text);
+    finder.defined = defined;
+    const search: stubs_private.Search = .{ .defined = defined, .locator = finder.locator, .cwd = finder.cwd };
+    return stubs_private.original_of(arena, search, request, &finder.refusal);
+}
+
+/// Refuses a stub of a private function whose original another stub of the proof names. The
+/// library refuses two stubs of one path, or of one function by its name, but only the C shows
+/// that a path and a name give one function.
+fn check_private_twice(arena: Allocator, finder: *Finder, proof: manifest.Proof, stubs: []const Stub) Error!void {
+    for (proof.stub_paths) |stub_path| {
+        const original = stubs[stub_path.index].original;
+        for (stubs, 0..) |other, index| {
+            if (index == stub_path.index or !std.mem.eql(u8, other.original, original)) continue;
+            finder.refusal = try std.fmt.allocPrint(arena, "proof {s} stubs {s} twice: by its path, and in stub {d} of the proof", .{ proof.name, stub_path.path, index });
+            return error.StubRefused;
+        }
+    }
 }
 
 /// The C name of the function or variable that the exported pointer `export_name` points at. The
@@ -81,10 +130,10 @@ pub fn pointee(c_text: []const u8, export_name: []const u8) ?[]const u8 {
 
 /// Reads the stubs of each proof from the C, gives each proof the `-D` macros of its stubs, and
 /// returns the C name of each function that a proof stubs (decision 15).
-pub fn resolve(arena: Allocator, c_text: []const u8, proofs: []manifest.Proof) Error![]const []const u8 {
+pub fn resolve(arena: Allocator, c_text: []const u8, finder: *Finder, proofs: []manifest.Proof) Error![]const []const u8 {
     var originals: std.ArrayList([]const u8) = .empty;
     for (proofs) |*proof| {
-        const proof_stubs = try of_proof(arena, c_text, proof.name, proof.stubs);
+        const proof_stubs = try of_proof(arena, c_text, finder, proof.*);
         const defines = try arena.alloc([]const u8, proof_stubs.len);
         for (proof_stubs, defines) |stub, *macro| {
             macro.* = try define(arena, stub);
@@ -183,14 +232,18 @@ test "of_proof refuses a stub when the C holds one of its two pointers alone" {
         \\#define p_Pointers_replacement__2 sapo_stub_replacement_proof_a_0
         \\void const *const p_Pointers_replacement__2 = ((void const *)&f_fake__11);
     ;
-    try testing.expectError(error.StubMissing, of_proof(arena, replacement_alone, "proof_a", 1));
+    var locator: locate.Locator = .{ .arena = arena, .io = testing.io };
+    var finder: Finder = .{ .locator = &locator };
+    const proof: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false, .stubs = 1 };
+    try testing.expectError(error.StubMissing, of_proof(arena, replacement_alone, &finder, proof));
+    try testing.expectEqualStrings("the C holds no pointer sapo_stub_original_proof_a_0 to a function of a stub; build it from sapo's proof root", finder.refusal);
     const original_alone =
         \\#define p_Pointers_original__1 sapo_stub_original_proof_a_0
         \\void const *const p_Pointers_original__1 = ((void const *)&f_twice__10);
     ;
-    try testing.expectError(error.StubMissing, of_proof(arena, original_alone, "proof_a", 1));
+    try testing.expectError(error.StubMissing, of_proof(arena, original_alone, &finder, proof));
     const both = original_alone ++ "\n" ++ replacement_alone;
-    const stubs = try of_proof(arena, both, "proof_a", 1);
+    const stubs = try of_proof(arena, both, &finder, proof);
     try testing.expectEqualStrings("f_twice__10", stubs[0].original);
     try testing.expectEqualStrings("f_fake__11", stubs[0].replacement);
 }
@@ -219,12 +272,47 @@ test "resolve gives each proof the macros of its stubs, and lists each original 
         .{ .name = "proof_b", .unwind = null, .should_fail = false, .stubs = 1 },
         .{ .name = "proof_c", .unwind = null, .should_fail = false },
     };
-    const originals = try resolve(arena_state.allocator(), c_text, &proofs);
+    var locator: locate.Locator = .{ .arena = arena_state.allocator(), .io = testing.io };
+    var finder: Finder = .{ .locator = &locator };
+    const originals = try resolve(arena_state.allocator(), c_text, &finder, &proofs);
     try testing.expectEqual(1, originals.len);
     try testing.expectEqualStrings("f_twice__10", originals[0]);
     try testing.expectEqualStrings("SAPO_STUB_f_twice__10=f_fake__11", proofs[0].defines[0]);
     try testing.expectEqualStrings("SAPO_STUB_f_twice__10=f_other__12", proofs[1].defines[0]);
     try testing.expectEqual(0, proofs[2].defines.len);
     proofs[2].stubs = 1;
-    try testing.expectError(error.StubMissing, resolve(arena_state.allocator(), c_text, &proofs));
+    try testing.expectError(error.StubMissing, resolve(arena_state.allocator(), c_text, &finder, &proofs));
+}
+
+test "of_proof finds the original of a private stub by its path, and refuses it twice" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const c_text =
+        \\#define p_Pointers_replacement__2 sapo_stub_replacement_proof_a_0
+        \\#define p_Pointers_original__3 sapo_stub_original_proof_a_1
+        \\#define p_Pointers_replacement__4 sapo_stub_replacement_proof_a_1
+        \\void const *const p_Pointers_replacement__2 = ((void const *)&p_fake__11);
+        \\void const *const p_Pointers_original__3 = ((void const *)&lines_count__10);
+        \\void const *const p_Pointers_replacement__4 = ((void const *)&p_fake__11);
+        \\static uint8_t lines_count__10(uint8_t const a0) {
+        \\}
+        \\static uint8_t p_fake__11(uint8_t const a0) {
+        \\}
+    ;
+    var locator: locate.Locator = .{ .arena = arena, .io = testing.io };
+    var finder: Finder = .{ .locator = &locator };
+    const paths = [_]manifest.StubPath{.{ .index = 0, .path = "lines.count" }};
+    const alone: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false, .stubs = 1, .stub_paths = &paths };
+    const stubs = try of_proof(arena, c_text, &finder, alone);
+    try testing.expectEqualStrings("lines_count__10", stubs[0].original);
+    try testing.expectEqualStrings("p_fake__11", stubs[0].replacement);
+    var twice = alone;
+    twice.stubs = 2;
+    try testing.expectError(error.StubRefused, of_proof(arena, c_text, &finder, twice));
+    try testing.expectEqualStrings("proof proof_a stubs lines.count twice: by its path, and in stub 1 of the proof", finder.refusal);
+}
+
+test {
+    _ = stubs_private;
 }

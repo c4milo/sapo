@@ -41,10 +41,11 @@
   one function of that handler, which the driver finds by name.
 - `src/root.zig` exports a manifest, `sapo_manifest`: one line for each proof, as `<name>
   unwind=<n|null> should_fail=<true|false> reach_checks=<true|false> solver=<name|null>
-  memory_mib=<n|null> object_bits=<n|null> stubs=<n> invariants=<loop>/<values>/<modifies>;...
-  contract=<n|null> namespace=<proofs|>`. `contract` gives the count of the places of the
-  contract that the proof checks (§9), also for an automatic proof (decision 39). `reach_checks`
-  is the option of decision 38.
+  memory_mib=<n|null> object_bits=<n|null> stubs=<n> stub_paths=<index>:<path>,...
+  invariants=<loop>/<values>/<modifies>;... contract=<n|null> namespace=<proofs|>`. `stub_paths`
+  gives the index and the path of each stub of a private function (§9, decision 49). `contract`
+  gives the count of the places of the contract that the proof checks (§9), also for an automatic
+  proof (decision 39). `reach_checks` is the option of decision 38.
   `sapo.manifest` writes it at compile time. `namespace` is empty for a proof of the file itself.
 - Each function of `src/sapo_proofs.zig` that reads the proofs of the file sets Zig's quota of
   comptime branches. The quota grows with the public declarations of the file and of its
@@ -100,7 +101,8 @@
   (decision 8). The driver writes the property in place of the call, with the message as its
   description. The clauses of a contract do the same with their own prefixes (§9).
 - `src/root.zig` exports a pointer to each function of each stub of each proof, as
-  `sapo_stub_original_<proof>_<index>` and `sapo_stub_replacement_<proof>_<index>` (§9).
+  `sapo_stub_original_<proof>_<index>` and `sapo_stub_replacement_<proof>_<index>` (§9). A stub
+  of a private function exports its replacement alone (decision 49).
 - A public constant `sapo.automatic(module, options)` of the proof file, or of its `proofs`, is a
   set of automatic proofs (decision 31). Each function of the set that takes a proof gives a
   manifest line `automatic_<name> ... automatic=<set>/<path>`, and an export
@@ -205,6 +207,9 @@ each one. A Zig update must check each fact again.
 - A fully qualified name starts with the path of the file relative to its module's root, with no
   extension and with `.` for `/`, and has no module name: `harness.midpoint`, `debug.assert`.
 - A function's definition starts at column 0, ends with `) {`, and ends with a line `}` alone.
+- A definition line gives `static`, then `zig_cold` for a cold function, then the result type, the
+  name and the parameters. A function that gives `noreturn` is cold, and its result type is
+  `zig_noreturn void`.
 - A comment `/* file:<line>:<column> */` comes before the statements of a Zig line. The line
   counts from the line of the function's `fn` keyword, which is line 1. The column counts from 1
   and is the start of a token.
@@ -524,6 +529,13 @@ that a proof has checked (decision 15).
   stubs in `.stubs`, and the manifest counts them.
 - The driver reads the C names of the two functions of each stub from the pointers that the proof
   root exports. A stub that the C does not hold stops the run with exit status 2.
+- `sapo.stub_private(path, replacement)` names a private function of another file by its path
+  (decision 49). The proof root exports no pointer to its original, and the manifest gives the
+  path. The driver finds the definition whose C name, less its `__<index>`, is the path as §3
+  writes a name. When the locator finds its Zig function, that function must have the path too.
+  It compares the C types of the two definitions, less the words that §3 names. A path with no
+  such definition, or with more than one, or a replacement of other C types, stops the run with
+  exit status 2.
 - The rewrite adds three lines after the first line of each stubbed function: `#ifdef
   SAPO_STUB_<C name>`, a call to that macro with each parameter, and `#endif`. A `#line` gives the
   call the function's line, so a call trail through a stub names the function.

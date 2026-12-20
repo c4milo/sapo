@@ -905,6 +905,38 @@ pub const proof_search_with_midpoint_contract_options: sapo.Options = .{
 - The clauses run in Zig and must not write memory. sapo does not check that.
 - An automatic set can check a contract too, as [Contracts in a set](#contracts-in-a-set) shows.
 
+### Stubs of private functions
+
+A proof file cannot name a private function of another file in Zig. `sapo.stub_private` names it
+by its path: the path of its file inside its module, with a `.` for each `/` and no `.zig`, then
+its containers and its name ([`examples/private_stub.zig`](../examples/private_stub.zig)):
+
+```zig
+/// Any count that `line_len` can give: at most the length of the text, and at most `width_max`.
+fn line_len_bounded(text: []const u8, width_max: usize) usize {
+    const len = sapo.any(usize);
+    sapo.assume(len <= text.len and len <= width_max);
+    return len;
+}
+
+const line_len_stub = sapo.stub_private("private_stub_lines.line_len", line_len_bounded);
+```
+
+A proof lists the stub in `.stubs`, as it lists one of `sapo.stub`. A loop in a private function
+makes each proof of its callers unwind it. A stub with no loop gives each result that the function
+can give, and CBMC unwinds nothing for it. To check what the stub assumes, prove the function in
+its own file, in `pub const proofs`.
+
+- The driver finds the C function of the path. The C holds a function only when a proof calls it,
+  and holds no inline function.
+- A path that names no C function stops the run with exit status 2. The message gives each
+  function of the C whose name is the last part of the path, with its path.
+- The C holds a generic function once for each instance. A path of a generic function with two
+  instances stops the run too.
+- The replacement takes the C types of the original: the same parameters and the same result. A
+  replacement of other C types stops the run, and the message gives the C types of both.
+- A private function has no contract to stub, since no proof outside its file can check one.
+
 ## Contracts in a set
 
 An automatic proof calls its function with each value of its arguments. A function whose caller
@@ -1314,6 +1346,7 @@ records the rulings.
 | `sapo.allocator` | A `std.mem.Allocator` whose each allocation can fail. CBMC finds a read of freed memory, a double free and a leak. |
 | `sapo.replay(proof, values)` | Runs a proof natively with the values of a failure. |
 | `sapo.stub(original, replacement)` | Makes a proof call `replacement` in place of `original`. |
+| `sapo.stub_private(path, replacement)` | Makes a proof call `replacement` in place of the private function of another file that `path` names. See [Stubs of private functions](#stubs-of-private-functions). |
 | `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old` and `ensures`. It gives `check`, `checked` and `stub`. |
 | `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values`, `.modifies` and `.decreases`. |
 | `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, and of each type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |

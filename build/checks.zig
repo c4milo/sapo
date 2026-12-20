@@ -11,6 +11,10 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "proofs_not_struct", .error_text = "sapo: pub const proofs of the proof file must be a struct of proofs" },
     .{ .name = "proofs_not_struct_type", .error_text = "sapo: pub const proofs of the proof file must be a struct of proofs" },
     .{ .name = "stub_twice", .error_text = "sapo: proof proof_a stubs one function twice" },
+    .{ .name = "stub_private_twice", .error_text = "sapo: proof proof_a stubs one function twice" },
+    .{ .name = "stub_private_path", .error_text = "sapo: stub_private takes the path of a function, as \"message.message_scan.line_content_len\", not \"lines/scan.count\"" },
+    .{ .name = "stub_private_name", .error_text = "sapo: stub_private takes the path of a function, as \"message.message_scan.line_content_len\", not \"count\"" },
+    .{ .name = "stub_private_long", .error_text = "sapo: the path of stub_private is longer than 256 bytes" },
     .{ .name = "contract_unchecked", .error_text = "sapo: proof proof_a stubs a contract that no proof of the file checks; give the proof that calls its check the option .contract" },
     .{ .name = "spec_empty", .error_text = "sapo.Contract: the spec declares no clause; declare pub fn requires, ensures, modifies or old" },
     .{ .name = "spec_other", .error_text = "sapo.Contract: the spec declares require; a spec declares only requires, ensures, modifies and old" },
@@ -152,6 +156,15 @@ pub const feature_examples = [_]CheckedExample{
     .{ .file = "examples/private.zig", .proofs = 2, .failures = &.{
         "examples/private.zig:17:14: note: [integer_overflow] integer overflow\n",
         "    in sum_narrow at examples/private.zig:17\n",
+    } },
+    // A proof stubs a private function of another file by its path. The report gives the input
+    // of the stub at the stub's line (decision 49).
+    .{ .file = "examples/private_stub.zig", .proofs = 2, .failures = &.{
+        "examples/private_stub.zig:26:15: note: [cover] a line and its newline can come before the rest: SATISFIED\n",
+        "examples/private_stub_lines.zig:7:16: note: [slice_start_after_end] start index is larger than end index\n",
+        "    in rest_slip at examples/private_stub_lines.zig:7\n" ++
+            "    in proof_rest_slip_skips_a_missing_newline at examples/private_stub.zig:35\n",
+        " at examples/private_stub.zig:13\n",
     } },
     // A proof that allocates reaches the builtins of zig.h for an address (decision 27). A copy
     // between two objects passes Zig's check of an overlap, and one inside an object fails it
@@ -472,6 +485,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/loop_invariant.zig",
     "examples/loop_termination.zig",
     "examples/module_target.zig",
+    "examples/private_stub.zig",
     "examples/coverage.zig",
     "examples/vacuous.zig",
     // The step of the README's Install, in a project that depends on sapo (decision 23).

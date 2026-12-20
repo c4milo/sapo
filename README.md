@@ -229,7 +229,7 @@ when CBMC did not run, and the [cache](docs/guide.md#the-cache-of-results) gave 
 | --- | --- |
 | 0 | Each proof gives the result it expects. |
 | 1 | A proof does not give the result it expects. |
-| 2 | sapo cannot run: an argument, the C of the proofs, a `holds` that writes memory, or a program that does not start stops it. The report says how to install the program. |
+| 2 | sapo cannot run. An argument, the C of the proofs, a refused stub, a `holds` that writes memory, or a program that does not start stops it. The report says how to install the program. |
 
 The guide lists each [check name](docs/guide.md#check-names). When a proof fails, its report ends
 with a test. The test runs the failure again in a native build, where a debugger can stop at Zig's
@@ -262,6 +262,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Composite inputs](docs/guide.md#composite-inputs) | Gives an input of a struct, an array, a slice, an optional, an error union, an enum or a union as one Zig value, as `.{ .x = -5, .y = 7 }` or `"GET"`. | main |
 | [Loop termination](docs/guide.md#loop-termination) | Proves that a loop ends, from a value that each pass lowers: an unsigned integer, or a tuple of them. | main |
 | [Modules with a target](docs/guide.md#modules-with-a-target) | Proves a module that the build makes with its own target and mode, for the architecture of the proofs, in Debug. | main |
+| [Stubs of private functions](docs/guide.md#stubs-of-private-functions) | Replaces a private function of another file in one proof, which names the function by its path. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.
