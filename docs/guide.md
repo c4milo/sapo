@@ -9,6 +9,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Inputs of a failure](#inputs-of-a-failure)
 - [Composite inputs](#composite-inputs)
 - [Proofs of private functions](#proofs-of-private-functions)
+- [Private declarations of a module](#private-declarations-of-a-module)
 - [Automatic proofs](#automatic-proofs)
 - [Types that state their values](#types-that-state-their-values)
 - [Methods of a type](#methods-of-a-type)
@@ -296,6 +297,52 @@ proofs are the functions of that struct, and the `proof_` functions of the file 
 build and `zig test` of the file do not need sapo, since Zig does not compile `proofs` there. The
 file becomes the root of a module, so it cannot import a file above its own directory. The root
 file of a module can always hold `proofs`.
+
+## Private declarations of a module
+
+A proof file outside a module can call only the declarations that the module's root exports.
+`sapo.private` reads any declaration of a module that `.private_imports` names: a private
+function, a constant, a type or a method, in any file of the module
+([`examples/private_import.zig`](../examples/private_import.zig)):
+
+```zig
+const words_max = sapo.private(text, "text.words_max");
+const Word = sapo.private(text, "text.word.Word");
+const is_space = sapo.private(text, "text.word.is_space");
+const Cursor = sapo.private(text, "text.word.Cursor");
+const skip_spaces = sapo.private(text, "text.word.Cursor.skip_spaces");
+const word_len_max = sapo.private(text, "text.word.word_len_max");
+```
+
+The path takes the form of the path of `sapo.stub_private`: the file inside the module, with a
+`.` for each `/` and no `.zig`, then the containers and the name. A method is a declaration of its
+type, so a proof calls it as a function: `skip_spaces(&cursor)`. A proof can fill the fields of a
+private type, since Zig gives each field to each file:
+
+```zig
+    var cursor: Cursor = .{ .bytes = bytes, .place = start };
+    skip_spaces(&cursor);
+```
+
+Name the import in `.private_imports` of `add_proofs` and of `add_replays`. For an import named
+`text` in `.imports`, that is `.private_imports = &.{"text"}`.
+
+The build copies the folder of the module's root file. Each `.zig` file of the copy ends with an
+accessor of its own declarations, and the root file also ends with an index of the files. The
+proofs and the replay tests build the module from that copy, and so does each module that imports
+it. The copy keeps each line of a file at its number, so a report names the module's own file.
+
+- The index takes the longest file name that starts the path. A file thus hides a container of
+  the same name in a file of a shorter name.
+- A path that no file starts, a name that the file does not declare, and a part that is not a
+  type are compile errors. Each one gives the whole path.
+- The index imports each `.zig` file of the folder, and Zig parses each one. So each file must
+  parse, even one that no proof reads.
+- The root file of the module must sit in a folder of its own, not at the top of its build's
+  folder. A file of the folder must not hold the text `sapo_private`, which the copy declares.
+- The stack trace of a replay test names the file of the copy, at the line of the module's file.
+- Automatic proofs of an opened module are those of the module: the walk passes over the names
+  that the copy adds.
 
 ## Automatic proofs
 
@@ -1355,6 +1402,7 @@ record the rulings.
 | `sapo.replay(proof, values)` | Runs a proof natively with the values of a failure. |
 | `sapo.stub(original, replacement)` | Makes a proof call `replacement` in place of `original`. |
 | `sapo.stub_private(path, replacement)` | Makes a proof call `replacement` in place of the private function of another file that `path` names. See [Stubs of private functions](#stubs-of-private-functions). |
+| `sapo.private(module, path)` | The declaration of `module` that `path` names, private or public. The module must be one of `.private_imports`. See [Private declarations of a module](#private-declarations-of-a-module). |
 | `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old` and `ensures`. It gives `check`, `checked` and `stub`. |
 | `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values`, `.modifies` and `.decreases`. |
 | `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, and of each type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |
@@ -1401,6 +1449,7 @@ the type that holds it.
 | --- | --- | --- |
 | `.root_source_file` | required | The proof file. |
 | `.imports` | none | The modules that the proof file imports. The proofs build each one for `.architecture`, and the replay tests for the host, both in Debug. A failure in a module of their graph prints at its Zig line. See [Modules with a target](#modules-with-a-target). |
+| `.private_imports` | none | The names of `.imports` whose declarations the proofs read with `sapo.private`. The build gives the proofs a copy of each module, with an accessor in each file. See [Private declarations of a module](#private-declarations-of-a-module). |
 | `.proofs` | each proof | The names of the proofs to prove. |
 | `.architecture` | `.x86_64` | The architecture that the build compiles the proofs for, and that CBMC models: `.x86_64` or `.aarch64`. |
 | `.cbmc` | `cbmc` on `PATH`, else the bundle | The CBMC program: a name on `PATH`, or a path. With none, the build takes `cbmc` from `PATH`, or fetches the bundle of the host when `PATH` holds none. |
@@ -1414,7 +1463,7 @@ the type that holds it.
 | `.coverage` | `false` | Runs CBMC a second time on each proof, and reports each line that no input reaches. See [Line coverage](#line-coverage). |
 | `.cache` | `true` | Keeps the result of each run of CBMC in the project's Zig cache, and gives it to a proof whose C and CBMC's arguments did not change. See [The cache of results](#the-cache-of-results). |
 
-`add_replays` reads `.root_source_file` and `.imports` alone. The arguments after `--` of
+`add_replays` reads `.root_source_file`, `.imports` and `.private_imports` alone. The arguments after `--` of
 `zig build` narrow the proofs and the tests of both. See [Proofs by name](#proofs-by-name).
 
 ## Limits

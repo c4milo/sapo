@@ -89,6 +89,7 @@ const sapo_allocator = @import("sapo_allocator.zig");
 const sapo_automatic = @import("sapo_automatic.zig");
 const sapo_type = @import("sapo_type.zig");
 const sapo_composite = @import("sapo_composite.zig");
+const sapo_private = @import("sapo_private.zig");
 const proof_build = sapo_replay.proof_build;
 const replay_next = sapo_replay.replay_next;
 
@@ -96,6 +97,7 @@ pub const replay = sapo_replay.replay;
 pub const Stub = sapo_contract_stub.Stub;
 pub const stub = sapo_contract_stub.stub;
 pub const stub_private = sapo_contract_stub.stub_private;
+pub const private = sapo_private.private;
 pub const Contract = sapo_contract.Contract;
 pub const ContractCheck = sapo_contract.ContractCheck;
 pub const Place = sapo_contract.Place;
@@ -418,6 +420,7 @@ test {
     _ = sapo_proofs;
     _ = sapo_contract;
     _ = sapo_contract_stub;
+    _ = sapo_private;
     _ = sapo_check;
     _ = sapo_invariant;
     _ = sapo_allocator;

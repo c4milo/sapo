@@ -22,6 +22,7 @@ const names = @import("build/names.zig");
 const programs = @import("build/programs.zig");
 const many_proofs = @import("build/many_proofs.zig");
 const proof_imports = @import("build/imports.zig");
+const proof_open = @import("build/open.zig");
 const rewrite_remainder = @import("src/driver/rewrite_remainder.zig");
 
 /// What `add_proofs` proves, and how.
@@ -34,6 +35,10 @@ pub const ProofOptions = struct {
     /// imports, for `architecture` in Debug, and the replay tests for the host in Debug, whatever
     /// target and mode the module names (decision 48).
     imports: []const std.Build.Module.Import = &.{},
+    /// The names of `imports` whose private declarations the proofs read with `sapo.private`
+    /// (decision 51). The proofs and the replay tests build each one from a copy of its folder, in
+    /// which each `.zig` file ends with an accessor of its own declarations.
+    private_imports: []const []const u8 = &.{},
     /// The proofs to prove; empty proves each proof of the file.
     proofs: []const []const u8 = &.{},
     /// The architecture the build compiles the proofs for, which CBMC models too (decision 7). Code
@@ -105,7 +110,7 @@ pub fn add_proofs(b: *std.Build, dependency: *std.Build.Dependency, options: Pro
 /// with Zig's own panic, until the code changes (decision 14). The arguments after `--` of
 /// `zig build` are the filters of the tests, as for `add_proofs` (decision 37).
 pub fn add_replays(b: *std.Build, dependency: *std.Build.Dependency, options: ProofOptions) *std.Build.Step.Run {
-    const run = b.addRunArtifact(replay_tests(b, dependency.module("sapo"), options, b.args orelse &.{}));
+    const run = b.addRunArtifact(replay_tests(b, dependency.module("sapo"), dependency.artifact("sapo"), options, b.args orelse &.{}));
     run.setName("sapo replay");
     return run;
 }
@@ -113,11 +118,13 @@ pub fn add_replays(b: *std.Build, dependency: *std.Build.Dependency, options: Pr
 fn replay_tests(
     b: *std.Build,
     module: *std.Build.Module,
+    driver: *std.Build.Step.Compile,
     options: ProofOptions,
     filters: []const []const u8,
 ) *std.Build.Step.Compile {
     const copies = proof_imports.copies(b, options.imports, module);
     tables.add_shapes(b, module, options.root_source_file, copies);
+    proof_open.open(b, driver, copies, options.private_imports);
     return b.addTest(.{ .filters = filters, .root_module = b.createModule(.{
         .root_source_file = options.root_source_file,
         .target = b.graph.host,
@@ -146,7 +153,11 @@ fn results_path(b: *std.Build) []const u8 {
 
 fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Build.Step.Run {
     const copies = proof_imports.copies(b, options.imports, parts.module);
+    // The shapes step and the driver read the module folders of the project, so a report names
+    // the project's files. Each opened copy holds the same lines, with the accessors after them.
     tables.add_shapes(b, parts.module, options.root_source_file, copies);
+    const roots = proof_imports.graph_roots(b, copies, parts.module);
+    proof_open.open(b, parts.driver, copies, options.private_imports);
     const cpu_arch: std.Target.Cpu.Arch = switch (options.architecture) {
         .x86_64 => .x86_64,
         .aarch64 => .aarch64,
@@ -180,7 +191,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     run.addPrefixedFileArg("--module=", options.root_source_file);
     run.addPrefixedFileArg("--module=", parts.proof_root);
     if (parts.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);
-    for (proof_imports.graph_roots(b, copies, parts.module)) |path| run.addPrefixedFileArg("--module=", path);
+    for (roots) |path| run.addPrefixedFileArg("--module=", path);
     for (options.proofs) |name| run.addArg(b.fmt("--proof={s}", .{name}));
     if (parts.names) |given| names.add_run(b, given, object.getEmittedBin(), options.proofs, run);
     programs.add(b, parts.owner, run, options.cbmc, options.kissat);
@@ -260,6 +271,11 @@ pub fn build(b: *std.Build) void {
     // The remainder's bodies, compiled natively, which a test holds to Zig's @rem (decision 45).
     driver_tests.root_module.addCSourceFile(.{ .file = b.addWriteFiles().add("sapo_remainder.c", rewrite_remainder.native_source) });
     test_step.dependOn(&b.addRunArtifact(driver_tests).step);
+    // The refused proof files also read an opened module, for the refusals of its accessors
+    // (decision 51).
+    const text = b.createModule(.{ .root_source_file = b.path("examples/private_import/text.zig") });
+    const opened = proof_imports.copies(b, &.{.{ .name = "text", .module = text }}, untabled);
+    proof_open.open(b, driver, opened, &.{"text"});
     for (checks.refused_cases) |case| {
         const options = b.addOptions();
         options.addOption([]const u8, "case", case.name);
@@ -269,6 +285,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "sapo", .module = untabled },
                 .{ .name = "refused", .module = options.createModule() },
+                opened[0],
             },
         }) });
         refused.expect_errors = .{ .contains = case.error_text };
@@ -294,7 +311,11 @@ pub fn build(b: *std.Build) void {
     const parts: Parts = .{ .owner = b, .module = module, .proof_root = b.path("src/root.zig"), .driver = driver, .names = null };
     for (std.enums.values(Architecture)) |architecture| add_example_proofs(b, parts, examples_step, architecture);
     for (checks.replays) |replay| {
-        const tests = replay_tests(b, module, .{ .root_source_file = b.path(replay.file), .imports = example_imports(b, replay.module) }, &.{replay.test_name});
+        const tests = replay_tests(b, module, driver, .{
+            .root_source_file = b.path(replay.file),
+            .imports = example_imports(b, replay.module),
+            .private_imports = replay.private_imports,
+        }, &.{replay.test_name});
         const run = std.Build.Step.Run.create(b, b.fmt("sapo {s}", .{replay.test_name}));
         run.addArtifactArg(tests);
         run.addCheck(.{ .expect_stderr_match = replay.panic });
@@ -378,7 +399,13 @@ fn with_names(b: *std.Build, parts: Parts) Parts {
 fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.Step, architecture: Architecture, examples: []const checks.CheckedExample) void {
     for (examples) |example| {
         const imports = example_imports(b, example.module);
-        const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .imports = imports, .architecture = architecture, .coverage = example.coverage.len > 0 });
+        const run = add_proofs_with(b, parts, .{
+            .root_source_file = b.path(example.file),
+            .imports = imports,
+            .private_imports = example.private_imports,
+            .architecture = architecture,
+            .coverage = example.coverage.len > 0,
+        });
         for (example.failures) |failure| run.addCheck(.{ .expect_stdout_match = failure });
         for (example.coverage) |line| run.addCheck(.{ .expect_stdout_match = line });
         const summary = b.fmt("sapo: {d} of {d} proofs gave the result they expect\n", .{ example.proofs - example.failed, example.proofs });
@@ -386,7 +413,7 @@ fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.S
         if (example.failed > 0) run.addCheck(.{ .expect_term = .{ .exited = 1 } });
         examples_step.dependOn(&run.step);
         if (example.cached.len == 0) continue;
-        const again = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .imports = imports, .architecture = architecture });
+        const again = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .imports = imports, .private_imports = example.private_imports, .architecture = architecture });
         again.step.dependOn(&run.step);
         again.addCheck(.{ .expect_stdout_match = example.cached });
         again.addCheck(.{ .expect_stdout_match = summary });
@@ -454,4 +481,5 @@ fn tool_module(b: *std.Build, pepegrillo: *std.Build.Module, comptime name: []co
 test {
     _ = programs;
     _ = proof_imports;
+    _ = proof_open;
 }

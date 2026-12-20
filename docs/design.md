@@ -2,30 +2,32 @@
 
 ## 1. What a run does
 
-1. The build runs `sapo shapes`, which reads the source of the module of each automatic set and
+1. For each import of `.private_imports`, the build copies the folder of the module's root file,
+   and runs `sapo open` on the copy (§2, decision 51).
+2. The build runs `sapo shapes`, which reads the source of the module of each automatic set and
    writes the shapes of its generic functions as a Zig file (§2, decision 34).
-2. The build runs `sapo refusals`. It compiles each instance of each generic function on its own,
+3. The build runs `sapo refusals`. It compiles each instance of each generic function on its own,
    and writes each one that Zig refuses to a Zig file (§2, decision 35).
-3. The build compiles the proof file to C with Zig's C backend, for `x86_64-freestanding-none` in
+4. The build compiles the proof file to C with Zig's C backend, for `x86_64-freestanding-none` in
    Debug, or for `aarch64-freestanding-none` when `.architecture` names it (decision 7). The root of that build is `src/root.zig`, and the proof file is its module
    `proofs`.
-4. When `zig build` takes arguments after `--`, the build runs `sapo names` once, on the C of each
+5. When `zig build` takes arguments after `--`, the build runs `sapo names` once, on the C of each
    proof file. It stops the build when a part matches no proof (§2, decision 37).
-5. The driver reads the manifest of the proofs from the C (§2). With `--name=<part>`, it keeps
+6. The driver reads the manifest of the proofs from the C (§2). With `--name=<part>`, it keeps
    only the proofs whose names hold a part. When it keeps none, it writes so and runs no CBMC.
-6. The driver indexes the `.zig` files under the directory of each module's root, and of Zig's
+7. The driver indexes the `.zig` files under the directory of each module's root, and of Zig's
    `std`, to find the Zig function of each C function (§4). `add_proofs` gives it the root of each
    module of the proof file's graph, less the tables that sapo's module imports (decision 50).
-7. The driver rewrites the C: a property at each check call and a comparison of addresses at
+8. The driver rewrites the C: a property at each check call and a comparison of addresses at
    each order of two pointers (§5), C in place of each `asm` (§6), and a `#line` before each line
    of a function it found (§4). It writes the result to
    `proofs.sapo.c`.
-8. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
+9. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
    proof's entry point, `sapo_<name>`, and reads CBMC's JSON (§7). A proof with loop invariants
    first goes through CBMC's `goto-cc` and `goto-instrument` (§10). With `--cache=<dir>`, the
    driver first reads the result of the last step in that directory, and runs the step only when
    the directory holds none (§7, decision 36).
-9. The driver writes one verdict for each proof, and the failed properties at their Zig lines.
+10. The driver writes one verdict for each proof, and the failed properties at their Zig lines.
 
 ## 2. The proof build
 
@@ -38,6 +40,16 @@
   module that names them its own `-target` and `-O`, and its `builtin` then gives them inside the
   proofs' compile. A copy takes the target and the mode of the module that imports it. sapo's own
   module stays itself, since its tables are outputs of steps that read the module graph.
+- A copy of a module of `.private_imports` takes the root file of an opened copy of its folder
+  (`build/open.zig`, decision 51). The build first copies the folder with a `WriteFile` step, whose
+  output path changes with the contents, then runs `sapo open` on that copy. A run step hashes a
+  folder argument by its path alone, so the step would not run again when a file changes. `sapo
+  open` appends an accessor, `sapo_private_declaration`, to each `.zig` file of the folder, and an
+  index, `sapo_private_files` and `sapo_private`, to the root file. Code at the end of a file can
+  read the file's private declarations, and `@hasDecl` sees them only from inside their file. So
+  each accessor walks a path through the containers of its own file. `sapo.private` calls the
+  index, which gives the struct whose `sapo_private_value` is the declaration. The driver and the shapes step
+  get the module's own root, so each line of a report names the module's own file.
 - `src/root.zig` sets `sapo.panic` as the panic handler of the build. Each safety check then calls
   one function of that handler, which the driver finds by name.
 - `src/root.zig` exports a manifest, `sapo_manifest`: one line for each proof, as `<name>

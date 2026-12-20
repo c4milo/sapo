@@ -5,6 +5,7 @@ const std = @import("std");
 const sapo_automatic = @import("sapo_automatic.zig");
 const sapo_type = @import("sapo_type.zig");
 const sapo_automatic_generic = @import("sapo_automatic_generic.zig");
+const sapo_private = @import("sapo_private.zig");
 const AutomaticOptions = sapo_automatic.AutomaticOptions;
 const Tables = sapo_automatic.Tables;
 
@@ -84,6 +85,8 @@ fn walk(comptime Container: type, comptime prefix: []const u8, comptime depth: u
     var found: []const Function = &.{};
     var walked: []const []const u8 = &.{};
     for (declarations(Container)) |decl| {
+        // A name that `sapo open` adds to a copy takes no proof (decision 51).
+        if (sapo_private.is_added(decl.name)) continue;
         // The type first: a module's `pub var` has no value at comptime.
         const Declared = @TypeOf(@field(Container, decl.name));
         if (Declared == type) {
@@ -336,6 +339,28 @@ test "functions enters types to a depth of types_depth_max, and no instance of a
     // A set over the instance proves its functions, as a set over a type proves each of its own.
     try expect_paths(&.{"get"}, comptime functions(Generic(u8), .{}, .{}));
     try expect_paths(&.{ "sum", "Inside.flip" }, comptime functions(Typed.Plain, .{}, .{}));
+}
+
+/// A module that the build opened (decision 51): its own function, and the names that the copy
+/// adds, as `sapo open` writes them.
+const Opened = struct {
+    pub fn doubled(value: u8) u8 {
+        return value *% 2;
+    }
+    pub fn sapo_private_declaration(comptime sapo_private_path: []const u8, comptime sapo_private_start: usize) type {
+        _ = sapo_private_path[sapo_private_start..];
+        return struct {};
+    }
+    pub const sapo_private_files = struct {
+        pub const opened = Opened;
+    };
+    pub fn sapo_private(comptime sapo_private_path: []const u8) type {
+        return sapo_private_declaration(sapo_private_path, 0);
+    }
+};
+
+test "functions passes over the names that the copy of an opened module adds" {
+    try expect_paths(&.{"doubled"}, comptime functions(Opened, .{}, .{}));
 }
 
 test "symbol writes one _ for each run of other characters, and none at the end" {

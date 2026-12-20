@@ -16,6 +16,8 @@ pub const CheckedExample = struct {
     failures: []const []const u8,
     /// The module that the proof file imports, when it imports one.
     module: ?ExampleModule = null,
+    /// The names of the imports whose private declarations the proofs read (decision 51).
+    private_imports: []const []const u8 = &.{},
     /// The lines of coverage that the report writes. A file with some runs with `.coverage`.
     coverage: []const []const u8 = &.{},
     /// The proofs that do not give the result they expect, which make the run exit with 1. An
@@ -54,6 +56,9 @@ const machine_module: ExampleModule = .{
     .target = .{ .cpu_arch = .x86, .os_tag = .linux },
     .optimize = .ReleaseFast,
 };
+
+/// The module of `examples/private_import.zig`, whose files keep their helpers private.
+const text_module: ExampleModule = .{ .name = "text", .file = "examples/private_import/text.zig" };
 
 /// The examples of common tasks, as the README's table lists them.
 pub const task_examples = [_]CheckedExample{
@@ -128,6 +133,14 @@ pub const feature_examples = [_]CheckedExample{
         "    in rest_slip at examples/private_stub_lines.zig:7\n" ++
             "    in proof_rest_slip_skips_a_missing_newline at examples/private_stub.zig:35\n",
         " at examples/private_stub.zig:13\n",
+    } },
+    // A proof reads the private declarations of each file of a module, through the copy that
+    // `.private_imports` opens. The report names the module's own file (decision 51).
+    .{ .file = "examples/private_import.zig", .module = text_module, .private_imports = &.{"text"}, .proofs = 5, .failures = &.{
+        "examples/private_import/text/word.zig:51:25: note: [integer_out_of_bounds] integer does not fit in destination type\n",
+        "    in short_len_slip at examples/private_import/text/word.zig:51\n" ++
+            "    in proof_short_len_slip_overflows at examples/private_import.zig:62\n",
+        "sapo: automatic_count_words: PROVED in ",
     } },
     // A proof that allocates reaches the builtins of zig.h for an address (decision 27). A copy
     // between two objects passes Zig's check of an overlap, and one inside an object fails it
@@ -397,11 +410,12 @@ pub const feature_examples = [_]CheckedExample{
 
 /// The replay tests that `zig build examples` runs. Each replay must stop at the failure that its
 /// proof found. A test runs with no build protocol, so its panic reaches stderr.
-pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: []const u8, module: ?ExampleModule = null }{
+pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: []const u8, module: ?ExampleModule = null, private_imports: []const []const u8 = &.{} }{
     .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_naive_overflows", .panic = "panic: integer overflow" },
     .{ .file = "examples/replay.zig", .test_name = "replay proof_value_is_not_seven", .panic = "panic: sapo.assert: the value is not 7" },
     .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_below_high_fails", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
     .{ .file = "examples/private.zig", .test_name = "replay proof_sum_narrow_overflows", .panic = "panic: integer overflow" },
+    .{ .file = "examples/private_import.zig", .test_name = "replay proof_short_len_slip_overflows", .panic = "panic: integer does not fit in destination type", .module = text_module, .private_imports = &.{"text"} },
     .{ .file = "examples/automatic.zig", .test_name = "replay automatic_average", .panic = "panic: integer overflow" },
     .{ .file = "examples/automatic_contracts.zig", .test_name = "replay automatic_last", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
     .{ .file = "examples/sentinel.zig", .test_name = "replay automatic_copy_terminated", .panic = "panic: index out of bounds: index 4, len 4" },
@@ -429,6 +443,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/bounds.zig",
     "examples/ring_buffer.zig",
     "examples/private.zig",
+    "examples/private_import.zig",
     "examples/automatic.zig",
     "examples/automatic_bytes.zig",
     "examples/automatic_contracts.zig",

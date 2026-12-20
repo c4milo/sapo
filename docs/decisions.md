@@ -2971,3 +2971,96 @@ leads to it.
   of `digits`, with each call in the trail.
 - A unit test of `build/imports.zig` holds the walk to each module once, to no module with no root,
   and to no module of sapo.
+
+## 51. A proof reads a private declaration of a module by its path (2026-12-20)
+
+**Ruled** on 2026-12-20. The owner took each proposed answer: a copy of the module with an
+accessor in each file, and a path in the form of `sapo.stub_private`'s. Built on 2026-12-20.
+
+Zig lets only a file read its private declarations. A proof file could prove the public functions
+of a module, and decision 18 let a file prove its own private functions in `pub const proofs`. A
+proof of colibri's QPACK insert count could not call it. The functions of
+`src/qpack/insert_count.zig` are public in their file, and the root of `qpack` names no file but
+`constants`. A function that no public name reaches was out of reach of each proof file.
+
+### The rulings
+
+1. The build gives the proof a copy of the module. Each `.zig` file of the copy ends with an
+   accessor of its own declarations, and the root file also ends with an index of the files. Code
+   at the end of a file reads the file's private declarations, as `@field(@This(), name)` shows.
+   This beat two other options:
+   - A second module whose root is the file of the declaration. That module gives the file's public
+     declarations alone. Zig also refuses one file in two modules of a compile.
+   - `pub const proofs` in each file of the module. A project then keeps its proofs among its
+     library's code, and its own build compiles them.
+2. `sapo.private(module, path)` gives the declaration that `path` names. The path gives the file
+   inside the module, with a `.` for each `/` and no `.zig`, then the containers and the name, as
+   for `sapo.stub_private` (decision 49). A method is a declaration of its type. This beat a call
+   that takes the file's type and a name: the root of a module does not export each file's type.
+
+### What a project saw
+
+On 2026-12-20, a proof file outside colibri named `qpack` in `.private_imports`, and read the
+private `insert_count.full_range_of` with `sapo.private`. The folder of `qpack` holds 19 `.zig`
+files.
+
+- The first build stopped at a compile error. A parameter of the accessor, `start`, shadowed a
+  function `start` of `decoder_stream.zig`, and Zig refuses that.
+- Each parameter, local and capture of the added text now starts with `sapo_private`. The proof
+  of `full_range_of` then proved in 0.25 s.
+
+### What the build does now
+
+- `ProofOptions.private_imports` names imports of `.imports`. For each one, the build copies the
+  folder of the module's root file, and the driver's step `sapo open` writes a copy of that copy.
+  The first copy's path changes with its contents, so `sapo open` runs again when a file changes.
+- The copy of decision 48 takes the root file of the opened folder. So each module that imports
+  the module reads the opened copy too. `add_replays` opens each module in the same way.
+- The accessor walks the path through the containers of its file. Its refusals name the whole
+  path: a file that no name of the index starts, a name that the file does not declare, a part
+  that is not a type, and a type with no declarations.
+- The index takes the longest file name that starts the path. A file thus hides a container of
+  the same name in a file of a shorter name.
+
+### Choices with no ruling
+
+- The driver and the shapes step get the module's own root, not the root of the copy. So a report
+  names the module's own files. The copy keeps each line of a file at its number, and adds its text
+  after the last line.
+- The walk of decision 31 passes over each name that starts with `sapo_private`. So an opened
+  module takes the same automatic proofs as the module.
+- Each name that the added text declares starts with `sapo_private`: each declaration, and each
+  parameter, local and capture. Zig refuses a parameter or a local that shadows a declaration of
+  the file. A declaration inside a container of the added text may share a name with one of the
+  file, and the index's names of files do.
+- `sapo open` refuses a file that holds the text `sapo_private`, and two files whose paths give
+  one name. The build refuses a module whose root file is at the top of its build's folder: the
+  copy would hold the whole project. It also refuses a name that `.imports` does not hold.
+- The stack trace of a replay test names the file of the copy, at the line of the module's file.
+
+### A limit
+
+The index imports each `.zig` file of the folder, and Zig parses each file that a file imports. A
+file of the folder that does not parse thus stops the proof's compile, even if no proof reads it.
+Zig resolves the imports of a file only when code reads them. On 2026-12-20, a file that imported
+a module that the module did not have compiled, since no code read that file.
+
+### What it costs
+
+Each module of `.private_imports` takes two copies of its folder in the project's Zig cache, and
+one run of the driver. Zig parses each `.zig` file of the folder.
+
+### What the build does
+
+- `examples/private_import.zig` reads private declarations of `examples/private_import/`: a
+  function of the root file, a function, a constant, a type and a method of `text/word.zig`. One
+  proof finds the slip of `short_len_slip`, and the report gives the line of `text/word.zig`. Its
+  replay test stops with the panic of the slip. Its automatic set proves `count_words` alone.
+- A unit test of `src/sapo_automatic_walk.zig` holds the walk of an opened module to the module's
+  own functions.
+- Two proof files of `src/sapo_refused_test_private.zig` hold the refusals of the library: a path
+  with a `/`, and a module that the build did not open. Four more read the opened module of the
+  example, and hold the four refusals of the accessor and the index.
+- The unit tests of `src/driver/open.zig` and `src/driver/open_text.zig` hold the copy, the index,
+  and each refusal of `sapo open`. One test gives Zig's AstGen a file that declares each
+  identifier of the added text, then holds the text, and requires no error.

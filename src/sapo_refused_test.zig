@@ -5,8 +5,12 @@ const sapo = @import("sapo");
 const case = @import("refused").case;
 
 comptime {
-    _ = sapo.manifest(@field(cases, case));
+    const holder = if (@hasDecl(cases, case)) cases else private_cases;
+    _ = sapo.manifest(@field(holder, case));
 }
+
+/// The cases of `sapo.private` (decision 51), in a file of their own.
+const private_cases = @import("sapo_refused_test_private.zig").cases;
 
 fn twice(value: u8) u8 {
     return value *% 2;

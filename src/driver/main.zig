@@ -22,6 +22,7 @@ const shapes = @import("shapes.zig");
 const refusals = @import("refusals.zig");
 const cache = @import("cache.zig");
 const names = @import("names.zig");
+const open = @import("open.zig");
 const Runs = main_runs.Runs;
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
@@ -76,6 +77,7 @@ pub fn run(context: *const Context, given: []const []const u8) !u8 {
     if (given.len > 0 and std.mem.eql(u8, given[0], "shapes")) return shapes.run(context.arena, context.io, context.errors, given[1..]);
     if (given.len > 0 and std.mem.eql(u8, given[0], "refusals")) return refusals.run(context.arena, context.io, context.errors, given[1..]);
     if (given.len > 0 and std.mem.eql(u8, given[0], "names")) return names.run(context.arena, context.io, context.errors, given[1..]);
+    if (given.len > 0 and std.mem.eql(u8, given[0], "open")) return open.run(context.arena, context.io, context.errors, given[1..]);
     const arguments = main_arguments.parse_arguments(context.arena, given) catch |failure| {
         const reason = main_arguments.reason_of(failure) orelse return failure;
         try context.errors.print("sapo: {s}\n\n{s}", .{ reason, main_arguments.usage });
@@ -315,6 +317,8 @@ test {
     _ = refusals;
     _ = cache;
     _ = names;
+    _ = open;
+    _ = @import("open_text.zig");
     _ = @import("cache_record.zig");
     _ = @import("refusals_graph.zig");
     _ = @import("refusals_compile.zig");

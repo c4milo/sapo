@@ -55,5 +55,11 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "type_invariant_signature", .error_text = "sapo: sapo_refused_test.CountsRule.sapo_invariant must be a function that takes a sapo_refused_test.CountsRule or a *const sapo_refused_test.CountsRule and gives a bool" },
     .{ .name = "new_slice_no_bits", .error_text = "sapo.any_new_slice: void has no bits, so it needs no memory" },
     .{ .name = "new_sentinel_slice_no_bits", .error_text = "sapo.any_new_sentinel_slice: void has no bits, so it needs no memory" },
+    .{ .name = "private_path", .error_text = "sapo: sapo.private takes the path of a declaration, as \"message.message_scan.line_content_len\", not \"lines/scan.count\"" },
+    .{ .name = "private_unopened", .error_text = "sapo: sapo.private reads only a module that add_proofs opens, and sapo_refused_test_private.Lines is not one; name its import in .private_imports of add_proofs" },
+    .{ .name = "private_no_file", .error_text = "sapo: no .zig file in the folder of text.zig starts the path words.count" },
+    .{ .name = "private_no_declaration", .error_text = "sapo: text/word.zig has no declaration missing on the path text.word.missing that it can read" },
+    .{ .name = "private_not_type", .error_text = "sapo: the path text.word.word_len_max.bits goes on past word_len_max of text/word.zig, which is not a type" },
+    .{ .name = "private_no_declarations", .error_text = "sapo: the path text.word.Place.max looks for max in usize of text/word.zig, which holds no declarations" },
     .{ .name = "any_f80", .error_text = "sapo.any: no value of type f80: CBMC computes an 80-bit float as a binary128 on x86-64, and has no model of it on aarch64" },
 };

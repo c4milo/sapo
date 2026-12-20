@@ -92,10 +92,12 @@ does not compile counts as neither.
   the set does not check,
   `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type, and `sapo_composite.zig`
   makes the values of composite types and marks the shape of each one for the report.
-  `sapo_tables_empty.zig` is the file of the imports `sapo_shapes` and `sapo_refusals` of the
+  `sapo_private.zig` holds `sapo.private`, which reads a declaration of an opened module by its
+  path. `sapo_tables_empty.zig` is the file of the imports `sapo_shapes` and `sapo_refusals` of the
   library's tests.
 - `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
-  compiles each one and expects the error that `build.zig` names.
+  compiles each one and expects the error that `build.zig` names. `sapo_refused_test_private.zig`
+  holds the files of `sapo.private`, which read the opened module of `examples/private_import/`.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
   proofs, and exports each proof as `sapo_<name>`.
 - `src/driver/`: the driver. `main.zig` runs the steps of a verify, `main_arguments.zig` reads the
@@ -107,7 +109,9 @@ does not compile counts as neither.
   runs `sapo names`, which checks them, `refusals.zig` runs `sapo refusals`, which writes the
   instances that Zig refuses, `refusals_graph.zig` reads the module graph of each proof file and
   writes the arguments of each compile,
-  `refusals_compile.zig` runs the compiles within the limits of a run,
+  `refusals_compile.zig` runs the compiles within the limits of a run, `open.zig` runs
+  `sapo open`, which writes the copy of a module's folder that `sapo.private` reads,
+  `open_text.zig` writes the accessor of each file of the copy and the index of the root file,
   `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
   jumps, `stubs_private.zig` finds the original of a stub of a private function by its path, `rewrite.zig` writes the C that CBMC reads, `rewrite_floats.zig` gives the conversions
@@ -164,7 +168,8 @@ does not compile counts as neither.
   `examples/module_target.zig` shows proofs of the module `examples/module_target_machine.zig`,
   which the build makes for another target, in another mode, and `examples/module_graph.zig`
   shows a failure in `examples/module_graph/digits.zig`, a module that its import
-  `examples/module_graph_checksum.zig` imports.
+  `examples/module_graph_checksum.zig` imports, and `examples/private_import.zig` reads the
+  private declarations of the module `examples/private_import/` with `sapo.private`.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
@@ -181,6 +186,8 @@ does not compile counts as neither.
   report lines of each example, the panic of each replay test, and the documents and the files
   that their Zig blocks quote. `build/checks_refused.zig` holds the error of each refused proof
   file.
+- `build/open.zig`: the step `sapo open` of each import of `.private_imports`, and the root file
+  of the opened copy, which the copy of `build/imports.zig` takes (decision 51).
 - `build/tables.zig`: the steps that write the tables of the automatic sets, which sapo's module
   imports: `sapo shapes` and `sapo refusals`, the arguments that each run of `add_proofs`
   gives them, and the copy of each table at a path that its bytes decide.

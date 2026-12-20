@@ -36,14 +36,16 @@ pub fn stub(comptime original: anytype, comptime replacement: @TypeOf(original))
 /// name from the path, and refuses a replacement whose C types differ from the original's.
 pub fn stub_private(comptime path: []const u8, comptime replacement: anytype) Stub {
     comptime check_function(@TypeOf(replacement));
-    comptime check_path(path);
+    comptime check_path("stub_private", "function", path);
     return .{ .original = null, .replacement = @ptrCast(&replacement), .path = path };
 }
 
-/// Refuses a path that is not a list of two or more Zig identifiers joined by `.`.
-fn check_path(comptime path: []const u8) void {
-    const refusal = "sapo: stub_private takes the path of a function, as \"message.message_scan.line_content_len\", not \"" ++ path ++ "\"";
-    if (path.len > path_len_max) @compileError("sapo: the path of stub_private is longer than 256 bytes");
+/// Refuses a path that is not a list of two or more Zig identifiers joined by `.`, or that passes
+/// `path_len_max` bytes. `caller` names the call that takes the path, and `kind` what it names:
+/// `sapo.private` takes the paths of `stub_private` too (decision 51).
+pub fn check_path(comptime caller: []const u8, comptime kind: []const u8, comptime path: []const u8) void {
+    const refusal = "sapo: " ++ caller ++ " takes the path of a " ++ kind ++ ", as \"message.message_scan.line_content_len\", not \"" ++ path ++ "\"";
+    if (path.len > path_len_max) @compileError("sapo: the path of " ++ caller ++ " is longer than 256 bytes");
     if (std.mem.indexOfScalar(u8, path, '.') == null) @compileError(refusal);
     var parts = std.mem.splitScalar(u8, path, '.');
     while (parts.next()) |part| {

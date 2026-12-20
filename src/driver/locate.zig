@@ -196,7 +196,9 @@ pub const Locator = struct {
     }
 };
 
-fn is_skipped_directory(basename: []const u8) bool {
+/// Whether a walk of a module's folder passes over the folder `basename`: one of built files or of
+/// fetched packages. `sapo open` passes over the same folders (decision 51).
+pub fn is_skipped_directory(basename: []const u8) bool {
     const skipped = [_][]const u8{ "zig-cache", "zig-out", "zig-pkg", "node_modules" };
     for (skipped) |name| {
         if (std.mem.eql(u8, basename, name)) return true;
