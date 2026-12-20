@@ -206,6 +206,26 @@ pub const feature_examples = [_]CheckedExample{
             "    input f32 (3 values) = ",
         },
     },
+    // The report gives each input in its own type: a signed input with its sign, and an input of
+    // an odd width or of more than 64 bits with the bits of its width alone. A `c_int` shows as an
+    // `i32`, and the high part of an `i100` comes first (decision 44).
+    .{
+        .file = "examples/inputs.zig",
+        .proofs = 6,
+        .failures = &.{
+            "sapo: proof_magnitude_unsigned: PROVED in ",
+            "examples/inputs.zig:11:16: note: [integer_overflow] integer overflow\n",
+            "    input i32 = -2147483648 (0x80000000) at examples/inputs.zig:26\n",
+            "examples/inputs.zig:32:21: note: [integer_overflow] integer overflow\n",
+            "    input u7 = 127 (0x7f) at examples/inputs.zig:37\n",
+            "examples/inputs.zig:43:19: note: [integer_overflow] integer overflow\n",
+            "    input i5 = -16 (0x10) at examples/inputs.zig:48\n",
+            "examples/inputs.zig:53:23: note: [integer_overflow] integer overflow\n",
+            "    input u128 = 340282366920938463463374607431768211455 (0xffffffffffffffffffffffffffffffff) at examples/inputs.zig:58\n",
+            "examples/inputs.zig:63:5: note: [integer_overflow] integer overflow\n",
+            "    input i100 = -633825300114114700748351602688 (0x8000000000000000000000000) at examples/inputs.zig:68\n",
+        },
+    },
     // Functions that a module names through declarations: the build follows each one to its
     // function, and the proof takes the name of the declaration (decision 41).
     .{
@@ -310,6 +330,8 @@ pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: 
     .{ .file = "examples/automatic.zig", .test_name = "replay automatic_average", .panic = "panic: integer overflow" },
     .{ .file = "examples/automatic_contracts.zig", .test_name = "replay automatic_last", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
     .{ .file = "examples/sentinel.zig", .test_name = "replay automatic_copy_terminated", .panic = "panic: index out of bounds: index 4, len 4" },
+    .{ .file = "examples/inputs.zig", .test_name = "replay proof_magnitude", .panic = "panic: integer overflow" },
+    .{ .file = "examples/inputs.zig", .test_name = "replay proof_refund", .panic = "panic: integer overflow" },
     .{ .file = "examples/type_values.zig", .test_name = "replay automatic_narrow", .panic = "panic: sapo: narrow breaks the invariant of argument 1" },
     .{ .file = "examples/type_methods.zig", .test_name = "replay automatic_Counter_add", .panic = "panic: sapo: Counter.add breaks the invariant of argument 1" },
     .{ .file = "examples/generic.zig", .test_name = "replay automatic_last_u8", .panic = "panic: integer overflow" },
@@ -334,6 +356,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/sentinel.zig",
     "examples/sentinel_strings.zig",
     "examples/floats.zig",
+    "examples/inputs.zig",
     "examples/type_values_ranges.zig",
     "examples/type_methods.zig",
     "examples/type_methods_counters.zig",

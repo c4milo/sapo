@@ -6,6 +6,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Patterns of proofs](#patterns-of-proofs)
 - [Check names](#check-names)
 - [Replay a failure](#replay-a-failure)
+- [Inputs of a failure](#inputs-of-a-failure)
 - [Proofs of private functions](#proofs-of-private-functions)
 - [Automatic proofs](#automatic-proofs)
 - [Types that state their values](#types-that-state-their-values)
@@ -159,6 +160,42 @@ sapo writes the call for a proof in `pub const proofs` as `proofs.proof_<name>`.
 stubs prints no replay, since a native test cannot replace a function. A failed check of CBMC's
 own, such as a pointer check, prints no replay either, since the native code does not hold that
 check.
+
+## Inputs of a failure
+
+The report gives each input of a failure in its own type, then its bits in hexadecimal (decisions
+43 and 44). The example finds the one `c_int` that has no negation
+([`examples/inputs.zig`](../examples/inputs.zig)):
+
+```zig
+/// The magnitude of a value, as C's `abs` gives it. The slip: the least `c_int` has no negation in
+/// a `c_int`.
+fn magnitude(value: c_int) c_int {
+    return if (value < 0) -value else value;
+}
+```
+
+```text
+sapo: proof_magnitude: FAILED, as should_fail expects in 0.33 s, 4 checks, 37 MiB
+examples/inputs.zig:11:16: note: [integer_overflow] integer overflow
+    input i32 = -2147483648 (0x80000000) at examples/inputs.zig:26
+    in magnitude at examples/inputs.zig:11
+    in proof_magnitude at examples/inputs.zig:26
+```
+
+- A signed input shows its sign. An input of an odd width shows the bits of its width alone. The
+  `u7` of `proof_louder` shows as `input u7 = 127 (0x7f)`, and the `i5` of `proof_previous` as
+  `input i5 = -16 (0x10)`.
+- The report names an integer type by its signedness and its width. So `usize` shows as `u64`, and
+  `c_int` as `i32`, on x86-64 and aarch64.
+- An integer of more than 64 bits shows as one input, with its whole decimal. The `i100` of
+  `proof_refund` shows as `input i100 = -633825300114114700748351602688
+  (0x8000000000000000000000000)`.
+- The values of one call, as `sapo.any([3]u8)` gives, show on one line with no bits: each byte in
+  two hexadecimal digits, as `input u8 (3 values) = 01 ab 00`, and each other value in its type.
+- A `bool` shows as `TRUE` or `FALSE`, with no bits. CBMC gives a `bool` all the bits of a byte,
+  and any bit set makes it TRUE.
+- A float shows its value, as [Floats](#floats) says.
 
 ## Proofs of private functions
 

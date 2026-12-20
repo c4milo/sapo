@@ -110,6 +110,8 @@ does not compile counts as neither.
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
   jumps, `rewrite.zig` writes the C that CBMC reads, `rewrite_floats.zig` gives the conversions
   between integers and floats, the casts between float types and `tan` their bodies,
+  `rewrite_nondet.zig` gives a body to each nondet function of an integer that the prelude does not
+  define,
   `shapes.zig` runs `sapo shapes`, which
   writes the shapes of the generic functions of each set's module, `shapes_resolve.zig` finds the
   file of each set's module and the function that a declaration names, `shapes_read.zig` reads the parameters of its generic functions,
@@ -126,7 +128,8 @@ does not compile counts as neither.
   a run, `memory_slots.zig` locks the slots of memory that every driver shares, `coverage.zig`
   runs CBMC's mode of coverage on a proof, `report_coverage.zig` writes the lines that a proof
   reaches and the LCOV file, `report.zig` writes the report, `report_inputs.zig` writes the inputs
-  of a failure, `report_verdict.zig` gives each proof its verdict, `report_reach.zig` writes each
+  of a failure, `report_values.zig` gives the text of the value of each input in its own type,
+  `report_verdict.zig` gives each proof its verdict, `report_reach.zig` writes each
   reach check that no input reaches, `report_place.zig` gives the place of each failed check, and
   `replay.zig` writes the test that replays a failure.
 - `examples/`: proofs that show each feature. `examples/contract.zig` shows stubs and
@@ -145,8 +148,9 @@ does not compile counts as neither.
   `examples/automatic_contracts_buffers.zig`, `examples/sentinel.zig` shows pointers with a
   sentinel, with the module `examples/sentinel_strings.zig`, `examples/aliases.zig` shows
   functions that a module names through declarations, with the modules
-  `examples/aliases_names.zig` and `examples/aliases_parts.zig`, and `examples/floats.zig` shows
-  conversions between integers and floats, and float inputs in the report.
+  `examples/aliases_names.zig` and `examples/aliases_parts.zig`, `examples/floats.zig` shows
+  conversions between integers and floats, and float inputs in the report, and
+  `examples/inputs.zig` shows integer inputs in their own type in the report.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

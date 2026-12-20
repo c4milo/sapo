@@ -54,6 +54,12 @@
   `sapo_nondet_f128`, each of which returns an unsigned integer. An `f128` calls its function twice,
   for the high 64 bits and then the low ones. So the trace names the type of a float input, and the
   replay reads its bits as it reads those of an integer (decision 43).
+- An integer type other than `u8`, `u16`, `u32` and `u64` takes its bits from a function named for
+  its signedness and its width, as `sapo_nondet_i32` or `sapo_nondet_u7`. The function returns the
+  unsigned storage of the width: 8, 16, 32 or 64 bits. An integer of more than 64 bits calls its
+  function once for each 64 bits, the high bits first. `usize` takes the name `u64`, and `c_int`
+  the name `i32`, on x86-64 and aarch64. The library declares each function with `@extern`, and the
+  driver gives a body to each declaration that the prelude does not define (decision 44).
 - `sapo.any(T)` of a struct, an enum or a union that declares `pub fn sapo_any() T` calls it. It
   assumes `sapo_invariant` of each value of such a type that declares it (decision 32).
 - `sapo.any_new_slice` calls the extern `sapo_new_memory`. The driver gives it the body
@@ -235,6 +241,10 @@ each one. A Zig update must check each fact again.
 - An `asm` is one line: `__asm`, ` volatile` when it is volatile, then `(<template>: <outputs>:
   <inputs>: <clobbers>);`, where the statement can end after any section.
 - An integer type whose width is not a power of two, such as `u7`, cannot cross an extern call.
+- A function that `@extern` declares, with no parameters, has the line `zig_extern <type>
+  <name>(void);`, as `zig_extern uint8_t sapo_nondet_u7(void);`. A call of it is `t<n> =
+  <name>();`. The test of `rewrite_nondet.zig` pins the line that the driver reads, and the proofs
+  of `examples/inputs.zig` fail at `[no-body]` without its bodies.
 - A loop's body starts with a label `zig_loop_<n>:`, and the labels of a function come in the order
   of its loops in the source. Each loop has exactly one `goto zig_loop_<n>;`, at the end of its
   body, also when the loop has a `continue`.
@@ -384,8 +394,10 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   `sapo.allocator` is at the line of the allocator's caller (§5). The report joins the
   inputs of one type from one line, as `sapo.any([32]u8)` gives, into one line.
 - CBMC writes some integers as the C expression that gave them, as
-  `sizeof(struct arr_10_u8_1286) /*10ul*/`. So the report writes an unsigned input as the decimal
-  of its bits, which are exact.
+  `sizeof(struct arr_10_u8_1286) /*10ul*/`. So the report writes an integer input from its bits,
+  which are exact. It takes the bits of the type's width, the low bits of the storage, and writes
+  their value in the type, with a sign for a signed type. The hexadecimal holds those bits alone.
+  The parts of an integer of more than 64 bits join into one input (decision 44).
 - The report writes a float input as the value of its bits, the two parts of an `f128` joined.
   Zig's shortest decimal that gives back the float is the text from a magnitude of 1e-6 up to
   1e21, and Zig's scientific form is the text outside (decision 43).
@@ -446,7 +458,7 @@ gives the proof the values that CBMC chose, and the proof runs natively under `z
 
 - The driver reads each return value of a `sapo_nondet_` function in the failure's trace, in
   order. Each one fits in a `u64`: the prelude gives `bool`, `u8`, `u16`, `u32` and `u64`, and the
-  bits of each float in one of them.
+  function of each other integer and of each float returns one of them.
 - CBMC gives a `bool` all the bits of a byte, and any bit set makes it TRUE. So the replay gives a
   `bool` as 1 or 0, and the report writes it as `TRUE` or `FALSE`, with no bits.
 - `sapo.any` asks the replay in place of CBMC when the build's root has no `sapo_proof_root`, which

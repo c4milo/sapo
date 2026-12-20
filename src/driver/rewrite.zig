@@ -14,6 +14,7 @@ const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
 const report_place = @import("report_place.zig");
 const rewrite_floats = @import("rewrite_floats.zig");
+const rewrite_nondet = @import("rewrite_nondet.zig");
 const call_marker = report_place.call_marker;
 
 /// The bodies of the functions that sapo.zig declares `extern`, and of the builtins of zig.h and
@@ -107,7 +108,7 @@ pub fn rewrite(
     try checks.collect_strings(arena, c_text, &rewriter.strings);
     var input = std.mem.splitScalar(u8, c_text, '\n');
     while (input.next()) |line| try rewriter.rewrite_line(line);
-    try rewriter.writer.text.appendSlice(arena, prelude);
+    try rewriter.writer.text.appendSlice(arena, try std.mem.concat(arena, u8, &.{ prelude, try rewrite_nondet.bodies(arena, c_text, prelude) }));
     rewriter.output.text = rewriter.writer.text.items;
     return rewriter.output;
 }

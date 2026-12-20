@@ -2418,3 +2418,59 @@ This beat two alternatives:
   (0x3ffb999999999999999999999999999a)`, `input f16 = 65500 (0x7bff)` and `input f32 (3 values) =`
   with three values.
 
+
+## 44. Integer inputs in their own type (2026-12-20)
+
+**Ruled** on 2026-12-20. The owner took the proposed name of a type: its signedness and its width.
+Built on 2026-12-20.
+
+`sapo.any` of an integer took its bits from the nondet function of its unsigned storage: `u8`,
+`u16`, `u32` or `u64`. So the report named the storage type, and gave the value of each bit of it.
+The input -1 of `sapo.any(i32)` showed as `input u32 = 4294967295 (0xffffffff)`. A `u7` showed the 8
+bits of its byte. CBMC can give the eighth bit any value, since the proof does not read it, so the
+report could give 255 for a `u7`.
+
+The report now gives `input i32 = -1 (0xffffffff)` and `input u7 = 127 (0x7f)`.
+
+### How the report learns the type
+
+Each integer type other than the four storage types takes its bits from a function of its own name:
+`sapo_nondet_`, then its signedness and its width, as `sapo_nondet_i32` and `sapo_nondet_u7`. The
+function returns the unsigned storage of the width, since an integer of another width cannot cross
+an extern call (§3 of the design). An integer of more than 64 bits calls its function once for each
+64 bits, the high bits first, as before.
+
+The library declares each function with `@extern`, so the C declares it as `zig_extern uint8_t
+sapo_nondet_u7(void);`. The driver gives each such declaration that the prelude does not define a
+body with no value. The replay does not change: it reads the bits of each nondet value in order.
+
+The ruling: the name holds the signedness and the width. So `usize` shows as `u64`, and `c_int` as
+`i32`, on x86-64 and aarch64. This beat two alternatives:
+
+- The name of the type in the proof, as `sapo_nondet_usize` and `sapo_nondet_c_int`. The width of
+  `usize` and of `c_int` depends on the target, so the driver would need a table of the widths of
+  each target to read the bits.
+- A marker call before each input, as for a float (decision 43). It adds a step to each input and a
+  state to the reader of the trace. The name of the function gives the same fact.
+
+### How the report writes a value
+
+- The report takes the bits of the type's width, the low bits of the storage, and gives their value
+  in the type: two's complement for a signed type. The hexadecimal holds the same bits, as `0x10`
+  for an `i5` of -16.
+- A run of bytes keeps two hexadecimal digits for each byte.
+- The parts of an integer of more than 64 bits show as one input. The standard library's big
+  integers give its decimal at any width, as for a `u256`.
+
+This beat the decimal of a value of up to 128 bits through a `u128`, and its hexadecimal alone past
+128 bits. A reader compares a value with the decimal constants of the proof, and the big integers
+cost the driver no dependency.
+
+### What the build does
+
+- The report names each integer input by its signedness and its width, and gives its value in that
+  type. A filter of the report that reads `input u32` for an `i32` input must read `input i32`.
+- `examples/inputs.zig` holds 6 proofs. Five fail as they expect, at a `c_int` of -2147483648,
+  which shows as an `i32`, a `u7` of 127, an `i5` of -16, a `u128` of 2^128 - 1 and an `i100` of
+  -2^99. Two replay tests give the values of the `c_int` and of the `i100` to their proofs, and each
+  stops at the overflow.

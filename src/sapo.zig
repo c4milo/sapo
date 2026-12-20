@@ -149,10 +149,7 @@ pub inline fn any(comptime T: type) T {
     switch (@typeInfo(T)) {
         .void => return {},
         .bool => return nondet_bool(),
-        .int => |int| {
-            const Unsigned = @Int(.unsigned, int.bits);
-            return @bitCast(any_unsigned(Unsigned));
-        },
+        .int => return @bitCast(any_int_bits(T)),
         .float => |float| {
             if (float.bits == x87_float_bits) @compileError("sapo.any: no value of type " ++ @typeName(T) ++
                 ": CBMC computes an 80-bit float as a binary128 on x86-64, and has no model of it on aarch64");
@@ -298,6 +295,25 @@ inline fn nondet(comptime Unsigned: type) Unsigned {
         u64 => sapo_nondet_u64(),
         else => @compileError("sapo: no nondet function gives " ++ @typeName(Unsigned)),
     };
+}
+
+/// The bits of any value of the integer type `Int`. In a proof build they come from the nondet
+/// function named for its signedness and width, as `sapo_nondet_i7`, whose body the driver writes,
+/// so the report gives the type and the value of the input (decision 44). Each call gives at most
+/// 64 bits, as `any_unsigned` takes them, so the replay reads the same values.
+inline fn any_int_bits(comptime Int: type) @Int(.unsigned, @typeInfo(Int).int.bits) {
+    const info = @typeInfo(Int).int;
+    const Unsigned = @Int(.unsigned, info.bits);
+    const storage = info.bits == 8 or info.bits == 16 or info.bits == 32 or info.bits == 64;
+    if (!proof_build or info.bits == 0 or (storage and info.signedness == .unsigned)) return any_unsigned(Unsigned);
+    const Storage = if (info.bits <= 8) u8 else if (info.bits <= 16) u16 else if (info.bits <= 32) u32 else u64;
+    const name = "sapo_nondet_" ++ @typeName(@Int(info.signedness, info.bits));
+    const call = @extern(*const fn () callconv(.c) Storage, .{ .name = name });
+    if (info.bits <= 64) return @truncate(call());
+    const Wide = @Int(.unsigned, (info.bits + 63) / 64 * 64);
+    var value: Wide = 0;
+    inline for (0..@bitSizeOf(Wide) / 64) |_| value = value << 64 | call();
+    return @truncate(value);
 }
 
 /// The bits of any float whose width is that of `Bits`: from the `sapo_nondet_f<bits>` function in

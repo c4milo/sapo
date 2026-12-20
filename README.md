@@ -248,6 +248,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Contracts in a set](docs/guide.md#contracts-in-a-set) | Proves a function of an automatic set under its contract, so that a function with a precondition takes a proof. | main |
 | [Pointers with a sentinel](docs/guide.md#pointers-with-a-sentinel) | Gives an automatic proof and a hand proof a C string, or another `[:s]T` or `[*:s]T`. | main |
 | [Floats](docs/guide.md#floats) | Proves the conversions between integers and floats, and the casts between float types. The report gives the value of each float input. | main |
+| [Inputs of a failure](docs/guide.md#inputs-of-a-failure) | Gives each input of a failure in its own type, as `input i32 = -1 (0xffffffff)`, with the bits of its width. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.
