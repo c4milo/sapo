@@ -128,6 +128,11 @@ extern fn sapo_assume(condition: bool) void;
 extern fn sapo_unrewritten() void;
 extern fn sapo_new_memory(len: usize) [*]u8;
 
+/// The width of `f80`, and of `c_longdouble` on x86-64. CBMC 6.11.0 computes a float of this width
+/// as an IEEE binary128 on x86-64, and has no model of its arithmetic on aarch64. So `sapo.any`
+/// makes no value of it (decision 42).
+pub const x87_float_bits = 80;
+
 /// Any value of type `T`: CBMC proves the proof for each value that `T` can hold. An enum gives
 /// only its named values, and a struct gives any value in each field. A pointer has no storage
 /// to point at, so a slice comes from `any_slice`. A struct, an enum or a union that declares
@@ -143,6 +148,8 @@ pub inline fn any(comptime T: type) T {
             return @bitCast(any_unsigned(Unsigned));
         },
         .float => |float| {
+            if (float.bits == x87_float_bits) @compileError("sapo.any: no value of type " ++ @typeName(T) ++
+                ": CBMC computes an 80-bit float as a binary128 on x86-64, and has no model of it on aarch64");
             const Bits = @Int(.unsigned, float.bits);
             return @bitCast(any_unsigned(Bits));
         },

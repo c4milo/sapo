@@ -13,10 +13,11 @@ const lines = @import("lines.zig");
 const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
 const report_place = @import("report_place.zig");
+const rewrite_floats = @import("rewrite_floats.zig");
 const call_marker = report_place.call_marker;
 
-/// The bodies of the functions that sapo.zig declares `extern`, and of the builtins of zig.h that
-/// CBMC has no body for. CBMC takes the value of a local that the code never sets as any value,
+/// The bodies of the functions that sapo.zig declares `extern`, and of the builtins of zig.h and
+/// the float functions that CBMC has no body for. CBMC takes the value of a local that the code never sets as any value,
 /// so each `sapo_nondet_` function returns any value.
 pub const prelude =
     \\
@@ -31,7 +32,7 @@ pub const prelude =
     \\  __CPROVER_assert(0, "unrewritten|0|a safety check failed that sapo did not turn into a property");
     \\  __CPROVER_assume(0);
     \\}
-++ address_builtins ++ allocator_externs ++ new_memory_extern;
+++ address_builtins ++ allocator_externs ++ new_memory_extern ++ rewrite_floats.prelude;
 
 /// The builtins that zig.h writes for `@returnAddress()` and `@frameAddress()`, which CBMC has no
 /// body for (design §3). Each address is 0, the value that zig.h writes for a C compiler without
@@ -477,11 +478,11 @@ test "rewrite compares the addresses of the pointer parameters and locals of eac
     }) |line| try testing.expect(std.mem.indexOf(u8, output.text, line) != null);
 }
 
-test "the prelude gives each builtin of an address and each extern of sapo.allocator a body" {
+test "the prelude gives each builtin of an address, each extern of sapo.allocator and tan a body" {
     for ([_][]const u8{
         "__builtin_return_address(", "__builtin_extract_return_addr(", "__builtin_frame_address(",
         "uint8_t *sapo_malloc(",     "void sapo_free(",                "uintptr_t sapo_object_size(",
-        "uint8_t *sapo_new_memory(",
+        "uint8_t *sapo_new_memory(", "zig_f64 __floatunsidf(",         "double tan(",
     }) |name| {
         const at = std.mem.indexOf(u8, prelude, name) orelse return error.TestUnexpectedResult;
         const line_end = std.mem.indexOfScalarPos(u8, prelude, at, '\n').?;

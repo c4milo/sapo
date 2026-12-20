@@ -52,6 +52,14 @@
   report, and `__CPROVER_allocate` records none.
 - The driver also adds a body for each builtin of an address that CBMC lacks (§3). Each address
   is 0, as zig.h writes for a C compiler without the builtins (decision 27).
+- The driver also adds a body for each conversion of compiler-rt that zig.h calls (§3). Each body
+  is the C cast of its argument to the type of its result (decision 42, `rewrite_floats.zig`).
+  CBMC computes the cast as IEEE 754 does. A body is under the guards of zig.h for its types,
+  `zig_has_f<bits>` and `zig_has_int128`.
+- The driver also adds a body for `tan`, `tanf` and `tanl`, which CBMC lacks (§7). It gives NaN
+  for NaN and the infinities, 0 for 0, and a finite value for each other input (decision 42).
+- `sapo.any` refuses an 80-bit float at compile time, and an automatic set makes no argument of
+  one (§7, decision 42).
 - `sapo.allocator` calls the externs `sapo_malloc`, `sapo_free` and `sapo_object_size`. The
   driver adds a body for each: CBMC's `malloc`, its `free`, and `__CPROVER_OBJECT_SIZE`. CBMC's
   `malloc` can return null, and the body assumes that it does not. Each allocation fails when
@@ -194,6 +202,18 @@ each one. A Zig update must check each fact again.
 - A string literal is a line `static <type> __anon_<n> = {"<text>"};`.
 - An extern keeps its Zig name. An extern whose name starts with `__` takes the prefix `zig_e_`
   and an asm label that CBMC does not follow, so sapo's externs do not start with `__`.
+- zig.h calls a function of compiler-rt for each conversion between an integer and a float, and
+  for each cast between two float types. The names are `__fix<f><i>`, `__fixuns<f><i>`,
+  `__float<i><f>`, `__floatun<i><f>`, `__extend<f><f>2` and `__trunc<f><f>2`. `<f>` is `hf`,
+  `sf`, `df`, `xf` or `tf`, for 16, 32, 64, 80 or 128 bits. `<i>` is `si`, `di` or `ti`, for 32, 64
+  or 128 bits. An integer of 8 or 16 bits converts through the function of 32 bits. A cast between
+  an `f16` and an `f32` or an `f64` takes or gives the `f16` as `zig_compiler_rt_f16`.
+  CBMC has no body for any of them. Without sapo's bodies, the proofs of `examples/floats.zig` fail
+  at `[no-body]`, so the example pins the calls.
+- `@sin`, `@tan`, `@sqrt` and the other math builtins of an `f32` or an `f64` call the function of
+  libc, as `tan` and `tanf`. Those of an `f16`, an `f80` or an `f128` call a function of
+  compiler-rt, as `__sinh`, `__tanx` or `sqrtq`. `@rem` of a float calls `fmod`, and `@mod` of a
+  float is `lhs - floor(lhs / rhs) * rhs`.
 - `@returnAddress()` is `__builtin_extract_return_addr(__builtin_return_address(0))`, and
   `@frameAddress()` is `__builtin_frame_address(0)`, because `zig cc` has the builtins. CBMC has
   no body for the three builtins. `examples/memory.zig` pins this fact.
@@ -295,6 +315,20 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   digit after an octal escape in the `.i` file as an escape of its own, `"\003\064"`
   (`literals.zig`). [`examples/std_unicode.zig`](../examples/std_unicode.zig) holds a proof that
   fails without it.
+- CBMC 6.11.0 gives a `long double` 128 bits on x86-64, and computes it as an IEEE 754 binary128.
+  zig.h gives an `f80` the type `long double` there. So the bits of an x87 float are another value
+  under CBMC, and the x87 bits of 1.0 are not 1.0. On aarch64 zig.h has no type for an `f80`. It
+  calls compiler-rt for the arithmetic and the conversions of one, as `__addxf3` and
+  `__floatunsixf`, and CBMC has no body for them. So `sapo.any` makes no 80-bit float
+  (decision 42).
+- CBMC 6.11.0's library models `sqrt`, `floor`, `ceil`, `trunc`, `round`, `fabs`, `fmin`, `fmax` and
+  `fma` exactly. It models `sin` and `cos` by bounds alone. Each gives NaN for NaN and the
+  infinities, and a value from -1 to 1 for each other input. `sin(0)` is 0 and `cos(0)` is 1. It
+  models `exp`, `log`, `log2`, `log10` and `pow` by bounds alone, and `exp2` calls `pow`. A proof
+  that `@exp(0)` is 1 fails. The library has no `tan`.
+- CBMC 6.11.0's `fmod` gives 0.0 for 7 and 3, for 8.5 and 3, and for -8.5 and 3, also in C with no
+  Zig. So a check that reads `@rem` of a float can give a wrong verdict. sapo gives `fmod` no body
+  of its own.
 - The driver then runs `cbmc <file>.sapo_<name>.i --function sapo_<name> --arch <arch> --os linux
   --json-ui --trace --drop-unused-functions --memory-leak-check --object-bits <bits> --sat-solver
   <solver>`. CBMC reads
@@ -531,6 +565,13 @@ these checks prints no replay.
 - A value that the `sapo_any` of its type does not make, or that its `sapo_invariant` refuses
   (decision 32).
 - Threads, and a proof with an argument.
+- A NaN that `@intFromFloat` converts. Zig 0.16.0 writes no check of a NaN there, so the
+  conversion gives a value and no property fails.
+- An 80-bit float: `sapo.any` refuses one (§7).
+- The value of a function that CBMC models by bounds alone, and of `@rem` of a float (§7). A check
+  that reads such a value can fail on correct code.
+- A math builtin of an `f16` or an `f128`. CBMC has no body for its function, so a proof that
+  reaches one fails at `[no-body]` (§3).
 - A clause of a contract that writes memory. The clauses run in Zig, outside the function under
   the contract, so DFCC does not check their writes (§9).
 - A recursive function under a contract: DFCC refuses its recursive call as `[contract]`.

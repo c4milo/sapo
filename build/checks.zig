@@ -45,6 +45,7 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "type_invariant_signature", .error_text = "sapo: sapo_refused_test.CountsRule.sapo_invariant must be a function that takes a sapo_refused_test.CountsRule or a *const sapo_refused_test.CountsRule and gives a bool" },
     .{ .name = "new_slice_no_bits", .error_text = "sapo.any_new_slice: void has no bits, so it needs no memory" },
     .{ .name = "new_sentinel_slice_no_bits", .error_text = "sapo.any_new_sentinel_slice: void has no bits, so it needs no memory" },
+    .{ .name = "any_f80", .error_text = "sapo.any: no value of type f80: CBMC computes an 80-bit float as a binary128 on x86-64, and has no model of it on aarch64" },
 };
 
 /// An example file: the count of its proofs, and the line that the report writes for each failure
@@ -182,6 +183,21 @@ pub const feature_examples = [_]CheckedExample{
             "sapo: automatic_prefix_2_i16: PROVED in ",
         },
     },
+    // Conversions between integers and floats: CBMC computes each one as Zig does, and finds a
+    // value out of the bounds of the integer (decision 42).
+    .{
+        .file = "examples/floats.zig",
+        .proofs = 5,
+        .failed = 1,
+        .failures = &.{
+            "sapo: proof_percent_byte_checked: PROVED in ",
+            "examples/floats.zig:12:12: error: [float_to_int_out_of_bounds] integer part of floating point value out of bounds\n",
+            "    sapo.replay(proof_percent_byte, &.{ 0x4059000000000000 });",
+            "sapo: proof_u32_comes_back_through_f64: PROVED in ",
+            "examples/floats.zig:43:16: note: [assert] a u32 comes back through an f32\n",
+            "sapo: proof_tan_keeps_zero: PROVED in ",
+        },
+    },
     // Functions that a module names through declarations: the build follows each one to its
     // function, and the proof takes the name of the declaration (decision 41).
     .{
@@ -290,6 +306,7 @@ pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: 
     .{ .file = "examples/type_methods.zig", .test_name = "replay automatic_Counter_add", .panic = "panic: sapo: Counter.add breaks the invariant of argument 1" },
     .{ .file = "examples/generic.zig", .test_name = "replay automatic_last_u8", .panic = "panic: integer overflow" },
     .{ .file = "examples/aliases.zig", .test_name = "replay automatic_midpoint_u8", .panic = "panic: integer overflow" },
+    .{ .file = "examples/floats.zig", .test_name = "replay proof_percent_byte", .panic = "panic: integer part of floating point value out of bounds" },
 };
 
 /// The documents whose Zig blocks `tools/document_excerpts.zig` holds to the files they quote.
@@ -308,6 +325,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/automatic_contracts.zig",
     "examples/sentinel.zig",
     "examples/sentinel_strings.zig",
+    "examples/floats.zig",
     "examples/type_values_ranges.zig",
     "examples/type_methods.zig",
     "examples/type_methods_counters.zig",

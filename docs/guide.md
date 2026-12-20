@@ -13,6 +13,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Generic functions](#generic-functions)
 - [Functions named through declarations](#functions-named-through-declarations)
 - [Pointers with a sentinel](#pointers-with-a-sentinel)
+- [Floats](#floats)
 - [Stubs and contracts](#stubs-and-contracts)
 - [Contracts in a set](#contracts-in-a-set)
 - [Loop invariants](#loop-invariants)
@@ -623,6 +624,53 @@ pub const proof_length_counts_each_byte_options: sapo.Options = .{ .unwind = 6 }
 - The count of passes of `length` depends on an input. Without `.unwind`, CBMC did not end this
   proof in 600 s. A set gives each of its proofs an `.unwind` of 8.
 
+## Floats
+
+Zig's C backend calls a function of compiler-rt for each conversion between an integer and a float,
+and for each cast between two float types. CBMC has no body for them, so sapo gives each one the C
+cast as its body (decision 42). CBMC computes the cast as IEEE 754 does, so a proof gets the value
+that Zig gives. The example finds a factor that is too large
+([`examples/floats.zig`](../examples/floats.zig)):
+
+```zig
+/// The byte of a percent from 0 to 100. A NaN is not at least 0, so it gives 0: Zig 0.16.0's check
+/// of `@intFromFloat` does not catch a NaN. The slip: 100 times 2.56 is 256, which no `u8` holds.
+fn percent_byte(percent: f64) u8 {
+    if (!(percent >= 0)) return 0;
+    if (percent > 100) return 255;
+    return @intFromFloat(percent * 2.56);
+}
+```
+
+```text
+sapo: proof_percent_byte: FAILED in 0.34 s, 4 checks, 37 MiB
+examples/floats.zig:12:12: error: [float_to_int_out_of_bounds] integer part of floating point value out of bounds
+    input u64 = 4636737291354636288 (0x4059000000000000) at examples/floats.zig:28
+    in percent_byte at examples/floats.zig:12
+    in proof_percent_byte at examples/floats.zig:28
+```
+
+- The report gives the bits of a float input: `0x4059000000000000` is 100.0.
+- Zig 0.16.0's check of `@intFromFloat` does not catch a NaN. In Debug, `@intFromFloat` of a NaN
+  to a `u8` gave 0 natively and 255 in the C, with no panic. So compare a float with its range
+  before the conversion, as `!(percent >= 0)` does.
+- CBMC models `@sqrt`, `@floor`, `@ceil`, `@trunc`, `@round`, `@abs`, `@mod`, `@min`, `@max` and
+  `@mulAdd` exactly.
+- `@rem` of a float calls `fmod`, and CBMC 6.11.0's `fmod` gives a wrong value: 0 for 7 and 3,
+  where the remainder is 1. A check that reads the result of `@rem` of a float can fail on correct
+  code, and one that should fail can pass.
+- CBMC models `@sin`, `@cos`, `@exp`, `@exp2`, `@log`, `@log2` and `@log10` by bounds: each gives
+  any value between two bounds. sapo gives `@tan` bounds too: NaN for NaN and the infinities, 0
+  for 0, and a finite value for each other input. So a check that needs the value of one of these
+  can fail on correct code: a proof that `@exp(0)` is 1 fails. Run the replay test of such a
+  failure. It runs the code natively, and shows whether the failure is real.
+- `sapo.any` makes no value of an 80-bit float, as `f80` and `c_longdouble` on x86-64, and a set
+  skips a function with such a parameter. CBMC 6.11.0 computes such a float as a binary128 on
+  x86-64. On aarch64 it has no model of the arithmetic or the conversions of one, so a proof that
+  reaches them fails at `[no-body]`.
+- The math builtins of `f16` and `f128` call functions that CBMC has no body for, such as `__sinh`
+  and `sqrtq`. A proof that reaches one fails at `[no-body]`.
+
 ## Stubs and contracts
 
 A stub replaces a function in one proof. The other proofs of the file run the function as it is
@@ -1057,7 +1105,8 @@ zig build verify -- midpoint
 `sapo.any(T)` gives:
 
 - for a `bool`, an integer or a vector, each value;
-- for a float, each bit pattern, NaN and the infinities included;
+- for a float, each bit pattern, NaN and the infinities included, but for an 80-bit float, which
+  is a compile error (see [Floats](#floats));
 - for an exhaustive enum, each named value, and for a non-exhaustive enum, each value of its tag;
 - for a struct, any value in each field, and for a packed struct, any value of its backing integer;
 - for an array, any value in each element;

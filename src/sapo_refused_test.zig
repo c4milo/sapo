@@ -337,6 +337,14 @@ const cases = struct {
             _ = &proof_new;
         }
     };
+    pub const any_f80 = struct {
+        pub fn proof_wide() void {
+            _ = sapo.any(f80);
+        }
+        comptime {
+            _ = &proof_wide;
+        }
+    };
 };
 
 /// A type whose `sapo_any` takes an argument.

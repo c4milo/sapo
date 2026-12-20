@@ -2217,8 +2217,8 @@ What the build does:
 
 ## 42. Float conversions under CBMC (2026-12-19)
 
-**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Nothing
-of it is built yet.
+**Ruled** on 2026-12-19. The owner took the proposed answer of each of the four rulings. Built on
+2026-12-20, as "What the build does" at the end of this entry says.
 
 Zig 0.16.0's C backend writes each conversion between an integer and a float as a call of a
 function of compiler-rt. It also writes each cast between two float types as such a call. `zig.h`
@@ -2321,3 +2321,40 @@ The rulings asked:
    and the README's trusted base name each such function. They say that the replay test of a
    failure shows whether the failure is real. The alternative: the report also writes a note at
    each failure whose trace calls one of them.
+
+What the build does:
+
+- The prelude holds a body for each conversion and each cast that `zig.h` declares, 80 in all
+  (ruling 1). `rewrite_floats.zig` writes them at compile time, each under the guards of its
+  types in `zig.h`.
+- `sapo.any` of an 80-bit float is a compile error that gives the reason (ruling 2). That holds
+  for `f80`, and for `c_longdouble` on x86-64. An automatic set skips a function with such a
+  parameter, as `sapo makes no argument of type f80`.
+- `tan`, `tanf` and `tanl` give NaN for NaN and the infinities, and 0 for 0 (ruling 3). For each
+  other input they give a finite value, not any value: the tangent of a finite float is a finite
+  number. A first body that gave any value failed the census's proofs of `@tan`, at a check that
+  the result is not NaN.
+- The guide's section "Floats" and the README's trusted base name each function that CBMC models
+  by bounds. They say to run the replay test of a failure through one of them (ruling 4).
+- With the build, the census holds 85 proofs, since the proof that adds 1 to a `sapo.any(f80)`
+  no longer compiles. On x86-64 each of the 85 PROVED. On aarch64, 84 PROVED, and the proof of an
+  `f80` from a `u32` failed at `[no-body]` for `__floatunsixf`: `zig.h` has no type for an `f80`
+  there, so the prelude gives it no bodies.
+- The list above names `fmod` an exact model, and it is not. CBMC 6.11.0's `fmod` gives 0.0 for 7
+  and 3, for 8.5 and 3, and for -8.5 and 3, also in C with no Zig. The census's proofs of `@rem`
+  passed, since they check only that the result is not NaN. A proof that `@rem` of 7.0 and 3.0 is
+  1.0 fails. sapo gives `fmod` no body of its own, and the guide, the README and design §7 name the
+  fault.
+- Zig 0.16.0 writes no check of a NaN in `@intFromFloat`. Of a NaN to a `u8`, the native Debug
+  build gave 0 and the C gave 255, with no panic. So the first slip of the example, a NaN that
+  reached the conversion, PROVED. Design §11 lists the gap.
+- `examples/floats.zig` holds 5 proofs. `proof_percent_byte` fails at
+  `[float_to_int_out_of_bounds]` for the input 100.0, and its replay test stops with Zig's panic.
+  A `u32` comes back through an `f64`, and not through an `f32`, where 33726210 rounds to another
+  value. The tangent of 0 is 0.
+- The census's file of 86 proofs did not compile. Its manifest passed Zig's default quota of 1000
+  backward branches in `src/sapo_proofs.zig`, so the census holds its proofs in three files.
+- On 4 x86-64 cores, with an empty cache of results, three runs of `zig build examples` took 129.3 s
+  to 139.3 s. At the commit before the build, two runs took 122.7 s and 122.9 s. A first run there
+  took 170.1 s, since it also filled Zig's cache. The build adds 10 proofs, the 5 of
+  `examples/floats.zig` for each architecture, and a replay test.

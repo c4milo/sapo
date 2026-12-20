@@ -120,7 +120,8 @@ fn kind_of(comptime T: type) ?Kind {
 fn value_supported(comptime T: type) bool {
     if (sapo_type.has_any(T)) return true;
     return switch (@typeInfo(T)) {
-        .void, .bool, .int, .float, .@"enum" => true,
+        .void, .bool, .int, .@"enum" => true,
+        .float => |float| float.bits != sapo.x87_float_bits,
         .@"struct" => |info| info.backing_integer != null or fields_supported(info.fields),
         .array => |array| value_supported(array.child),
         .vector => |vector| value_supported(vector.child),
@@ -447,6 +448,12 @@ fn replay_measure() !void {
     const inputs = [_]u64{ 'a', 'b', 0, 'd', 3, 1, 0xffff, 3, 4, 4 };
     try testing.expectEqual(inputs.len, replay_taken(Set.proof("measure"), &inputs));
     try testing.expectEqual([3]usize{ 3, 0, 1 }, Terminated.seen);
+}
+
+test "the walk makes an argument of each float type but the 80-bit one" {
+    // CBMC computes an 80-bit float as another type, so a set skips its function (decision 42).
+    try testing.expectEqualStrings("sapo makes no argument of type f80", comptime refusal(fn (f80) void) orelse "");
+    try testing.expectEqualStrings("", comptime refusal(fn (f16, f32, f64, f128) void) orelse "");
 }
 
 test "a proof checks the rule of a mutable argument and of the result after the call" {

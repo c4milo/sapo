@@ -247,6 +247,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Vacuous proofs](docs/guide.md#vacuous-proofs) | Fails a proof when no input reaches one of its asserts, or the call of an automatic proof. | main |
 | [Contracts in a set](docs/guide.md#contracts-in-a-set) | Proves a function of an automatic set under its contract, so that a function with a precondition takes a proof. | main |
 | [Pointers with a sentinel](docs/guide.md#pointers-with-a-sentinel) | Gives an automatic proof and a hand proof a C string, or another `[:s]T` or `[*:s]T`. | main |
+| [Floats](docs/guide.md#floats) | Proves the conversions between integers and floats, and the casts between float types. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.
@@ -269,6 +270,8 @@ particular:
 - Two pointers compare by their addresses, as in Zig. CBMC puts each object at an address of its
   own, far from each other object, so a proof checks one layout of memory.
 - Inline assembly other than a barrier makes a proof fail where the proof reaches it.
+- `sapo.any` makes no value of an 80-bit float. Zig 0.16.0 has no check of a NaN in
+  `@intFromFloat`, so no property fails where a NaN is converted ([Floats](docs/guide.md#floats)).
 - A proof runs on one thread. sapo does not check code that runs on several threads.
 - A value that the `sapo_any` of its type does not make, or that its `sapo_invariant` refuses, is
   not checked.
@@ -290,7 +293,10 @@ report a failure that is not there. A proof trusts each one:
 - `zig cc`, which runs the preprocessor on the C of each proof and of CBMC's library.
 - sapo's library and driver. They give each input, write a property at each check, and read
   CBMC's result ([`docs/design.md`](docs/design.md) §1).
-- CBMC 6.11.0, with `goto-cc` and `goto-instrument`, and its SAT solver.
+- CBMC 6.11.0, with `goto-cc` and `goto-instrument`, and its SAT solver. Its library models `sin`,
+  `cos`, `exp`, `log` and the other functions that [Floats](docs/guide.md#floats) names by bounds
+  alone, and sapo models `tan` the same way. A check that reads the value of one can fail on
+  correct code, so run the replay test of such a failure.
 - The bundle that the build fetches when `PATH` holds no `cbmc`. `tools/cbmc_bundle.sh` builds it
   from pinned commits, and `build.zig.zon` pins it by its hash. A `cbmc` on `PATH` takes its place.
 - Your proof. Each `sapo.assume` removes inputs. Each `sapo.stub` replaces a function, and no proof
@@ -299,8 +305,9 @@ report a failure that is not there. A proof trusts each one:
 
 A trusted program can be wrong. CBMC 6.11.0 misreads a digit after an octal escape, so a proof of
 `std.unicode.utf8ValidateSlice` failed on a check that holds. The driver now writes each such digit
-as an escape of its own ([`docs/design.md`](docs/design.md) §7). A test pins each fact of the C
-that the driver reads (§3), and CI proves each example on three machines.
+as an escape of its own ([`docs/design.md`](docs/design.md) §7). CBMC 6.11.0's `fmod` also gives
+0 for 7 and 3, so a check that reads `@rem` of a float can give a wrong verdict. A test pins each
+fact of the C that the driver reads (§3), and CI proves each example on three machines.
 
 Three checks of your own lower what a verdict trusts:
 

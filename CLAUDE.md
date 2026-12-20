@@ -108,7 +108,9 @@ does not compile counts as neither.
   `refusals_compile.zig` runs the compiles within the limits of a run,
   `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
-  jumps, `rewrite.zig` writes the C that CBMC reads, `shapes.zig` runs `sapo shapes`, which
+  jumps, `rewrite.zig` writes the C that CBMC reads, `rewrite_floats.zig` gives the conversions
+  between integers and floats, the casts between float types and `tan` their bodies,
+  `shapes.zig` runs `sapo shapes`, which
   writes the shapes of the generic functions of each set's module, `shapes_resolve.zig` finds the
   file of each set's module and the function that a declaration names, `shapes_read.zig` reads the parameters of its generic functions,
   `c_text.zig` reads functions and statements from the C, `loops.zig` finds a function's loops
@@ -141,9 +143,10 @@ does not compile counts as neither.
   `examples/vacuous.zig` shows vacuous proofs, with the module `examples/vacuous_levels.zig`,
   `examples/automatic_contracts.zig` shows contracts in a set, with the module
   `examples/automatic_contracts_buffers.zig`, `examples/sentinel.zig` shows pointers with a
-  sentinel, with the module `examples/sentinel_strings.zig`, and `examples/aliases.zig` shows
+  sentinel, with the module `examples/sentinel_strings.zig`, `examples/aliases.zig` shows
   functions that a module names through declarations, with the modules
-  `examples/aliases_names.zig` and `examples/aliases_parts.zig`.
+  `examples/aliases_names.zig` and `examples/aliases_parts.zig`, and `examples/floats.zig` shows
+  conversions between integers and floats.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
