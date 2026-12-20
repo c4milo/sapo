@@ -81,7 +81,7 @@ does not compile counts as neither.
 
 - `src/sapo.zig`: the library a proof imports. `sapo_replay.zig` replays a failure natively,
   `sapo_proofs.zig` writes the manifest and exports the proofs, `sapo_contract.zig` holds stubs and
-  contracts, `sapo_invariant.zig` holds loop invariants, `sapo_check.zig` names the C symbol of a
+  contracts, `sapo_invariant.zig` holds loop invariants and their `.decreases`, `sapo_check.zig` names the C symbol of a
   check, `sapo_allocator.zig` holds `sapo.allocator`, `sapo_automatic.zig` makes the
   automatic proofs of a module's public functions, `sapo_automatic_walk.zig` finds those
   functions and the functions of the module's types that state a rule,
@@ -118,7 +118,8 @@ does not compile counts as neither.
   writes the shapes of the generic functions of each set's module, `shapes_resolve.zig` finds the
   file of each set's module and the function that a declaration names, `shapes_read.zig` reads the parameters of its generic functions,
   `c_text.zig` reads functions and statements from the C, `loops.zig` finds a function's loops
-  and the locals they write, `purity.zig` checks that `holds` writes only its own locals, `invariants.zig` makes the loop contracts and
+  and the locals they write, `purity.zig` checks that `holds` and `.decreases` write only their own locals, `invariants.zig` makes the loop contracts,
+  `invariants_decreases.zig` writes the expression of a `.decreases`, and
   `invariants_json.zig` writes them, `contract_check.zig` writes the C contract of a function,
   `preprocess.zig` writes the `gcc` that runs `zig cc` and reads the C of a proof with it,
   `literals.zig` writes each digit after an octal escape as an escape, which CBMC misreads,
@@ -155,8 +156,9 @@ does not compile counts as neither.
   conversions between integers and floats, and float inputs in the report,
   `examples/inputs.zig` shows integer inputs in their own type in the report,
   `examples/remainder.zig` shows `@rem` of a float with its exact value,
-  `examples/composite.zig` shows composite inputs as Zig values in the report, and
-  `examples/composite_kinds.zig` shows an input of each composite kind.
+  `examples/composite.zig` shows composite inputs as Zig values in the report,
+  `examples/composite_kinds.zig` shows an input of each composite kind, and
+  `examples/loop_termination.zig` shows loops that end, by `.decreases`.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

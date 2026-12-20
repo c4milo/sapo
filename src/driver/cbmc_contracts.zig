@@ -6,10 +6,10 @@
 //! 2. `goto-cc --target=<architecture>-linux-gnu` compiles that C to a goto program. The target
 //!    gives the goto program that architecture: `char` is signed on x86-64 and unsigned on
 //!    aarch64. CBMC reads the architecture from a goto program, not from its own `--arch`.
-//! 3. `goto-instrument --function-inline` inlines each call that a function `holds` makes, one
-//!    function `holds` in each step. DFCC gives a function that the proof calls a parameter for its write
-//!    set, and the call of `holds` in a contract cannot pass one. Without this step, a call
-//!    from `holds` to such a function gets a nondeterministic write set.
+//! 3. `goto-instrument --function-inline` inlines each call that a function `holds` or a
+//!    `.decreases` makes, one function in each step. DFCC gives a function that the proof calls a
+//!    parameter for its write set, and the call of `holds` in a contract cannot pass one. Without
+//!    this step, a call from `holds` to such a function gets a nondeterministic write set.
 //! 4. `goto-instrument --dfcc` puts the contracts on their loops, and checks each write of a loop
 //!    against the places of its contract. `--enforce-contract` checks each write of the function
 //!    of a contract against its places. Each static variable keeps its first value.
@@ -39,6 +39,8 @@ pub const static_none = "^$";
 
 /// The check that the report gives a failed property of a loop invariant.
 pub const loop_invariant_check = checks.loop_invariant_check;
+/// The check that the report gives a `.decreases` that does not fall on a pass (decision 47).
+pub const loop_decreases_check = checks.loop_decreases_check;
 /// The check that the report gives a write that a contract does not allow.
 pub const modifies_check = "modifies";
 /// The check that the report gives a proof that DFCC cannot check against its contract.
@@ -50,6 +52,7 @@ const named_classes = [_]struct { class: []const u8, check: []const u8, message:
     .{ .class = "loop_invariant_base", .check = loop_invariant_check, .message = "the loop invariant does not hold when the loop starts" },
     .{ .class = "loop_invariant_step", .check = loop_invariant_check, .message = "a pass of the loop breaks the loop invariant" },
     .{ .class = "loop_step_unwinding", .check = loop_invariant_check, .message = "CBMC did not unwind the pass of the loop that checks the loop invariant" },
+    .{ .class = "loop_decreases", .check = loop_decreases_check, .message = "a pass of the loop does not lower its decreases value" },
     .{ .class = "assigns", .check = modifies_check, .message = "the code writes memory that modifies does not name" },
     .{ .class = "loop_assigns", .check = modifies_check, .message = "the loop may write memory that its function may not write" },
     .{ .class = "single_top_level_call", .check = contract_check, .message = "the proof calls the function under its contract more than once; check one call in each proof" },
@@ -115,7 +118,7 @@ pub fn run(arena: Allocator, io: Io, options: cbmc.Options) cbmc.RunError!cbmc.O
     const preprocessed_path = try preprocess.write(&steps, declaration) orelse return steps.failed();
     _ = try steps.run(&compile_argv(options, preprocessed_path, goto_path), true) orelse
         return steps.failed();
-    const contracted_path = try inline_holds(&steps, goto_path, inlined_path) orelse return steps.failed();
+    const contracted_path = try inline_clauses(&steps, goto_path, inlined_path) orelse return steps.failed();
     if (options.contracts.len > 0) {
         try Io.Dir.cwd().writeFile(io, .{ .sub_path = contracts_path, .data = try invariants_json.json(arena, options.contracts) });
     }
@@ -164,28 +167,36 @@ fn compile_argv(options: cbmc.Options, in_path: []const u8, out_path: []const u8
     return .{ options.goto_cc, options.architecture.goto_cc_target(), "--function", options.entry, in_path, "-o", out_path };
 }
 
-/// Inlines the calls of each function `holds` of the contracts, one function in each step. The
+/// Inlines the calls of each function of the contracts' clauses, one function in each step. The
 /// steps write `goto_path` and `inlined_path` in turn. Returns the path of the last one, or null
 /// when a step fails.
-fn inline_holds(steps: *cbmc_steps.Steps, goto_path: []const u8, inlined_path: []const u8) cbmc.RunError!?[]const u8 {
-    const contracts = steps.options.contracts;
+fn inline_clauses(steps: *cbmc_steps.Steps, goto_path: []const u8, inlined_path: []const u8) cbmc.RunError!?[]const u8 {
     var from = goto_path;
     var to = inlined_path;
-    for (contracts, 0..) |contract, index| {
-        if (!first_holds(contracts, index)) continue;
-        _ = try steps.run(&.{ steps.options.goto_instrument, "--function-inline", contract.holds, from, to }, true) orelse
+    for (try clause_functions(steps.arena, steps.options.contracts)) |function| {
+        _ = try steps.run(&.{ steps.options.goto_instrument, "--function-inline", function, from, to }, true) orelse
             return null;
         std.mem.swap([]const u8, &from, &to);
     }
     return from;
 }
 
-/// Whether contract `index` is the first of `contracts` with its function `holds`.
-fn first_holds(contracts: []const invariants.Contract, index: usize) bool {
-    for (contracts[0..index]) |earlier| {
-        if (std.mem.eql(u8, earlier.holds, contracts[index].holds)) return false;
+/// The C functions that the clauses of `contracts` call, each once: each `holds`, and each
+/// `.decreases` (decision 47).
+fn clause_functions(arena: Allocator, contracts: []const invariants.Contract) Allocator.Error![]const []const u8 {
+    var functions: std.ArrayList([]const u8) = .empty;
+    for (contracts) |contract| {
+        try append_new(arena, &functions, contract.holds);
+        if (contract.decreases) |decreases| try append_new(arena, &functions, decreases.function);
     }
-    return true;
+    return functions.items;
+}
+
+fn append_new(arena: Allocator, functions: *std.ArrayList([]const u8), function: []const u8) Allocator.Error!void {
+    for (functions.items) |known| {
+        if (std.mem.eql(u8, known, function)) return;
+    }
+    try functions.append(arena, function);
 }
 
 // Tests.
@@ -197,6 +208,10 @@ test "rename gives each property of DFCC a check and a message of sapo" {
     rename(&property);
     try testing.expectEqualStrings("loop_invariant", property.check);
     try testing.expectEqualStrings("a pass of the loop breaks the loop invariant", property.message);
+    property.check = "loop_decreases";
+    rename(&property);
+    try testing.expectEqualStrings(loop_decreases_check, property.check);
+    try testing.expectEqualStrings("a pass of the loop does not lower its decreases value", property.message);
     property.check = "assigns";
     rename(&property);
     try testing.expectEqualStrings(modifies_check, property.check);
@@ -207,6 +222,21 @@ test "rename gives each property of DFCC a check and a message of sapo" {
     property.id = "__CPROVER_contracts_write_set_check_assigns_clause_inclusion.unwind.0";
     rename(&property);
     try testing.expectEqualStrings(modifies_check, property.check);
+}
+
+test "clause_functions names each holds and each decreases once, in their order" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const contracts = [_]invariants.Contract{
+        .{ .function = "f", .holds = "h", .goto_id = 0, .invariant = "", .assigns = "", .symbol_map = "", .targets = 0, .decreases = .{ .function = "d", .expression = "" } },
+        .{ .function = "f", .holds = "k", .goto_id = 1, .invariant = "", .assigns = "", .symbol_map = "", .targets = 0 },
+        .{ .function = "g", .holds = "h", .goto_id = 0, .invariant = "", .assigns = "", .symbol_map = "", .targets = 0, .decreases = .{ .function = "d", .expression = "" } },
+    };
+    const functions = try clause_functions(arena_state.allocator(), &contracts);
+    try testing.expectEqual(3, functions.len);
+    try testing.expectEqualStrings("h", functions[0]);
+    try testing.expectEqualStrings("d", functions[1]);
+    try testing.expectEqualStrings("k", functions[2]);
 }
 
 test "suite_program finds goto-cc beside the cbmc that the arguments name" {
@@ -248,16 +278,6 @@ test "instrument_argv checks the function of a contract against its C contract" 
     }, "p.json", "p.goto", "p.contracts.goto");
     try testing.expectEqualStrings("goto-instrument --dfcc sapo_proof_a --nondet-static-matching ^$ " ++
         "--enforce-contract p_fill__4/sapo_contract_proof_a p.goto p.contracts.goto", try std.mem.join(arena, " ", arguments));
-}
-
-test "first_holds marks each function holds once" {
-    const contract: invariants.Contract = .{ .function = "f", .holds = "h", .goto_id = 0, .invariant = "", .assigns = "", .symbol_map = "", .targets = 0 };
-    var other = contract;
-    other.holds = "k";
-    const contracts = [_]invariants.Contract{ contract, other, contract };
-    try testing.expect(first_holds(&contracts, 0));
-    try testing.expect(first_holds(&contracts, 1));
-    try testing.expect(!first_holds(&contracts, 2));
 }
 
 test "compile_argv gives goto-cc the architecture of the C, not the host's" {

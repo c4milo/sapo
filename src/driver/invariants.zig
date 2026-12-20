@@ -9,6 +9,7 @@ const Allocator = std.mem.Allocator;
 const c_text = @import("c_text.zig");
 const loops = @import("loops.zig");
 const purity = @import("purity.zig");
+const invariants_decreases = @import("invariants_decreases.zig");
 const stubs = @import("stubs.zig");
 const manifest = @import("manifest.zig");
 const Locator = @import("locate.zig").Locator;
@@ -36,6 +37,8 @@ pub const Contract = struct {
     symbol_map: []const u8,
     /// The count of places in `assigns`.
     targets: u32,
+    /// The decreases clause of the loop, or null when the proof does not check that the loop ends.
+    decreases: ?invariants_decreases.Decreases = null,
 };
 
 pub const Error = error{InvariantRefused} || Allocator.Error;
@@ -129,6 +132,7 @@ const Builder = struct {
             try symbols.add(place);
         }
         const assigns = try builder.assigns_of(invariant.modifies, &symbols);
+        const decreases = if (invariant.decreases) |fields| try builder.decreases_of(fields, arguments.items) else null;
         return .{
             .function = function_name,
             .holds = holds_name,
@@ -137,7 +141,18 @@ const Builder = struct {
             .assigns = assigns,
             .symbol_map = symbols.text.items,
             .targets = @intCast(builder.written.len + invariant.modifies.len),
+            .decreases = decreases,
         };
+    }
+
+    /// The decreases clause of the invariant, which calls its `.decreases` with `arguments`.
+    /// Refuses a `.decreases` that writes memory, as `check_holds` refuses a `holds` that does.
+    fn decreases_of(builder: *const Builder, fields: u32, arguments: []const u8) Error!invariants_decreases.Decreases {
+        const name = try builder.pointee(invariants_decreases.prefix, builder.index);
+        if (try purity.check(builder.arena, builder.text, name)) |impurity| {
+            return builder.refuse("decreases {s} in {s}: {s}", .{ impurity.reason, impurity.function, impurity.statement });
+        }
+        return .{ .function = name, .expression = try invariants_decreases.expression(builder.arena, name, arguments, fields) };
     }
 
     /// The C name of the function that the exported pointer `<prefix><proof>_<index>` points at.
@@ -323,6 +338,10 @@ fn contracts_of(arena: Allocator, text: []const u8, values: []const []const u8, 
         .{ .loop = 0, .values = values, .modifies = modifies },
     } };
     return of_proof(arena, text, &locator, proof, refusal);
+}
+
+test {
+    _ = invariants_decreases;
 }
 
 test "of_proof makes the contract of a loop from its invariant" {

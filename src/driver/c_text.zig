@@ -222,6 +222,37 @@ pub fn local_of_place(place: []const u8) ?[]const u8 {
     return name;
 }
 
+/// The local pointer that `place` writes through, when `place` is the memory behind it or a part
+/// of that memory: `t1` for `(*t1)`, `(*t1).f0` or `t1->len`.
+pub fn pointer_of_place(place: []const u8) ?[]const u8 {
+    const star = std.mem.startsWith(u8, place, "(*");
+    const start: usize = if (star) 2 else 0;
+    const end = identifier_end(place, start);
+    if (!is_local_name(place[start..end])) return null;
+    const after = if (star) after_parenthesis(place[end..]) else after_field(place[end..]);
+    var rest = after orelse return null;
+    while (rest.len > 0) rest = rest[accessor_len(rest) orelse return null ..];
+    return place[start..end];
+}
+
+fn identifier_end(text: []const u8, start: usize) usize {
+    var end = start;
+    while (end < text.len and is_identifier_byte(text[end])) end += 1;
+    return end;
+}
+
+/// The text after the `)` that starts `text`, or null.
+fn after_parenthesis(text: []const u8) ?[]const u8 {
+    return if (std.mem.startsWith(u8, text, ")")) text[1..] else null;
+}
+
+/// The text after the `->len` that starts `text`, or null.
+fn after_field(text: []const u8) ?[]const u8 {
+    if (!std.mem.startsWith(u8, text, "->")) return null;
+    const end = identifier_end(text, 2);
+    return if (end == 2) null else text[end..];
+}
+
 /// The length of the accessor that starts `rest`, `.f0` or `.array[t4]`, or null for another
 /// one, such as `->len` or `[0]`.
 fn accessor_len(rest: []const u8) ?usize {
@@ -402,6 +433,20 @@ test "local_of_place names a local and its parts, and not memory behind a pointe
     try testing.expectEqual(null, local_of_place("(*t2)"));
     try testing.expectEqual(null, local_of_place("a0"));
     try testing.expectEqual(null, local_of_place("lib_count__12"));
+}
+
+test "pointer_of_place names the local pointer of memory behind it, and nothing else" {
+    try testing.expectEqualStrings("t1", pointer_of_place("(*t1)").?);
+    try testing.expectEqualStrings("t1", pointer_of_place("(*t1).f0.array[t4]").?);
+    try testing.expectEqualStrings("t1", pointer_of_place("t1->len").?);
+    try testing.expectEqualStrings("t1", pointer_of_place("t1->ptr.f1").?);
+    try testing.expectEqual(null, pointer_of_place("t1"));
+    try testing.expectEqual(null, pointer_of_place("t1->"));
+    try testing.expectEqual(null, pointer_of_place("t1[0]"));
+    try testing.expectEqual(null, pointer_of_place("(*t1)[0]"));
+    try testing.expectEqual(null, pointer_of_place("(*a0)"));
+    try testing.expectEqual(null, pointer_of_place("(*t1.f0)"));
+    try testing.expectEqual(null, pointer_of_place("lib_count__12->len"));
 }
 
 test "the iterators give each address, each call, and each statement outside strings" {

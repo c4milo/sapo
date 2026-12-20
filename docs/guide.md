@@ -131,8 +131,8 @@ The report names each check that fails:
   double free, at the innermost call outside sapo and Zig's standard library. Each input `bool`
   of the allocator is at that line too, and it is `TRUE` where the allocation fails.
 - `requires`, `ensures`, `modifies` and `contract` come from a contract.
-- `loop_invariant` comes from a loop invariant, and `type_invariant` from the rule of a type that
-  a call breaks in an automatic proof.
+- `loop_invariant` and `loop_decreases` come from a loop invariant, and `type_invariant` from the
+  rule of a type that a call breaks in an automatic proof.
 - `reach` is a `sapo.assert`, or the call of an automatic proof, that no input reaches. It makes
   the proof [vacuous](#vacuous-proofs).
 - Each other name is a check of CBMC's own, such as `pointer_dereference`.
@@ -1001,11 +1001,51 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
   its own locals and that memory. Each other write fails as `[modifies]`.
 - `holds` may write only its own locals. sapo checks its C, and stops with exit status 2 when it
   writes other memory.
+- `.decreases` names a function that shows that the loop ends. The next section tells how.
 - A loop inside a loop with an invariant needs an invariant of its own.
 
 A failed invariant prints `[loop_invariant]` at the line of the loop. A proof with loop invariants or a
 contract takes 12 object bits by default, because CBMC's checks of `modifies` cost about twice as
 much with each bit. Set `.object_bits` when a proof needs more than 4096 objects.
+
+### Loop termination
+
+A loop invariant shows what holds when the loop ends. It does not show that the loop ends. The
+option `.decreases` names a function that gives a value. CBMC checks that each pass of the loop
+lowers that value, so the loop ends (decision 47).
+
+In [`examples/loop_termination.zig`](../examples/loop_termination.zig), one loop counts the cells
+of a grid. When a row ends, `cell` goes back to 0, so `cells - cell` rises. The pair of the rows
+left and the cells left in the row falls on each pass:
+
+```zig
+fn grid_falls(row: u32, cell: u32, rows: u32, total: u64) struct { u32, u32 } {
+    _ = total;
+    return .{ rows - row, cells - cell };
+}
+
+/// The same pair in the other order, which rises when a row ends.
+fn grid_falls_by_cell(row: u32, cell: u32, rows: u32, total: u64) struct { u32, u32 } {
+    _ = total;
+    return .{ cells - cell, rows - row };
+}
+
+pub const proof_count_grid_ends_options: sapo.Options = .{ .loop_invariants = &.{
+    sapo.loop_invariant(count_grid, grid_holds, .{ .values = &.{ "row", "cell", "rows", "total" }, .decreases = grid_falls }),
+} };
+```
+
+- The function takes the values of `holds`, in the same order and of the same types.
+- It gives an unsigned integer, or a tuple of 1 to 8 unsigned integers. CBMC compares two tuples
+  by their first fields, and by the next fields when those are equal.
+- sapo refuses a signed value at compile time. CBMC checks only that the value falls, and a signed
+  value can fall forever. An unsigned value cannot fall below 0, so the loop ends.
+- The function may write only its own locals, as `holds` may.
+- A pass that does not lower the value fails as `[loop_decreases]` at the line of the loop. With
+  `grid_falls_by_cell`, the pass that ends a row fails.
+
+Without `.decreases`, a proof with a loop invariant shows what the loop keeps on each pass. It
+does not show that the loop ends.
 
 ## Vacuous proofs
 
@@ -1239,7 +1279,7 @@ zig build verify -- midpoint
 | `sapo.replay(proof, values)` | Runs a proof natively with the values of a failure. |
 | `sapo.stub(original, replacement)` | Makes a proof call `replacement` in place of `original`. |
 | `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old` and `ensures`. It gives `check`, `checked` and `stub`. |
-| `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values` and `.modifies`. |
+| `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values`, `.modifies` and `.decreases`. |
 | `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, and of each type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |
 | `sapo.AutomaticOptions` | The options of a set of automatic proofs. |
 | `sapo.FunctionTypes` | An entry of `.types_of`: the path of a generic function and its types. See [Generic functions](#generic-functions). |

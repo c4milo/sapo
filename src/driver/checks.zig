@@ -60,6 +60,8 @@ pub const requires_check = "requires";
 pub const ensures_check = "ensures";
 /// The check name of a loop invariant that does not hold (decision 21).
 pub const loop_invariant_check = "loop_invariant";
+/// The check name of a loop's `.decreases` that does not fall on a pass (decision 47).
+pub const loop_decreases_check = "loop_decreases";
 /// The check name of the rule of a type that a call breaks in an automatic proof (decision 32).
 pub const type_invariant_check = "type_invariant";
 /// The check name of a reach check before a `sapo.assert`: an assertion of false, which fails when

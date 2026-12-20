@@ -58,6 +58,26 @@ fn index_of(index: u8) u8 {
 
 const count_invariant = sapo.loop_invariant(count, small, .{ .values = &.{"index"} });
 
+fn falls_signed(index: u8) i16 {
+    return 100 - @as(i16, index);
+}
+
+fn falls_wide(index: u16) u16 {
+    return 100 - index;
+}
+
+fn falls_long(index: u8) struct { u8, u8, u8, u8, u8, u8, u8, u8, u8 } {
+    return .{index} ** 9;
+}
+
+fn falls_pair_signed(index: u8) struct { u8, i8 } {
+    return .{ 100 - index, 0 };
+}
+
+fn falls_generic(index: anytype) u8 {
+    return 100 - index;
+}
+
 /// A module of one function, for the cases of automatic proofs.
 const Module = struct {
     pub fn doubled(value: u8) u8 {
@@ -193,6 +213,62 @@ const cases = struct {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
             sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .modifies = &.{ "m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12", "m13", "m14", "m15", "m16" } }),
+        } };
+    };
+
+    pub const decreases_signed = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .decreases = falls_signed }),
+        } };
+    };
+
+    pub const decreases_tuple_signed = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .decreases = falls_pair_signed }),
+        } };
+    };
+
+    pub const decreases_count = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .decreases = below }),
+        } };
+    };
+
+    pub const decreases_type = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .decreases = falls_wide }),
+        } };
+    };
+
+    pub const decreases_long = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .decreases = falls_long }),
+        } };
+    };
+
+    pub const decreases_generic = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .decreases = falls_generic }),
+        } };
+    };
+
+    pub const decreases_not_function = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .decreases = 100 }),
+        } };
+    };
+
+    pub const invariant_option = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
+            sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .decrease = falls_wide }),
         } };
     };
 

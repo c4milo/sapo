@@ -250,6 +250,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Floats](docs/guide.md#floats) | Proves the conversions between integers and floats, the casts between float types, and `@rem` of a float with its exact value. The report gives the value of each float input. | main |
 | [Inputs of a failure](docs/guide.md#inputs-of-a-failure) | Gives each input of a failure in its own type, as `input i32 = -1 (0xffffffff)`, with the bits of its width. | main |
 | [Composite inputs](docs/guide.md#composite-inputs) | Gives an input of a struct, an array, a slice, an optional, an error union, an enum or a union as one Zig value, as `.{ .x = -5, .y = 7 }` or `"GET"`. | main |
+| [Loop termination](docs/guide.md#loop-termination) | Proves that a loop ends, from a value that each pass lowers: an unsigned integer, or a tuple of them. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.

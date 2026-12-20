@@ -20,6 +20,9 @@ pub const stub_replacement_prefix = "sapo_stub_replacement_";
 pub const invariant_function_prefix = "sapo_invariant_function_";
 /// The prefix of the C name of each exported pointer to the `holds` of a loop invariant.
 pub const invariant_holds_prefix = "sapo_invariant_holds_";
+/// The prefix of the C name of each exported pointer to the `.decreases` of a loop invariant
+/// (decision 47).
+pub const invariant_decreases_prefix = "sapo_invariant_decreases_";
 /// The prefix of the C name of the exported pointer to the function under the contract that a
 /// proof checks: `sapo_contract_function_<proof>` (decision 22).
 pub const contract_function_prefix = "sapo_contract_function_";
@@ -143,13 +146,15 @@ fn check_limits(comptime name: []const u8, comptime options: sapo.Options) void 
     }
 }
 
-/// The loop invariants of a proof as the manifest writes them: for each one, its loop, its values
-/// and the memory it modifies, joined by `/`, and the invariants joined by `;`.
+/// The loop invariants of a proof as the manifest writes them: for each one, its loop, its values,
+/// the memory it modifies and its decreases, joined by `/`, and the invariants joined by `;`. The
+/// decreases is empty for none, 0 for an unsigned integer, and else the fields of its tuple.
 fn invariants_text(comptime invariants: []const sapo.LoopInvariant) []const u8 {
     var text: []const u8 = "";
     for (invariants, 0..) |invariant, index| {
         const separator = if (index == 0) "" else ";";
-        text = text ++ std.fmt.comptimePrint("{s}{d}/{s}/{s}", .{ separator, invariant.loop, joined(invariant.values), joined(invariant.modifies) });
+        const decreases = if (invariant.decreases == null) "" else std.fmt.comptimePrint("{d}", .{invariant.decreases_fields});
+        text = text ++ std.fmt.comptimePrint("{s}{d}/{s}/{s}/{s}", .{ separator, invariant.loop, joined(invariant.values), joined(invariant.modifies), decreases });
     }
     return text;
 }
@@ -263,7 +268,19 @@ fn export_invariants(comptime name: []const u8, comptime invariants: []const sap
         };
         @export(&Pointers.function, .{ .name = invariant_function_prefix ++ Pointers.export_suffix });
         @export(&Pointers.holds, .{ .name = invariant_holds_prefix ++ Pointers.export_suffix });
+        if (invariant.decreases) |decreases| export_decreases(suffix, decreases);
     }
+}
+
+/// Exports a pointer to the `.decreases` of a loop invariant. The struct holds the suffix, so that
+/// two proofs with one `.decreases` get a struct each: Zig makes one struct of the two otherwise,
+/// and exports its pointer under both names as one symbol.
+fn export_decreases(comptime suffix: []const u8, comptime decreases: *const anyopaque) void {
+    const Pointer = struct {
+        const export_suffix = suffix;
+        const function: *const anyopaque = decreases;
+    };
+    @export(&Pointer.function, .{ .name = invariant_decreases_prefix ++ Pointer.export_suffix });
 }
 
 /// The container whose `proof_` functions are the proofs of `File`: its `pub const proofs` when
@@ -363,16 +380,27 @@ fn count_holds(index: u32, n: u32, total: u32) bool {
     return index <= n and total == index;
 }
 
-test "manifest writes the loop, the values and the memory of each loop invariant" {
+fn count_falls(index: u32, n: u32, total: u32) u32 {
+    _ = total;
+    return n - index;
+}
+
+fn count_falls_pair(index: u32, n: u32, total: u32) struct { u32, u32 } {
+    return .{ n - index, total };
+}
+
+test "manifest writes the loop, the values, the memory and the decreases of each loop invariant" {
     const Proofs = struct {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{
             sapo.loop_invariant(count, count_holds, .{ .values = &.{ "index", "n", "total" } }),
             sapo.loop_invariant(count, count_holds, .{ .loop = 2, .values = &.{ "a", "b", "c" }, .modifies = &.{ "out", "rest" } }),
+            sapo.loop_invariant(count, count_holds, .{ .loop = 1, .values = &.{ "a", "b", "c" }, .decreases = count_falls }),
+            sapo.loop_invariant(count, count_holds, .{ .loop = 3, .values = &.{ "a", "b", "c" }, .decreases = count_falls_pair }),
         } };
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=null should_fail=false reach_checks=true solver=null memory_mib=null object_bits=null stubs=0 invariants=0/index,n,total/;2/a,b,c/out,rest contract=null namespace=\n",
+        "proof_a unwind=null should_fail=false reach_checks=true solver=null memory_mib=null object_bits=null stubs=0 invariants=0/index,n,total//;2/a,b,c/out,rest/;1/a,b,c//0;3/a,b,c//2 contract=null namespace=\n",
         comptime manifest(Proofs),
     );
 }

@@ -252,6 +252,10 @@ each one. A Zig update must check each fact again.
   two. Each operand is a local or a parameter of a pointer type, or a cast to a pointer type, as
   in `(void*)t11`.
 - A vector is a struct with one field, `array`, so one vector assigns to another in C.
+- A tuple is a struct whose fields are `f0`, `f1` and on, in order. A function that gives a tuple
+  writes each field through a local pointer: `t1 = (uint32_t *)&t0.f0;`, then `(*t1) = t2;`.
+  `examples/loop_termination.zig` pins both facts: the `.decreases` of a tuple names `f0` and
+  `f1`, and the check of its C accepts the write through `t1` (§10).
 - An `asm` is one line: `__asm`, ` volatile` when it is volatile, then `(<template>: <outputs>:
   <inputs>: <clobbers>);`, where the statement can end after any section.
 - An integer type whose width is not a power of two, such as `u7`, cannot cross an extern call.
@@ -555,22 +559,32 @@ that a proof has checked (decision 15).
 
 A loop invariant lets CBMC prove a loop for every count of passes (decision 21).
 
-- `sapo.loop_invariant(function, holds, .{ .loop, .values, .modifies })` gives a
+- `sapo.loop_invariant(function, holds, .{ .loop, .values, .modifies, .decreases })` gives a
   `sapo.LoopInvariant`, and a proof lists them in `.loop_invariants`. The proof root exports two
   pointers for each one, `sapo_invariant_function_<proof>_<i>` and
-  `sapo_invariant_holds_<proof>_<i>`, and the manifest gives its loop, values and `.modifies`.
+  `sapo_invariant_holds_<proof>_<i>`, and a third, `sapo_invariant_decreases_<proof>_<i>`, for a
+  `.decreases`. The manifest gives its loop, values and `.modifies`, and the fields of its
+  `.decreases`: 0 for an unsigned integer, the count of a tuple's fields, or nothing for none.
 - The driver reads the C names of the two functions from the pointers. `.loop` k names the label
   `zig_loop_<n>` that comes k-th in the function. CBMC numbers the loops of a function in the order
   of their gotos back, so an inner loop comes before the loop that holds it.
 - A value is a parameter, by its position among the parameters that the C keeps, or a `var` or a
   `const` that the function declares before the loop (§3). The driver refuses a `const` whose local
   the loop writes. The C type of each value must be the C type of the parameter of `holds`.
-- The driver reads the C of `holds`, and of each function that it calls. Each one may write only
-  its own locals, and may not call through a pointer or use an atomic. Otherwise the run stops
-  with exit status 2.
+- The driver reads the C of `holds` and of `.decreases`, and of each function that they call.
+  Each one may write only its own locals, and may not call through a pointer or use an atomic.
+  Otherwise the run stops with exit status 2. A write through a local pointer counts as a write of
+  a local when each assignment of the pointer gives it the address of a local, at least one does,
+  and no statement takes the pointer's own address (decision 47). A function that gives a tuple
+  writes its fields that way (§3).
 - The contract's `assigns` holds each local that the loop writes, and
   `__CPROVER_object_whole(<value>.ptr)` for each slice of `.modifies`, or
   `__CPROVER_object_whole(<value>)` for each pointer. Its invariant is `<holds>(<values>) != 0`.
+- A contract with a `.decreases` has `decreases`: `<decreases>(<values>)` for an unsigned integer,
+  and `<decreases>(<values>).f0, <decreases>(<values>).f1` and on for a tuple. CBMC compares two
+  lists of values field by field, from the first, and checks that each pass lowers the list. It
+  checks only that the value falls. A value of `-(long long)t1` fell below 0 in a spike and passed,
+  so `sapo.loop_invariant` refuses a signed value at compile time.
 - The driver refuses a loop with an invariant that holds a loop with none: CBMC cannot unwind a
   loop inside a loop contract.
 
@@ -583,7 +597,7 @@ proof's memory limit and its time limit:
    program. CBMC takes the architecture of a goto program from the program, and goto-cc takes the
    host's unless `--target` names another.
 3. `goto-instrument --function-inline <holds>` inlines each call that `holds` makes, once for each
-   function `holds` of a loop invariant. CBMC's DFCC gives each function that the proof calls a
+   function `holds` or `.decreases` of a loop invariant. CBMC's DFCC gives each function that the proof calls a
    parameter for its write set. The call of `holds` in a contract cannot pass one, so a call from
    `holds` to such a function got a nondeterministic write set. In one proof, CBMC then held 7 GiB
    in 2 minutes.
@@ -602,7 +616,9 @@ DFCC's library shows the call of each of its functions in a trace, and hides the
 function whose name starts with `__CPROVER_`, so the call trail of a failure holds Zig's calls.
 
 The report gives DFCC's checks sapo's names: `[loop_invariant]` for the checks before the first
-pass and after a pass, and `[modifies]` for a write outside the contract's places. A failure of
+pass and after a pass, `[loop_decreases]` for CBMC's check that a pass lowers the `decreases`
+value, of the property class `loop_decreases`, and `[modifies]` for a write outside the
+contract's places. A failure of
 these checks prints no replay.
 
 ## 11. What sapo does not check

@@ -20,6 +20,14 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "invariant_name", .error_text = "sapo: .values of a loop invariant names 'the index', which is not a Zig identifier" },
     .{ .name = "invariant_name_twice", .error_text = "sapo: .values of a loop invariant names index twice" },
     .{ .name = "invariant_modifies_many", .error_text = "sapo: .modifies of a loop invariant names more than 16 values" },
+    .{ .name = "decreases_signed", .error_text = "sapo: the decreases of a loop invariant gives an unsigned integer or a tuple of them, not a i16; CBMC checks only that the value falls, and a signed value can fall forever" },
+    .{ .name = "decreases_tuple_signed", .error_text = "sapo: the decreases of a loop invariant gives an unsigned integer or a tuple of them, not a struct { u8, i8 }; CBMC checks only that the value falls, and a signed value can fall forever" },
+    .{ .name = "decreases_count", .error_text = "sapo: the decreases of a loop invariant takes 2 values, and holds takes 1" },
+    .{ .name = "decreases_type", .error_text = "sapo: value 1 of the decreases of a loop invariant is a u16, and holds takes a u8" },
+    .{ .name = "decreases_long", .error_text = "sapo: the decreases of a loop invariant gives a tuple of at most 8 fields" },
+    .{ .name = "decreases_generic", .error_text = "sapo: the decreases of a loop invariant cannot be generic" },
+    .{ .name = "decreases_not_function", .error_text = "sapo: the decreases of a loop invariant is a function, not a comptime_int" },
+    .{ .name = "invariant_option", .error_text = "sapo: a loop invariant has no option .decrease; its options are .loop, .values, .modifies and .decreases" },
     .{ .name = "contract_old_without_ensures", .error_text = "sapo.Contract: old gives a value to ensures, and the spec declares no ensures" },
     .{ .name = "contract_old_type", .error_text = "sapo.Contract: ensures takes the value of old after the result, a u32" },
     .{ .name = "contract_place_const", .error_text = "sapo.Contract: a place of modifies is a mutable pointer or slice, not a *const u32" },
@@ -102,6 +110,14 @@ pub const feature_examples = [_]CheckedExample{
         "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n",
         "examples/loop_invariant.zig:14: note: [loop_invariant] a pass of the loop breaks the loop invariant\n",
         "examples/loop_invariant.zig:91: note: [modifies] the code writes memory that modifies does not name\n",
+    } },
+    // A pass that does not lower a loop's decreases value fails at the loop's line: an unsigned
+    // value, and a tuple that CBMC orders by its fields, f0 then f1 (decision 47).
+    .{ .file = "examples/loop_termination.zig", .proofs = 4, .failures = &.{
+        "examples/loop_termination.zig:28: note: [loop_decreases] a pass of the loop does not lower its decreases value\n",
+        "    in lower_bound_slow at examples/loop_termination.zig:28\n",
+        "examples/loop_termination.zig:76: note: [loop_decreases] a pass of the loop does not lower its decreases value\n",
+        "    in count_grid at examples/loop_termination.zig:76\n",
     } },
     // A proof in the struct `proofs` reaches a private function, and the report names its line.
     .{ .file = "examples/private.zig", .proofs = 2, .failures = &.{
@@ -423,6 +439,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/aliases_names.zig",
     "examples/contract.zig",
     "examples/loop_invariant.zig",
+    "examples/loop_termination.zig",
     "examples/coverage.zig",
     "examples/vacuous.zig",
     // The step of the README's Install, in a project that depends on sapo (decision 23).

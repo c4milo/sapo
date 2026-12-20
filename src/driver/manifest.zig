@@ -43,12 +43,16 @@ pub const Proof = struct {
     defines: []const []const u8 = &.{},
 };
 
-/// One loop invariant of a proof, as the manifest lists it: `<loop>/<values>/<modifies>`, each list
-/// joined by commas. The driver reads the C names of its function and its `holds` from the C.
+/// One loop invariant of a proof, as the manifest lists it: `<loop>/<values>/<modifies>/<decreases>`,
+/// each list joined by commas. The driver reads the C names of its function, its `holds` and its
+/// `.decreases` from the C.
 pub const LoopInvariant = struct {
     loop: u32,
     values: []const []const u8,
     modifies: []const []const u8,
+    /// Null for no `.decreases`, 0 for one that gives an unsigned integer, and else the fields of
+    /// the tuple that it gives (decision 47).
+    decreases: ?u32 = null,
 };
 
 /// The most loop invariants of one proof: the library's `sapo.loop_invariants_max`.
@@ -56,6 +60,8 @@ pub const loop_invariants_max = 16;
 /// The most names in the values, or in the `.modifies`, of one invariant: the library's
 /// `values_max`.
 pub const names_max = 16;
+/// The most fields of the tuple of a `.decreases`: the library's `decreases_fields_max`.
+pub const decreases_fields_max = 8;
 /// The most places of the contract that a proof checks: the library's `sapo.places_max`.
 pub const places_max = 16;
 
@@ -175,14 +181,24 @@ fn parse_invariants(arena: Allocator, value: []const u8) Error![]const LoopInvar
         const loop = parts.next() orelse return error.ManifestMalformed;
         const values = parts.next() orelse return error.ManifestMalformed;
         const modifies = parts.next() orelse return error.ManifestMalformed;
+        const decreases = parts.next() orelse return error.ManifestMalformed;
         if (parts.next() != null) return error.ManifestMalformed;
         try invariants.append(arena, .{
             .loop = try parse_number(loop),
             .values = try parse_names(arena, values),
             .modifies = try parse_names(arena, modifies),
+            .decreases = try parse_decreases(decreases),
         });
     }
     return invariants.items;
+}
+
+/// The decreases of an invariant: null when `value` is empty, else the fields of its tuple.
+fn parse_decreases(value: []const u8) Error!?u32 {
+    if (value.len == 0) return null;
+    const fields = try parse_number(value);
+    if (fields > decreases_fields_max) return error.ManifestMalformed;
+    return fields;
 }
 
 /// The names of `value`, joined by commas, or none when it is empty.
@@ -267,11 +283,11 @@ test "parse reads the loop invariants of a proof" {
     defer arena_state.deinit();
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
-        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants=0/index,n,total/;2/a/out,rest namespace=\nproof_b unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants= namespace=\n"};
+        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants=0/index,n,total//;2/a/out,rest/0;1/b//3 namespace=\nproof_b unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants= namespace=\n"};
     ;
     const proofs = try parse(arena_state.allocator(), c_text);
     const invariants = proofs[0].loop_invariants;
-    try testing.expectEqual(2, invariants.len);
+    try testing.expectEqual(3, invariants.len);
     try testing.expectEqual(0, invariants[0].loop);
     try testing.expectEqual(3, invariants[0].values.len);
     try testing.expectEqualStrings("total", invariants[0].values[2]);
@@ -279,26 +295,33 @@ test "parse reads the loop invariants of a proof" {
     try testing.expectEqual(2, invariants[1].loop);
     try testing.expectEqualStrings("a", invariants[1].values[0]);
     try testing.expectEqualStrings("rest", invariants[1].modifies[1]);
+    try testing.expectEqual(null, invariants[0].decreases);
+    try testing.expectEqual(0, invariants[1].decreases);
+    try testing.expectEqual(3, invariants[2].decreases);
     try testing.expectEqual(0, proofs[1].loop_invariants.len);
 }
 
-test "parse refuses a loop invariant without its three parts" {
+test "parse refuses a loop invariant without its four parts" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
-        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a invariants=0/index\n"};
+        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a invariants=0/index/\n"};
     ;
     try testing.expectError(error.ManifestMalformed, parse(arena_state.allocator(), c_text));
 }
 
-test "parse refuses more loop invariants, or more names, than a proof may have" {
+test "parse refuses more loop invariants, names or fields than a proof may have" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const at_limit = ("0/a/;" ** (loop_invariants_max - 1)) ++ "0/a/";
+    const at_limit = ("0/a//;" ** (loop_invariants_max - 1)) ++ "0/a//";
     try testing.expectEqual(loop_invariants_max, (try parse_invariants(arena, at_limit)).len);
-    try testing.expectError(error.ManifestMalformed, parse_invariants(arena, at_limit ++ ";0/a/"));
+    try testing.expectError(error.ManifestMalformed, parse_invariants(arena, at_limit ++ ";0/a//"));
+    const widest = std.fmt.comptimePrint("0/a//{d}", .{decreases_fields_max});
+    try testing.expectEqual(decreases_fields_max, (try parse_invariants(arena, widest))[0].decreases);
+    const too_wide = std.fmt.comptimePrint("0/a//{d}", .{decreases_fields_max + 1});
+    try testing.expectError(error.ManifestMalformed, parse_invariants(arena, too_wide));
     const names = ("a," ** (names_max - 1)) ++ "a";
     try testing.expectEqual(names_max, (try parse_names(arena, names)).len);
     try testing.expectError(error.ManifestMalformed, parse_names(arena, names ++ ",a"));

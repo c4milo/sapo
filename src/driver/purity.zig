@@ -1,9 +1,14 @@
-//! Checks that the `holds` of a loop invariant writes no memory but its own locals (decision 21).
+//! Checks that the `holds` and the `.decreases` of a loop invariant write no memory but their own
+//! locals (decisions 21 and 47).
 //!
 //! CBMC refuses a call in a loop invariant, unless `goto-instrument` gets
 //! `--disable-loop-contracts-side-effect-check`. With it, CBMC trusts the function: a `holds` that
-//! wrote a global passed with no failure. So the driver reads the C of `holds`, and of each
+//! wrote a global passed with no failure. So the driver reads the C of the function, and of each
 //! function it calls, and refuses a statement that can write other memory.
+//!
+//! A function that gives a tuple writes each field through a local pointer: `t1 =
+//! (uint32_t *)&t0.f0;` and then `(*t1) = t2;`. The check accepts a write through a local pointer
+//! that each assignment sets to the address of a local, and whose own address no statement takes.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -37,9 +42,11 @@ pub fn check(arena: Allocator, text: []const u8, name: []const u8) Allocator.Err
         if (seen.count() > functions_max) return .{ .function = name, .statement = "", .reason = reason_too_many };
         const function = try c_text.find(arena, text, current) orelse
             return .{ .function = current, .statement = "", .reason = reason_no_body };
+        const locals = try c_text.locals(arena, function);
         var context: Context = .{
             .arena = arena,
-            .locals = try c_text.locals(arena, function),
+            .locals = locals,
+            .own_pointers = try own_pointers(arena, function, locals),
             .pending = &pending,
             .seen = &seen,
         };
@@ -55,9 +62,72 @@ pub fn check(arena: Allocator, text: []const u8, name: []const u8) Allocator.Err
     return null;
 }
 
+/// The local pointers of `function` that point into its locals alone: each assignment sets the
+/// pointer to `&t0.f0` or `(uint32_t *)&t0.f0`, at least one does, and no statement takes the
+/// pointer's own address.
+fn own_pointers(arena: Allocator, function: c_text.Function, locals: []const c_text.Variable) Allocator.Error![]const []const u8 {
+    var pointers: std.ArrayList([]const u8) = .empty;
+    for (locals) |local| {
+        if (!c_text.is_pointer_type(local.type_name)) continue;
+        if (points_into_locals(function, locals, local.name)) try pointers.append(arena, local.name);
+    }
+    return pointers.items;
+}
+
+fn points_into_locals(function: c_text.Function, locals: []const c_text.Variable, name: []const u8) bool {
+    var assigned = false;
+    for (function.lines) |line| {
+        if (!c_text.is_statement(line)) continue;
+        var statements: c_text.Splitter = .{ .text = line, .separator = ';' };
+        while (statements.next()) |statement| {
+            switch (pointer_use(statement, locals, name)) {
+                .none => {},
+                .assigned => assigned = true,
+                .other => return false,
+            }
+        }
+    }
+    return assigned;
+}
+
+/// How a statement uses a local pointer: not at all, or not in a way that changes the pointer;
+/// an assignment of the address of a local; or a change of another kind. A statement that writes
+/// through the pointer, as `(*t1) = t2;`, changes the memory behind it, which `Context.is_own`
+/// judges. A statement whose target only starts with the pointer's name, as `t1[1] = t2;`, writes
+/// memory that `Context.is_own` refuses.
+const PointerUse = enum { none, assigned, other };
+
+fn pointer_use(statement: []const u8, locals: []const c_text.Variable, name: []const u8) PointerUse {
+    var addresses: c_text.AddressIterator = .{ .statement = statement };
+    while (addresses.next()) |place| {
+        const local = c_text.local_of_place(place) orelse continue;
+        if (std.mem.eql(u8, local, name)) return .other;
+    }
+    const target = c_text.assignment_target(statement) orelse return .none;
+    if (!std.mem.eql(u8, target, name)) return .none;
+    const equals = std.mem.indexOfScalar(u8, statement, '=').?;
+    return if (is_local_address(statement[equals + 1 ..], locals)) .assigned else .other;
+}
+
+/// Whether `value` is the address of a local or of a part of one, `&t0.f0`, with or without a
+/// cast to a pointer type, `(uint32_t *)&t0.f0`.
+fn is_local_address(value: []const u8, locals: []const c_text.Variable) bool {
+    var rest = std.mem.trim(u8, value, " ");
+    if (rest.len > 0 and rest[0] == '(') {
+        const close = std.mem.indexOfScalar(u8, rest, ')') orelse return false;
+        if (!c_text.is_pointer_type(std.mem.trim(u8, rest[1..close], " "))) return false;
+        rest = std.mem.trimStart(u8, rest[close + 1 ..], " ");
+    }
+    if (rest.len == 0 or rest[0] != '&') return false;
+    const local = c_text.local_of_place(rest[1..]) orelse return false;
+    return c_text.variable_named(locals, local) != null;
+}
+
 const Context = struct {
     arena: Allocator,
     locals: []const c_text.Variable,
+    /// The local pointers that `own_pointers` finds.
+    own_pointers: []const []const u8,
     pending: *std.ArrayList([]const u8),
     seen: *std.StringHashMapUnmanaged(void),
 
@@ -72,10 +142,19 @@ const Context = struct {
         return null;
     }
 
-    /// Whether `place` is a local of the function, or a part of one.
+    /// Whether `place` is a local of the function, a part of one, or memory behind a pointer of
+    /// `own_pointers`.
     fn is_own(context: *const Context, place: []const u8) bool {
-        const name = c_text.local_of_place(place) orelse return false;
-        return c_text.variable_named(context.locals, name) != null;
+        if (c_text.local_of_place(place)) |name| return c_text.variable_named(context.locals, name) != null;
+        const pointer = c_text.pointer_of_place(place) orelse return false;
+        return context.is_own_pointer(pointer);
+    }
+
+    fn is_own_pointer(context: *const Context, name: []const u8) bool {
+        for (context.own_pointers) |pointer| {
+            if (std.mem.eql(u8, pointer, name)) return true;
+        }
+        return false;
     }
 
     fn check_call(context: *Context, call: c_text.Call) Allocator.Error!?[]const u8 {
@@ -104,7 +183,8 @@ const Context = struct {
             if (argument.len > 0 and argument[0] == '&') {
                 if (!context.is_own(argument[1..])) return reason_address;
             } else if (c_text.variable_named(context.locals, argument)) |local| {
-                if (std.mem.indexOfScalar(u8, local.type_name, '*') != null) return reason_address;
+                if (std.mem.indexOfScalar(u8, local.type_name, '*') != null and
+                    !context.is_own_pointer(argument)) return reason_address;
             }
         }
         return null;
@@ -211,6 +291,86 @@ test "check refuses each statement that can write memory other than the locals" 
     try testing.expectEqualStrings(reason_no_body, (try reason_of(arena, " t0 = p_extern__4(t0);")).?);
     try testing.expectEqual(null, try reason_of(arena, " memset(t3.array, 0, 2);"));
     try testing.expectEqual(null, try reason_of(arena, " t2.f1 = zig_addo_u32(&t2.f0, t0, t0, UINT8_C(32));"));
+}
+
+/// The C that the C backend writes for a `.decreases` that gives a tuple, `.{ a2 - a0, 4 - a1 }`.
+const tuple_decreases =
+    \\static struct tuple_2_u32_u32_1 p_falls__2(uint32_t const a0, uint32_t const a1, uint32_t const a2) {
+    \\ uint32_t *t1;
+    \\ uint32_t t2;
+    \\ struct tuple_2_u32_u1_3 t3;
+    \\ struct tuple_2_u32_u32_1 t0;
+    \\ t1 = (uint32_t *)&t0.f0;
+    \\ t3.f1 = zig_subo_u32(&t3.f0, a2, a0, UINT8_C(32));
+    \\ t2 = t3.f0;
+    \\ goto zig_block_0;
+    \\
+    \\zig_block_0:;
+    \\ (*t1) = t2;
+    \\ t1 = (uint32_t *)&t0.f1;
+    \\ t3.f1 = zig_subo_u32(&t3.f0, UINT32_C(4), a1, UINT8_C(32));
+    \\ t2 = t3.f0;
+    \\ (*t1) = t2;
+    \\ return t0;
+    \\}
+;
+
+test "check passes a function that writes the fields of the tuple it gives through a pointer" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    try testing.expectEqual(null, try check(arena_state.allocator(), tuple_decreases, "p_falls__2"));
+}
+
+test "check passes a write through a pointer that each assignment sets to a local" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try testing.expectEqual(null, try reason_of(arena, " t1 = &t0;\n (*t1) = UINT32_C(1);"));
+    try testing.expectEqual(null, try reason_of(arena, " t1 = (uint32_t *)&t2.f0;\n t1 = &t3.array[t0];\n (*t1) = t0;"));
+    try testing.expectEqual(null, try reason_of(arena, " t1 = &t0;\n t2.f1 = zig_addo_u32(t1, t0, t0, UINT8_C(32));"));
+    try testing.expectEqual(null, try reason_of(arena, " t1 = &t0;\n t2.f1 = zig_addo_u32(&(*t1), t0, t0, UINT8_C(32));"));
+}
+
+test "check refuses a write through a pointer that can reach memory other than the locals" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const writes = [_][]const u8{
+        " t1 = (uint32_t *)a0;\n (*t1) = t0;",
+        " t1 = &lib_count__12;\n (*t1) = t0;",
+        " t1 = &t0;\n t1 = (uint32_t *)a0;\n (*t1) = t0;",
+        " t1 = &t0;\n memcpy(&t1, &t3, 8);\n (*t1) = t0;",
+        " t1 = &t0;\n t1[1] = t0;\n (*t1) = t0;",
+        " t1 = &t0;\n (*t1) = t0;\n t1 = (uint32_t (*)(void))&t0;\n (*t1) = t0;",
+        " t1 = (uint8_t)&t0;\n (*t1) = t0;",
+        " t1 = &t9;\n (*t1) = t0;",
+    };
+    for (writes) |line| try testing.expectEqualStrings(reason_writes, (try reason_of(arena, line)).?);
+    try testing.expectEqualStrings(reason_address, (try reason_of(arena, " t1 = (uint32_t *)a0;\n t2.f1 = zig_addo_u32(t1, t0, t0, UINT8_C(32));")).?);
+}
+
+test "check judges each local pointer apart" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const text =
+        \\static bool p_holds__1(uintptr_t const a0) {
+        \\ uint32_t t0;
+        \\ uint32_t *t1;
+        \\ uint32_t *t2;
+        \\ t1 = &t0;
+        \\ t2 = (uint32_t *)a0;
+        \\ (*t1) = t0;
+        \\ (*t2) = t0;
+        \\ return true;
+        \\}
+    ;
+    const impurity = (try check(arena_state.allocator(), text, "p_holds__1")).?;
+    try testing.expectEqualStrings(reason_writes, impurity.reason);
+    try testing.expectEqualStrings("(*t2) = t0", impurity.statement);
+    // An assignment of t10 leaves the pointer t1 as it is.
+    const with_t10 = try std.mem.replaceOwned(u8, arena_state.allocator(), text, " uint32_t *t2;\n t1 = &t0;\n t2 = (uint32_t *)a0;", " uint32_t t10;\n t1 = &t0;\n t10 = t0;");
+    const writes_t1 = try std.mem.replaceOwned(u8, arena_state.allocator(), with_t10, " (*t2) = t0;", " (*t1) = t10;");
+    try testing.expectEqual(null, try check(arena_state.allocator(), writes_t1, "p_holds__1"));
 }
 
 test "check names the function and the statement that make the holds impure" {

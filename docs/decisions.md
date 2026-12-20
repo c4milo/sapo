@@ -427,7 +427,7 @@ What it leaves out:
   nondeterministic write set (design §11).
 - A multiply in an invariant can make the SAT solver slow: a multiply of two 64-bit values did not
   end.
-- Kani's `old` and loop `decreases` clauses have no equivalent.
+- Kani's `old` and loop `decreases` clauses have no equivalent. Decision 47 adds `.decreases`.
 
 On 2026-12-19 the owner renamed the check of a loop invariant from `invariant` to
 `loop_invariant`. The rule of a type has the check `type_invariant` (decision 32). So each name
@@ -2680,3 +2680,83 @@ PROVED, CBMC 6.11.0 with MiniSat, the median of three runs on 4 x86-64 cores:
   inputs alone, so the check of the examples holds the whole line of an input of each kind.
   It also shows that a tuple and an error set take the names of their fields, as
   `struct { u8, bool }` and `error{Full,ReadOnly}`.
+
+## 47. Loop termination (2026-12-20)
+
+**Ruled** on 2026-12-20. The owner took each proposed answer. The answers: an option of
+`sapo.loop_invariant`, an unsigned integer or a tuple of them, the check `[loop_decreases]`, and no
+change to a loop invariant without one. Built on 2026-12-20.
+
+A loop invariant proves what holds when a loop ends (decision 21). CBMC replaces the loop with the
+invariant, so a proof of a loop that never ends passed. `.decreases` names a function that gives a
+value, and CBMC checks that each pass of the loop lowers it:
+
+```zig
+sapo.loop_invariant(count_grid, grid_holds, .{ .values = &.{ "row", "cell", "rows", "total" }, .decreases = grid_falls }),
+```
+
+### What CBMC checks
+
+CBMC 6.11.0 reads a key `decreases` in the file of loop contracts, beside `invariants`. A spike on
+2026-12-20 showed these facts:
+
+- CBMC adds the property `<function>.loop_decreases.<n>`, "Check variant decreases after step for
+  loop", of the property class `loop_decreases`. A pass that does not lower the value fails it.
+- A list of values separated by commas is ordered field by field: `a0 - t1, 0` passed on a loop
+  that raises `t1`, and `0, t1` failed.
+- CBMC checks only that the value falls. A value of `-(long long)t1` fell below 0 and passed.
+- A call `f(t1, a0)` in the expression works when the proof does not call `f`, so that DFCC gives
+  it no parameter for its write set, and when each call that `f` makes is inlined. Otherwise the
+  calls of zig.h's helpers got nondeterministic arguments. So the proof root exports a pointer to
+  the function, as it does for `holds`, and the driver inlines it.
+- The C backend names the fields of a tuple `f0`, `f1` and on (design §3). So a tuple's
+  expression is `f(t1, a0).f0, f(t1, a0).f1`.
+
+### The rulings
+
+1. `.decreases` is an option of `sapo.loop_invariant`: a function that takes the values of `holds`
+   and gives the value. This beat an entry of its own in `.loop_invariants`, which names the
+   function and the loop a second time, and a name of a value in `.values`, which cannot give a
+   difference such as `high - low`.
+2. The value is an unsigned integer, or a tuple of 1 to 8 of them, which CBMC orders field by
+   field. `sapo.loop_invariant` refuses each other type at compile time. An unsigned value cannot
+   fall forever. This beat a signed value with a check that it stays at 0 or more, which adds a
+   property that sapo would write, and an integer alone, which cannot show a loop whose inner count
+   starts again, as the grid of `examples/loop_termination.zig` does.
+3. A pass that does not lower the value fails as `[loop_decreases] a pass of the loop does not
+   lower its decreases value`, at the line of the loop. This beat `[decreases]`, which does not say
+   which part of the proof failed, and the name of the check of a loop invariant, which says the
+   wrong thing.
+4. A loop invariant without `.decreases` keeps its meaning: the proof shows what the loop keeps,
+   and not that it ends. The guide says so. This beat a refusal of a loop invariant without
+   `.decreases`, which breaks each proof of v0.1.0 that has one.
+
+### Choices with no ruling
+
+- The function is checked as `holds` is: it may write only its own locals. A function that gives
+  a tuple writes each field through a local pointer, `(*t1) = t2;` (design §3). The check accepts
+  a write through a local pointer when each assignment gives the pointer the address of a local, at
+  least one does, and no statement takes the pointer's own address. Such a pointer as an argument
+  of a helper of zig.h counts as a pointer to a local too.
+- The manifest gives the fields of a `.decreases` as a fourth part of each loop invariant: nothing
+  for none, 0 for an unsigned integer, or the count of a tuple's fields. The driver refuses a loop
+  invariant without its four parts.
+- The struct that exports the pointer holds the name of the export. Zig gives two exports of one
+  pointer from two proofs one struct, so the C held one pointer under two names.
+
+### What it costs
+
+`examples/loop_termination.zig`, CBMC 6.11.0 with MiniSat, on 4 x86-64 cores, each with its
+expected result: `proof_lower_bound_ends` PROVED in 4.25 s and 194 MiB, and
+`proof_count_grid_ends` PROVED in 3.38 s and 172 MiB. The two proofs with `.should_fail` failed at
+`[loop_decreases]` in 3.90 s and 3.82 s.
+
+### What the build does
+
+- `examples/loop_termination.zig` holds 4 proofs. A search by halves ends, and the same search with
+  `low = middle` fails at `[loop_decreases]`, with one item left that is too small. A loop counts
+  the cells of a grid of any count of rows. The pair of the rows left and the cells left falls on
+  each pass, and the same pair in the other order fails at the pass that ends a row.
+- `src/sapo_refused_test.zig` holds a `.decreases` that is signed, that gives a tuple with a signed
+  field or with 9 fields, that takes another count of values or another type than `holds`, that is
+  generic, and that is no function, and an unknown option.
