@@ -180,9 +180,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     run.addPrefixedFileArg("--module=", options.root_source_file);
     run.addPrefixedFileArg("--module=", parts.proof_root);
     if (parts.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);
-    for (copies) |import| {
-        if (import.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);
-    }
+    for (proof_imports.graph_roots(b, copies, parts.module)) |path| run.addPrefixedFileArg("--module=", path);
     for (options.proofs) |name| run.addArg(b.fmt("--proof={s}", .{name}));
     if (parts.names) |given| names.add_run(b, given, object.getEmittedBin(), options.proofs, run);
     programs.add(b, parts.owner, run, options.cbmc, options.kissat);
@@ -355,12 +353,18 @@ fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Ste
 /// The import of `module`, built for its target in its mode, or no import.
 fn example_imports(b: *std.Build, module: ?checks.ExampleModule) []const std.Build.Module.Import {
     const given = module orelse return &.{};
-    const imported = b.createModule(.{
+    return b.allocator.dupe(std.Build.Module.Import, &.{.{ .name = given.name, .module = example_module(b, given) }}) catch @panic("OOM");
+}
+
+/// The module of `given`, with the modules that it imports.
+fn example_module(b: *std.Build, given: checks.ExampleModule) *std.Build.Module {
+    const module = b.createModule(.{
         .root_source_file = b.path(given.file),
         .target = b.resolveTargetQuery(given.target),
         .optimize = given.optimize,
     });
-    return b.allocator.dupe(std.Build.Module.Import, &.{.{ .name = given.name, .module = imported }}) catch @panic("OOM");
+    for (given.imports) |imported| module.addImport(imported.name, example_module(b, imported));
+    return module;
 }
 
 /// `parts` with the names that the examples' runs by name take, from a call of `names.of_build`.

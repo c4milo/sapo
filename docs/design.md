@@ -13,8 +13,9 @@
    proof file. It stops the build when a part matches no proof (§2, decision 37).
 5. The driver reads the manifest of the proofs from the C (§2). With `--name=<part>`, it keeps
    only the proofs whose names hold a part. When it keeps none, it writes so and runs no CBMC.
-6. The driver indexes the `.zig` files of each module root, and of Zig's `std`, to find the Zig
-   function of each C function (§4).
+6. The driver indexes the `.zig` files under the directory of each module's root, and of Zig's
+   `std`, to find the Zig function of each C function (§4). `add_proofs` gives it the root of each
+   module of the proof file's graph, less the tables that sapo's module imports (decision 50).
 7. The driver rewrites the C: a property at each check call and a comparison of addresses at
    each order of two pointers (§5), C in place of each `asm` (§6), and a `#line` before each line
    of a function it found (§4). It writes the result to
@@ -295,7 +296,9 @@ each one. A Zig update must check each fact again.
 
 - `locate.zig` maps a C function name to a Zig function. It splits the name into a file prefix and
   a declaration path, tries the longest file prefix first, and walks the declarations of that file
-  with `std.zig.Ast`. It knows the files of each module root and of `std`.
+  with `std.zig.Ast`. It knows the files of each module of the proof file's graph and of `std`.
+  A C name holds no module. When two modules hold a file at one path from their roots, the
+  locator takes the first file that holds the name (decision 50).
 - `lines.zig` holds the position of each statement. A `/* file:L:C */` comment sets the line, from
   the function's `fn` line, and the column.
 - An inline call pushes a frame for the inline function. The frame takes the next block number

@@ -2917,3 +2917,57 @@ file with no such stub reads nothing more.
   no `.`, a part that is not an identifier, a path of 257 bytes, and one path twice.
 - The unit tests of `src/driver/stubs_private.zig` hold each refusal of the driver, and the
   comparison without the words that change no type.
+
+## 50. The driver reads each module of the import graph (2026-12-20)
+
+**Ruled** on 2026-12-20. The owner asked for this fix after decision 49. Built on 2026-12-20.
+
+The driver gets the root file of some modules. It finds the Zig function of each C function in the
+`.zig` files under the directories of those roots (design §4). `add_proofs` gave it the root of
+the proof file, of sapo's module and of each module of `.imports`. It did not give the root of a
+module that an import imports. Such a root can sit in a directory of its own. A failure in its
+code then printed at a line of the C, and the trail named none of its functions.
+
+### What a project saw
+
+colibri's module `colibri` has its root in `src/colibri/`, and it imports `h11`, whose root is in
+`src/h11/`. On 2026-12-20, a proof over `colibri` failed in h11's scanner:
+
+- Before the fix, the report gave the failure at `proofs.sapo.c:8039`, and the trail named only
+  the proof. The header counted 26 checks, since it counts only the checks at a Zig line.
+- After the fix, the report gave line 110, column 40, of h11's `message/message_scan.zig`, and the
+  trail gave `in scan` at line 110. The header counted 594 checks.
+
+### What the build does now
+
+- `add_proofs` gives the driver the root of each module of the graph of `.imports`. The graph
+  holds each import, each module that it imports, and so on. Each module comes once.
+- The walk does not enter sapo's module. Its imports are the tables of shapes and of refusals,
+  which steps of the build write (decisions 34 and 35). The driver already gets sapo's root.
+- A module with no root file holds no Zig, so it gives no root.
+- The walk reads the copies of decision 48. So it sees the imports that each module has when
+  `add_proofs` runs.
+
+This beat an option in which a project names each module root by hand. That option repeats the
+graph that the build already holds, and a module that the project forgets prints at C lines again.
+
+### A limit
+
+A C name holds no module. Two modules can each hold a file at the same path from their roots,
+with the same declarations, such as `constants.zig`. The locator then takes the first file, in the
+order of the roots, whose declarations hold the name. A report can then give the line of the wrong
+module. The locator already had this limit for two modules of `.imports`.
+
+### What it costs
+
+The driver indexes more files: each `.zig` file under the directory of each root of the graph.
+Two roots in one directory index it once. The locator reads a file's syntax only when a C name
+leads to it.
+
+### What the build does
+
+- `examples/module_graph.zig` imports `checksum`, which imports `digits`. The root of `digits` is
+  `examples/module_graph/digits.zig`, in a directory of its own. Its failure must print at the line
+  of `digits`, with each call in the trail.
+- A unit test of `build/imports.zig` holds the walk to each module once, to no module with no root,
+  and to no module of sapo.

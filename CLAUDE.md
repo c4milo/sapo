@@ -160,9 +160,11 @@ does not compile counts as neither.
   `examples/remainder.zig` shows `@rem` of a float with its exact value,
   `examples/composite.zig` shows composite inputs as Zig values in the report,
   `examples/composite_kinds.zig` shows an input of each composite kind,
-  `examples/loop_termination.zig` shows loops that end, by `.decreases`, and
+  `examples/loop_termination.zig` shows loops that end, by `.decreases`,
   `examples/module_target.zig` shows proofs of the module `examples/module_target_machine.zig`,
-  which the build makes for another target, in another mode.
+  which the build makes for another target, in another mode, and `examples/module_graph.zig`
+  shows a failure in `examples/module_graph/digits.zig`, a module that its import
+  `examples/module_graph_checksum.zig` imports.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
@@ -176,15 +178,17 @@ does not compile counts as neither.
   `build/checks.zig` names, and each file there to a block. A block that no file can hold follows
   the comment `<!-- not an excerpt: <reason> -->`, and the test pins the count of these blocks.
 - `build/checks.zig`: the tables of sapo's own checks, which only sapo's own build reads: the
-  error of each refused proof file, the report lines of each example, the panic of each replay
-  test, and the documents and the files that their Zig blocks quote.
+  report lines of each example, the panic of each replay test, and the documents and the files
+  that their Zig blocks quote. `build/checks_refused.zig` holds the error of each refused proof
+  file.
 - `build/tables.zig`: the steps that write the tables of the automatic sets, which sapo's module
   imports: `sapo shapes` and `sapo refusals`, the arguments that each run of `add_proofs`
   gives them, and the copy of each table at a path that its bytes decide.
 - `build/names.zig`: the step `sapo names`, which each run of `add_proofs` of a build gives its C
   when `zig build` takes arguments after `--` (decision 37). `build/programs.zig`: where the build
   takes CBMC and Kissat from (decision 23). `build/imports.zig`: the copies of the modules of
-  `.imports`, with no target and no mode, which the proofs and the replay tests build (decision 48).
+  `.imports`, with no target and no mode, which the proofs and the replay tests build (decision 48),
+  and the root file of each module of their graph, which the driver indexes (decision 50).
 - `build/many_proofs.zig`: the check of three proof files that `zig build test` writes: one of
   550 proofs, one of 1000 stubs, and one of 600 public declarations. Each must compile and give
   the manifest lines of its last proofs.

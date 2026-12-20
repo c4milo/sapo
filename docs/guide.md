@@ -1326,8 +1326,16 @@ pub fn proof_module_builds_in_debug() void {
 - The copies hold the imports that each module has when `add_proofs` or `add_replays` runs. Add
   each import to a module before you pass the module to sapo.
 
+A failure in a module that an import imports prints at the line of that module, as a failure in
+the import does. `add_proofs` gives the driver the root file of each module of the graph, so the
+driver can map each C line to a Zig line. `examples/module_graph.zig` fails in such a module.
+
+A C name holds no module. Two modules can each hold a file at one path from their roots, with the
+same declarations. A failure in one of them can then print at the line of the other.
+
 [Decision 48](decisions.md#48-each-import-builds-for-the-proofs-target-in-debug-2026-12-20)
-records the rulings.
+and [decision 50](decisions.md#50-the-driver-reads-each-module-of-the-import-graph-2026-12-20)
+record the rulings.
 
 ## Reference
 
@@ -1392,7 +1400,7 @@ the type that holds it.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `.root_source_file` | required | The proof file. |
-| `.imports` | none | The modules that the proof file imports. The proofs build each one for `.architecture`, and the replay tests for the host, both in Debug. See [Modules with a target](#modules-with-a-target). |
+| `.imports` | none | The modules that the proof file imports. The proofs build each one for `.architecture`, and the replay tests for the host, both in Debug. A failure in a module of their graph prints at its Zig line. See [Modules with a target](#modules-with-a-target). |
 | `.proofs` | each proof | The names of the proofs to prove. |
 | `.architecture` | `.x86_64` | The architecture that the build compiles the proofs for, and that CBMC models: `.x86_64` or `.aarch64`. |
 | `.cbmc` | `cbmc` on `PATH`, else the bundle | The CBMC program: a name on `PATH`, or a path. With none, the build takes `cbmc` from `PATH`, or fetches the bundle of the host when `PATH` holds none. |

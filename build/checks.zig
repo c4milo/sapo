@@ -5,62 +5,7 @@
 const std = @import("std");
 
 /// The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one.
-pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
-    .{ .name = "memory_zero", .error_text = "sapo: proof proof_a sets .memory_mib to 0; give it the MiB that CBMC may hold, or null" },
-    .{ .name = "proofs_and_file", .error_text = "sapo: the proof file declares proof_a outside pub const proofs; keep each proof of the file in the struct" },
-    .{ .name = "proofs_not_struct", .error_text = "sapo: pub const proofs of the proof file must be a struct of proofs" },
-    .{ .name = "proofs_not_struct_type", .error_text = "sapo: pub const proofs of the proof file must be a struct of proofs" },
-    .{ .name = "stub_twice", .error_text = "sapo: proof proof_a stubs one function twice" },
-    .{ .name = "stub_private_twice", .error_text = "sapo: proof proof_a stubs one function twice" },
-    .{ .name = "stub_private_path", .error_text = "sapo: stub_private takes the path of a function, as \"message.message_scan.line_content_len\", not \"lines/scan.count\"" },
-    .{ .name = "stub_private_name", .error_text = "sapo: stub_private takes the path of a function, as \"message.message_scan.line_content_len\", not \"count\"" },
-    .{ .name = "stub_private_long", .error_text = "sapo: the path of stub_private is longer than 256 bytes" },
-    .{ .name = "contract_unchecked", .error_text = "sapo: proof proof_a stubs a contract that no proof of the file checks; give the proof that calls its check the option .contract" },
-    .{ .name = "spec_empty", .error_text = "sapo.Contract: the spec declares no clause; declare pub fn requires, ensures, modifies or old" },
-    .{ .name = "spec_other", .error_text = "sapo.Contract: the spec declares require; a spec declares only requires, ensures, modifies and old" },
-    .{ .name = "stub_inline", .error_text = "sapo: a stub replaces a function with Zig's calling convention" },
-    .{ .name = "object_bits_zero", .error_text = "sapo: proof proof_a sets .object_bits to 0; CBMC takes 1 to 63" },
-    .{ .name = "invariants_many", .error_text = "sapo: proof proof_a has more than 16 loop invariants" },
-    .{ .name = "invariant_values", .error_text = "sapo: the holds of a loop invariant takes 2 values, and .values names 3" },
-    .{ .name = "invariant_not_bool", .error_text = "sapo: the holds of a loop invariant gives a bool" },
-    .{ .name = "invariant_name", .error_text = "sapo: .values of a loop invariant names 'the index', which is not a Zig identifier" },
-    .{ .name = "invariant_name_twice", .error_text = "sapo: .values of a loop invariant names index twice" },
-    .{ .name = "invariant_modifies_many", .error_text = "sapo: .modifies of a loop invariant names more than 16 values" },
-    .{ .name = "decreases_signed", .error_text = "sapo: the decreases of a loop invariant gives an unsigned integer or a tuple of them, not a i16; CBMC checks only that the value falls, and a signed value can fall forever" },
-    .{ .name = "decreases_tuple_signed", .error_text = "sapo: the decreases of a loop invariant gives an unsigned integer or a tuple of them, not a struct { u8, i8 }; CBMC checks only that the value falls, and a signed value can fall forever" },
-    .{ .name = "decreases_count", .error_text = "sapo: the decreases of a loop invariant takes 2 values, and holds takes 1" },
-    .{ .name = "decreases_type", .error_text = "sapo: value 1 of the decreases of a loop invariant is a u16, and holds takes a u8" },
-    .{ .name = "decreases_long", .error_text = "sapo: the decreases of a loop invariant gives a tuple of at most 8 fields" },
-    .{ .name = "decreases_generic", .error_text = "sapo: the decreases of a loop invariant cannot be generic" },
-    .{ .name = "decreases_not_function", .error_text = "sapo: the decreases of a loop invariant is a function, not a comptime_int" },
-    .{ .name = "invariant_option", .error_text = "sapo: a loop invariant has no option .decrease; its options are .loop, .values, .modifies and .decreases" },
-    .{ .name = "contract_old_without_ensures", .error_text = "sapo.Contract: old gives a value to ensures, and the spec declares no ensures" },
-    .{ .name = "contract_old_type", .error_text = "sapo.Contract: ensures takes the value of old after the result, a u32" },
-    .{ .name = "contract_place_const", .error_text = "sapo.Contract: a place of modifies is a mutable pointer or slice, not a *const u32" },
-    .{ .name = "contract_places_not_tuple", .error_text = "sapo.Contract: modifies gives a tuple of pointers and slices, not a *u32" },
-    .{ .name = "contract_places_many", .error_text = "sapo.Contract: modifies gives more than 16 places" },
-    .{ .name = "contract_clause_parameters", .error_text = "sapo.Contract: modifies of the spec has 0 parameters, and must have 1" },
-    .{ .name = "contract_requires_not_bool", .error_text = "sapo.Contract: requires of the spec gives a bool" },
-    .{ .name = "automatic_exclude_unknown", .error_text = "sapo.automatic: .exclude names halved, which the module does not declare" },
-    .{ .name = "automatic_exclude_unknown_path", .error_text = "sapo.automatic: .exclude names Counter.adds, which the module does not declare" },
-    .{ .name = "automatic_slice_zero", .error_text = "sapo.automatic: .slice_len_max must be 1 or more" },
-    .{ .name = "automatic_types_empty", .error_text = "sapo.automatic: .types must hold one type or more" },
-    .{ .name = "automatic_exclude_instance", .error_text = "sapo.automatic: .exclude names doubled(u8), which the set makes no instance of" },
-    .{ .name = "automatic_types_of_unknown", .error_text = "sapo.automatic: .types_of names halved, which the module does not declare" },
-    .{ .name = "automatic_types_of_empty", .error_text = "sapo.automatic: .types_of gives doubled no type" },
-    .{ .name = "automatic_and_proofs", .error_text = "sapo: the proof file declares the automatic set module outside pub const proofs; keep each proof of the file in the struct" },
-    .{ .name = "automatic_twice", .error_text = "sapo.automatic: two sets prove a function named doubled; exclude it from one of them" },
-    .{ .name = "automatic_twice_method", .error_text = "sapo.automatic: two sets prove a function named Counter.add; exclude it from one of them" },
-    .{ .name = "automatic_contract_unproved", .error_text = "sapo.automatic: .contracts holds a contract of a function that the set does not prove" },
-    .{ .name = "automatic_contract_excluded", .error_text = "sapo.automatic: .contracts holds the contract of doubled, which .exclude names" },
-    .{ .name = "automatic_contract_refused", .error_text = "sapo.automatic: .contracts holds the contract of length, which takes no proof: sapo makes no argument of type [*]const u8" },
-    .{ .name = "automatic_contract_twice", .error_text = "sapo.automatic: .contracts holds two contracts of one function" },
-    .{ .name = "type_any_signature", .error_text = "sapo: sapo_refused_test.TakesAny.sapo_any must be a function that takes nothing and gives a sapo_refused_test.TakesAny" },
-    .{ .name = "type_invariant_signature", .error_text = "sapo: sapo_refused_test.CountsRule.sapo_invariant must be a function that takes a sapo_refused_test.CountsRule or a *const sapo_refused_test.CountsRule and gives a bool" },
-    .{ .name = "new_slice_no_bits", .error_text = "sapo.any_new_slice: void has no bits, so it needs no memory" },
-    .{ .name = "new_sentinel_slice_no_bits", .error_text = "sapo.any_new_sentinel_slice: void has no bits, so it needs no memory" },
-    .{ .name = "any_f80", .error_text = "sapo.any: no value of type f80: CBMC computes an 80-bit float as a binary128 on x86-64, and has no model of it on aarch64" },
-};
+pub const refused_cases = @import("checks_refused.zig").refused_cases;
 
 /// An example file: the count of its proofs, and the line that the report writes for each failure
 /// that a proof with `.should_fail` expects, so that a proof that fails at another check fails the
@@ -83,12 +28,22 @@ pub const CheckedExample = struct {
 };
 
 /// A module that an example's proof file imports, with the target and the mode that the build
-/// gives it, as a project's build gives each module its own (decision 48).
+/// gives it, as a project's build gives each module its own (decision 48), and the modules that it
+/// imports (decision 50).
 pub const ExampleModule = struct {
     name: []const u8,
     file: []const u8,
-    target: std.Target.Query,
-    optimize: std.builtin.OptimizeMode,
+    target: std.Target.Query = .{},
+    optimize: std.builtin.OptimizeMode = .Debug,
+    imports: []const ExampleModule = &.{},
+};
+
+/// The module of `examples/module_graph.zig`, which imports a module whose root sits in a
+/// directory of its own.
+const checksum_module: ExampleModule = .{
+    .name = "checksum",
+    .file = "examples/module_graph_checksum.zig",
+    .imports = &.{.{ .name = "digits", .file = "examples/module_graph/digits.zig" }},
 };
 
 /// The module of `examples/module_target.zig`: a target that no architecture of the proofs and no
@@ -151,6 +106,14 @@ pub const feature_examples = [_]CheckedExample{
         "examples/module_target_machine.zig:18:18: note: [integer_overflow] integer overflow\n",
         "    in bytes_of_words at examples/module_target_machine.zig:18\n" ++
             "    in proof_bytes_of_words_overflows at examples/module_target.zig:30\n",
+    } },
+    // A failure in a module that an import imports prints at that module's line, with each call
+    // to it (decision 50). The root of that module sits in a directory of its own.
+    .{ .file = "examples/module_graph.zig", .module = checksum_module, .proofs = 2, .failures = &.{
+        "examples/module_graph/digits.zig:13:17: note: [integer_overflow] integer overflow\n",
+        "    in value_slip at examples/module_graph/digits.zig:13\n" ++
+            "    in sum_slip at examples/module_graph_checksum.zig:16\n" ++
+            "    in proof_sum_slip_overflows at examples/module_graph.zig:24\n",
     } },
     // A proof in the struct `proofs` reaches a private function, and the report names its line.
     .{ .file = "examples/private.zig", .proofs = 2, .failures = &.{
