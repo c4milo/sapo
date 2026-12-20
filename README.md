@@ -128,18 +128,28 @@ fails at the `std.debug.assert`.
    ```
 
 3. Add a step to `build.zig`. Here `src/codec_proofs.zig` holds the proofs, and it imports the
-   module `codec`:
+   module `codec`, which the build makes with its target and its mode:
 
    ```zig
+   pub fn build(b: *std.Build) void {
+       const target = b.standardTargetOptions(.{});
+       const optimize = b.standardOptimizeOption(.{});
+       const codec = b.addModule("codec", .{
+           .root_source_file = b.path("src/codec.zig"),
+           .target = target,
+           .optimize = optimize,
+       });
+       add_verify_step(b, codec);
+   }
+
    /// `zig build verify`: the proofs of `src/codec_proofs.zig`, and the replay tests in that file.
-   fn add_verify_step(b: *std.Build) void {
+   fn add_verify_step(b: *std.Build, codec: *std.Build.Module) void {
        const verify = b.step("verify", "Prove the sapo proofs");
        // Until Zig has fetched sapo, each call gives null: Zig fetches it and runs `build` again.
        const sapo = b.lazyImport(@This(), "sapo") orelse return;
        const dependency = b.lazyDependency("sapo", .{}) orelse return;
-       // A module that a proof file imports names no target: it takes the target of the module that
-       // imports it, which is C for the proofs and the host for the replay tests.
-       const codec = b.createModule(.{ .root_source_file = b.path("src/codec.zig") });
+       // The proofs build `codec` for the architecture that CBMC models, and the replay tests build
+       // it for the host. Both build it in Debug, whatever target and mode it names (decision 48).
        const proofs: sapo.ProofOptions = .{
            .root_source_file = b.path("src/codec_proofs.zig"),
            .imports = &.{.{ .name = "codec", .module = codec }},
@@ -149,8 +159,8 @@ fails at the `std.debug.assert`.
    }
    ```
 
-   Call `add_verify_step(b)` from `build`, after each other step, because the step returns early
-   until Zig has fetched sapo. Each build that calls the step asks for sapo, whatever step it runs.
+   Call `add_verify_step` from `build` after each other step, because the step returns early until
+   Zig has fetched sapo. Each build that calls the step asks for sapo, whatever step it runs.
    Where `PATH` holds no `cbmc`, it also asks for the CBMC bundle. To fetch them only for the
    proofs, call `add_verify_step` only when an option of your build asks for it.
 
@@ -251,6 +261,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Inputs of a failure](docs/guide.md#inputs-of-a-failure) | Gives each input of a failure in its own type, as `input i32 = -1 (0xffffffff)`, with the bits of its width. | main |
 | [Composite inputs](docs/guide.md#composite-inputs) | Gives an input of a struct, an array, a slice, an optional, an error union, an enum or a union as one Zig value, as `.{ .x = -5, .y = 7 }` or `"GET"`. | main |
 | [Loop termination](docs/guide.md#loop-termination) | Proves that a loop ends, from a value that each pass lowers: an unsigned integer, or a tuple of them. | main |
+| [Modules with a target](docs/guide.md#modules-with-a-target) | Proves a module that the build makes with its own target and mode, for the architecture of the proofs, in Debug. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.

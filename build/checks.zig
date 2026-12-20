@@ -2,6 +2,8 @@
 //! lines of each example, and the files that the Zig blocks of the documents quote. Only sapo's own
 //! `zig build test` and `zig build examples` read them.
 
+const std = @import("std");
+
 /// The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one.
 pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
     .{ .name = "memory_zero", .error_text = "sapo: proof proof_a sets .memory_mib to 0; give it the MiB that CBMC may hold, or null" },
@@ -63,6 +65,8 @@ pub const CheckedExample = struct {
     file: []const u8,
     proofs: u32,
     failures: []const []const u8,
+    /// The module that the proof file imports, when it imports one.
+    module: ?ExampleModule = null,
     /// The lines of coverage that the report writes. A file with some runs with `.coverage`.
     coverage: []const []const u8 = &.{},
     /// The proofs that do not give the result they expect, which make the run exit with 1. An
@@ -72,6 +76,24 @@ pub const CheckedExample = struct {
     /// A text that a second run of the file must write, after the first run kept its results
     /// (decision 36). Empty for no second run.
     cached: []const u8 = "",
+};
+
+/// A module that an example's proof file imports, with the target and the mode that the build
+/// gives it, as a project's build gives each module its own (decision 48).
+pub const ExampleModule = struct {
+    name: []const u8,
+    file: []const u8,
+    target: std.Target.Query,
+    optimize: std.builtin.OptimizeMode,
+};
+
+/// The module of `examples/module_target.zig`: a target that no architecture of the proofs and no
+/// host of the checks has, and a mode with no safety checks.
+const machine_module: ExampleModule = .{
+    .name = "module_target_machine",
+    .file = "examples/module_target_machine.zig",
+    .target = .{ .cpu_arch = .x86, .os_tag = .linux },
+    .optimize = .ReleaseFast,
 };
 
 /// The examples of common tasks, as the README's table lists them.
@@ -118,6 +140,13 @@ pub const feature_examples = [_]CheckedExample{
         "    in lower_bound_slow at examples/loop_termination.zig:28\n",
         "examples/loop_termination.zig:76: note: [loop_decreases] a pass of the loop does not lower its decreases value\n",
         "    in count_grid at examples/loop_termination.zig:76\n",
+    } },
+    // The proofs build the module for their own architecture, in Debug, whatever target and mode
+    // the build gives it (decision 48). The solver picks the count, so the check holds its place.
+    .{ .file = "examples/module_target.zig", .module = machine_module, .proofs = 4, .failures = &.{
+        "examples/module_target_machine.zig:18:18: note: [integer_overflow] integer overflow\n",
+        "    in bytes_of_words at examples/module_target_machine.zig:18\n" ++
+            "    in proof_bytes_of_words_overflows at examples/module_target.zig:30\n",
     } },
     // A proof in the struct `proofs` reaches a private function, and the report names its line.
     .{ .file = "examples/private.zig", .proofs = 2, .failures = &.{
@@ -392,7 +421,7 @@ pub const feature_examples = [_]CheckedExample{
 
 /// The replay tests that `zig build examples` runs. Each replay must stop at the failure that its
 /// proof found. A test runs with no build protocol, so its panic reaches stderr.
-pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: []const u8 }{
+pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: []const u8, module: ?ExampleModule = null }{
     .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_naive_overflows", .panic = "panic: integer overflow" },
     .{ .file = "examples/replay.zig", .test_name = "replay proof_value_is_not_seven", .panic = "panic: sapo.assert: the value is not 7" },
     .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_below_high_fails", .panic = "panic: sapo.Contract: the result meets the ensures of the contract" },
@@ -409,6 +438,8 @@ pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: 
     .{ .file = "examples/floats.zig", .test_name = "replay proof_percent_byte", .panic = "panic: integer part of floating point value out of bounds" },
     .{ .file = "examples/remainder.zig", .test_name = "replay proof_wrap_degrees_below_turn", .panic = "panic: sapo.assert: the wrapped angle is less than 360" },
     .{ .file = "examples/composite.zig", .test_name = "replay proof_put_up_to_the_largest_body_runs", .panic = "panic: sapo.assert: a put of up to size_max bytes runs" },
+    // The replay builds the module for the host, in Debug, so the overflow panics (decision 48).
+    .{ .file = "examples/module_target.zig", .test_name = "replay proof_bytes_of_words_overflows", .panic = "panic: integer overflow", .module = machine_module },
 };
 
 /// The documents whose Zig blocks `tools/document_excerpts.zig` holds to the files they quote.
@@ -440,6 +471,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/contract.zig",
     "examples/loop_invariant.zig",
     "examples/loop_termination.zig",
+    "examples/module_target.zig",
     "examples/coverage.zig",
     "examples/vacuous.zig",
     // The step of the README's Install, in a project that depends on sapo (decision 23).

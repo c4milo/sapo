@@ -23,6 +23,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Line coverage](#line-coverage)
 - [The cache of results](#the-cache-of-results)
 - [Proofs by name](#proofs-by-name)
+- [Modules with a target](#modules-with-a-target)
 - [Reference](#reference)
 - [Limits](#limits)
 - [Speed](#speed)
@@ -1261,6 +1262,41 @@ zig build verify -- midpoint
 
 [Decision 37](decisions.md#37-proofs-named-at-the-command-line-2026-12-19) records the rulings.
 
+## Modules with a target
+
+A project's build gives its modules a target and a mode, as `b.standardTargetOptions` and
+`b.standardOptimizeOption` give them. Pass such a module in `.imports` as it is. The proofs build
+it, and each module that it imports, for the architecture of `.architecture`, in Debug. The replay
+tests build it for the host, in Debug. sapo leaves out the module's own target and mode, so its
+`builtin` gives the target and the mode that CBMC models.
+
+`examples/module_target.zig` imports a module that the build makes for 32-bit x86 Linux, in
+ReleaseFast. The module reads its target and its mode from `builtin`, and its proofs hold both to
+the proofs':
+
+```zig
+pub fn proof_module_builds_for_the_proofs_architecture() void {
+    sapo.assert(machine.architecture == builtin.cpu.arch, "the module builds for the proofs' architecture");
+}
+
+pub fn proof_module_builds_in_debug() void {
+    sapo.assert(machine.mode == .Debug, "the module builds in Debug");
+}
+```
+
+- `.architecture` alone chooses the architecture of the proofs. A project that builds for aarch64
+  proves for x86-64 unless `.architecture` says `.aarch64`. The report gives no note when the two
+  differ.
+- The proofs build each module from a copy with no target and no mode. The copy keeps each other
+  setting of the module, such as its C sources and `single_threaded`.
+- sapo's own module stays as it is. A module of the project may import `sapo`, for
+  `pub const proofs`.
+- The copies hold the imports that each module has when `add_proofs` or `add_replays` runs. Add
+  each import to a module before you pass the module to sapo.
+
+[Decision 48](decisions.md#48-each-import-builds-for-the-proofs-target-in-debug-2026-12-20)
+records the rulings.
+
 ## Reference
 
 ### The library
@@ -1323,7 +1359,7 @@ the type that holds it.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `.root_source_file` | required | The proof file. |
-| `.imports` | none | The modules that the proof file imports. Each names no target. |
+| `.imports` | none | The modules that the proof file imports. The proofs build each one for `.architecture`, and the replay tests for the host, both in Debug. See [Modules with a target](#modules-with-a-target). |
 | `.proofs` | each proof | The names of the proofs to prove. |
 | `.architecture` | `.x86_64` | The architecture that the build compiles the proofs for, and that CBMC models: `.x86_64` or `.aarch64`. |
 | `.cbmc` | `cbmc` on `PATH`, else the bundle | The CBMC program: a name on `PATH`, or a path. With none, the build takes `cbmc` from `PATH`, or fetches the bundle of the host when `PATH` holds none. |

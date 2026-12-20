@@ -32,6 +32,11 @@
   constant `proof_<name>_options` of type `sapo.Options` beside it sets its options (decision 2).
 - When the proof file declares `pub const proofs`, a struct, the proofs are its functions in
   place of the file's. They can call the file's private functions (decision 18).
+- `add_proofs` and `add_replays` build each module of `.imports`, and each module that it imports,
+  from a copy with no target and no mode (`build/imports.zig`, decision 48). Zig 0.16.0 gives a
+  module that names them its own `-target` and `-O`, and its `builtin` then gives them inside the
+  proofs' compile. A copy takes the target and the mode of the module that imports it. sapo's own
+  module stays itself, since its tables are outputs of steps that read the module graph.
 - `src/root.zig` sets `sapo.panic` as the panic handler of the build. Each safety check then calls
   one function of that handler, which the driver finds by name.
 - `src/root.zig` exports a manifest, `sapo_manifest`: one line for each proof, as `<name>
@@ -624,7 +629,9 @@ these checks prints no replay.
 ## 11. What sapo does not check
 
 - Code under `@setRuntimeSafety(false)`: Zig writes no check there, so there is no property.
-- The paths that a module takes on an architecture other than the one `.architecture` names.
+- The paths that a module takes on an architecture other than the one `.architecture` names, or in
+  a mode other than Debug. The proofs build each module for that architecture, in Debug, whatever
+  target and mode its build names (decision 48).
 - Inline assembly other than a barrier: a proof that reaches it fails (§6).
 - A path where `sapo.allocator` resizes or remaps memory in place: it refuses each one, so the
   caller allocates new memory and copies (decision 26).

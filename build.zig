@@ -21,6 +21,7 @@ const tables = @import("build/tables.zig");
 const names = @import("build/names.zig");
 const programs = @import("build/programs.zig");
 const many_proofs = @import("build/many_proofs.zig");
+const proof_imports = @import("build/imports.zig");
 const rewrite_remainder = @import("src/driver/rewrite_remainder.zig");
 
 /// What `add_proofs` proves, and how.
@@ -29,8 +30,9 @@ pub const ProofOptions = struct {
     /// the file declares `pub const proofs`, a struct, its functions are the proofs in place of
     /// the file's, and they can call the file's private functions (decision 18).
     root_source_file: std.Build.LazyPath,
-    /// The modules the proof file imports. Each must take its target from the module that
-    /// imports it, so the build compiles it to C with the proofs (decision 7).
+    /// The modules the proof file imports. The proofs build each one, and each module that it
+    /// imports, for `architecture` in Debug, and the replay tests for the host in Debug, whatever
+    /// target and mode the module names (decision 48).
     imports: []const std.Build.Module.Import = &.{},
     /// The proofs to prove; empty proves each proof of the file.
     proofs: []const []const u8 = &.{},
@@ -114,12 +116,13 @@ fn replay_tests(
     options: ProofOptions,
     filters: []const []const u8,
 ) *std.Build.Step.Compile {
-    tables.add_shapes(b, module, options.root_source_file, options.imports);
+    const copies = proof_imports.copies(b, options.imports, module);
+    tables.add_shapes(b, module, options.root_source_file, copies);
     return b.addTest(.{ .filters = filters, .root_module = b.createModule(.{
         .root_source_file = options.root_source_file,
         .target = b.graph.host,
         .optimize = .Debug,
-        .imports = with_sapo(b, options.imports, module),
+        .imports = with_sapo(b, copies, module),
     }) });
 }
 
@@ -142,7 +145,8 @@ fn results_path(b: *std.Build) []const u8 {
 }
 
 fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Build.Step.Run {
-    tables.add_shapes(b, parts.module, options.root_source_file, options.imports);
+    const copies = proof_imports.copies(b, options.imports, parts.module);
+    tables.add_shapes(b, parts.module, options.root_source_file, copies);
     const cpu_arch: std.Target.Cpu.Arch = switch (options.architecture) {
         .x86_64 => .x86_64,
         .aarch64 => .aarch64,
@@ -150,7 +154,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     const c_target = b.resolveTargetQuery(.{ .cpu_arch = cpu_arch, .os_tag = .freestanding, .abi = .none, .ofmt = .c });
     const proofs = b.createModule(.{
         .root_source_file = options.root_source_file,
-        .imports = with_sapo(b, options.imports, parts.module),
+        .imports = with_sapo(b, copies, parts.module),
     });
     tables.add_refusals(b, parts.module, proofs, @tagName(options.architecture));
     const root = b.createModule(.{
@@ -176,7 +180,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     run.addPrefixedFileArg("--module=", options.root_source_file);
     run.addPrefixedFileArg("--module=", parts.proof_root);
     if (parts.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);
-    for (options.imports) |import| {
+    for (copies) |import| {
         if (import.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);
     }
     for (options.proofs) |name| run.addArg(b.fmt("--proof={s}", .{name}));
@@ -292,7 +296,7 @@ pub fn build(b: *std.Build) void {
     const parts: Parts = .{ .owner = b, .module = module, .proof_root = b.path("src/root.zig"), .driver = driver, .names = null };
     for (std.enums.values(Architecture)) |architecture| add_example_proofs(b, parts, examples_step, architecture);
     for (checks.replays) |replay| {
-        const tests = replay_tests(b, module, .{ .root_source_file = b.path(replay.file) }, &.{replay.test_name});
+        const tests = replay_tests(b, module, .{ .root_source_file = b.path(replay.file), .imports = example_imports(b, replay.module) }, &.{replay.test_name});
         const run = std.Build.Step.Run.create(b, b.fmt("sapo {s}", .{replay.test_name}));
         run.addArtifactArg(tests);
         run.addCheck(.{ .expect_stderr_match = replay.panic });
@@ -348,6 +352,17 @@ fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Ste
     add_checked_examples(b, parts, examples_step, architecture, &checks.feature_examples);
 }
 
+/// The import of `module`, built for its target in its mode, or no import.
+fn example_imports(b: *std.Build, module: ?checks.ExampleModule) []const std.Build.Module.Import {
+    const given = module orelse return &.{};
+    const imported = b.createModule(.{
+        .root_source_file = b.path(given.file),
+        .target = b.resolveTargetQuery(given.target),
+        .optimize = given.optimize,
+    });
+    return b.allocator.dupe(std.Build.Module.Import, &.{.{ .name = given.name, .module = imported }}) catch @panic("OOM");
+}
+
 /// `parts` with the names that the examples' runs by name take, from a call of `names.of_build`.
 fn with_names(b: *std.Build, parts: Parts) Parts {
     var named = parts;
@@ -358,7 +373,8 @@ fn with_names(b: *std.Build, parts: Parts) Parts {
 /// Adds a run of the proofs of each file of `examples` to `examples_step`, with its checks.
 fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.Step, architecture: Architecture, examples: []const checks.CheckedExample) void {
     for (examples) |example| {
-        const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .architecture = architecture, .coverage = example.coverage.len > 0 });
+        const imports = example_imports(b, example.module);
+        const run = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .imports = imports, .architecture = architecture, .coverage = example.coverage.len > 0 });
         for (example.failures) |failure| run.addCheck(.{ .expect_stdout_match = failure });
         for (example.coverage) |line| run.addCheck(.{ .expect_stdout_match = line });
         const summary = b.fmt("sapo: {d} of {d} proofs gave the result they expect\n", .{ example.proofs - example.failed, example.proofs });
@@ -366,7 +382,7 @@ fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.S
         if (example.failed > 0) run.addCheck(.{ .expect_term = .{ .exited = 1 } });
         examples_step.dependOn(&run.step);
         if (example.cached.len == 0) continue;
-        const again = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .architecture = architecture });
+        const again = add_proofs_with(b, parts, .{ .root_source_file = b.path(example.file), .imports = imports, .architecture = architecture });
         again.step.dependOn(&run.step);
         again.addCheck(.{ .expect_stdout_match = example.cached });
         again.addCheck(.{ .expect_stdout_match = summary });
@@ -433,4 +449,5 @@ fn tool_module(b: *std.Build, pepegrillo: *std.Build.Module, comptime name: []co
 
 test {
     _ = programs;
+    _ = proof_imports;
 }

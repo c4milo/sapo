@@ -91,6 +91,9 @@ proofs for `<architecture>-freestanding-none`, and the proof root exports the na
   `char`, so a proof over one depends on it: `examples/architecture.zig`.
 - Code that differs by architecture needs a run of `add_proofs` for each one.
 
+Decision 48 builds each module of the imports for the proofs' target, in Debug, whatever target and
+mode its build names.
+
 ## 8. A message in the name of a symbol (2026-12-16)
 
 `sapo.assert(c, "message")` calls an extern `sapo_assert_<message in hexadecimal>`, and the driver
@@ -2760,3 +2763,78 @@ expected result: `proof_lower_bound_ends` PROVED in 4.25 s and 194 MiB, and
 - `src/sapo_refused_test.zig` holds a `.decreases` that is signed, that gives a tuple with a signed
   field or with 9 fields, that takes another count of values or another type than `holds`, that is
   generic, and that is no function, and an unknown option.
+
+## 48. Each import builds for the proofs' target, in Debug (2026-12-20)
+
+**Ruled** on 2026-12-20. The owner took each proposed answer. The answers: a copy of each module
+with no target and no mode, for the proofs and the replay tests, and no note for `.architecture`.
+Built on 2026-12-20.
+
+A project's build gives its modules a target and a mode, as `b.standardTargetOptions` and
+`b.standardOptimizeOption` give them. `.imports` asked for modules that name no target (decision 7),
+and nothing checked it. A project that passed the module it ships got no error, and its proofs
+proved other code than the code that CBMC modeled.
+
+### What Zig does with a module's target and mode
+
+Zig 0.16.0 compiles each module of a compile with its own target and mode, when the module names
+them. A spike on 2026-12-20 showed these facts:
+
+- `std.Build.Module` gives a module `-target` and `-mcpu` when its target is not native. A module
+  with the native target takes the target of the module that imports it. Each module that names a
+  mode gets `-O<mode>`.
+- In the C of the proofs, such a module's `@import("builtin")` gives its own target and mode. The C
+  and CBMC keep the sizes of the proofs' target: a `usize` of 64 bits.
+- A module built for `x86-linux`, `aarch64-linux` or `powerpc64-linux` failed a proof that its
+  `builtin.cpu.arch` is the proofs' architecture. A module built in ReleaseFast, ReleaseSafe or
+  ReleaseSmall failed a proof that its `builtin.mode` is Debug.
+- Such a module kept its safety checks in the C. Built in ReleaseFast, the module of
+  `examples/module_target.zig` still failed at `[integer_overflow]`. So the proofs went wrong in
+  code that reads `builtin`: a size from `builtin.target.ptrBitWidth()`, or a branch on the mode.
+- With its target kept, the same module made Zig 0.16.0 stop with SIGSEGV as it compiled the
+  replay test, for the host.
+
+### The rulings
+
+1. `add_proofs` builds each module of the imports, and each module that they import, from a copy
+   with no target and no mode. Each copy takes the target and the mode of the module that imports
+   it: the C of `.architecture`, in Debug. This beat a refusal of a module that names a target or a
+   mode, which stops each project that passes the module it ships. It also beat a note in the
+   report, which leaves the proofs on the wrong code.
+2. The copy drops the target and the mode alone. It keeps each other setting of the module, such as
+   its C sources, its macros and `single_threaded`, and copies the modules that it imports. This
+   beat a copy that also drops `code_model`, `red_zone`, `pic` and the other settings of a target.
+   A project sets each of them on purpose.
+3. `add_replays` builds the same copies, for the host in Debug. So a replay test runs the code that
+   the proof ran, with its safety checks. This beat replay tests with the module as its build makes
+   it, which crashed Zig for a module of another architecture.
+4. The report gives no note, and the build refuses no module, when a module's target differs from
+   `.architecture`. The guide says that `.architecture` alone chooses the architecture of the proofs.
+   This beat a note on each run of a project that builds for one target and proves for another. It
+   also beat a refusal, which stops that project.
+
+### Choices with no ruling
+
+- sapo's module stays itself. A copy of it held its tables, which are the outputs of the steps of
+  shapes and of refusals (decisions 34 and 35). A project module that imports sapo, for
+  `pub const proofs`, then made a dependency loop: the step of refusals read its own output.
+- A module that two modules import has one copy, and modules that import each other end.
+- The copies hold the imports that each module has when `add_proofs` or `add_replays` runs. An
+  import that the build adds later does not reach the proofs. The step of refusals already read the
+  module graph at that time (decision 35).
+
+### What it costs
+
+The copies add no run of CBMC and no compile. Each run of `add_proofs` and of `add_replays` makes
+its own copies, a struct for each module of the graph.
+
+### What the build does
+
+- `examples/module_target.zig` imports `examples/module_target_machine.zig`, which the build makes
+  for 32-bit x86 Linux, in ReleaseFast. Its 4 proofs hold the module to the architecture and the
+  mode of the proofs, and to a word of 8 bytes. Its replay test must stop at the overflow of a count
+  of 2^61 words, which a word of 4 bytes does not reach.
+- The unit tests of `build/imports.zig` hold the copies to no target and no mode. They also hold
+  them to one copy of a module that two modules import, to sapo's own module, and to modules that
+  import each other.
+- `tools/bundle_check` makes `codec` with the build's target and mode, as the README shows.

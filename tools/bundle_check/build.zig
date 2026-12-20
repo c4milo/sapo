@@ -1,23 +1,29 @@
 //! A project that depends on sapo as the README's Install section says, for
 //! `tools/bundle_check.sh` (decision 23). `build.zig.zon` names sapo with `.lazy = true`, and the
-//! README quotes `add_verify_step` as it is. Its options name no CBMC and no Kissat, so the build
-//! takes them from PATH, or from the bundle of the host.
+//! README quotes `build` and `add_verify_step` as they are. Its options name no CBMC and no Kissat,
+//! so the build takes them from PATH, or from the bundle of the host.
 
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
-    add_verify_step(b);
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+    const codec = b.addModule("codec", .{
+        .root_source_file = b.path("src/codec.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    add_verify_step(b, codec);
 }
 
 /// `zig build verify`: the proofs of `src/codec_proofs.zig`, and the replay tests in that file.
-fn add_verify_step(b: *std.Build) void {
+fn add_verify_step(b: *std.Build, codec: *std.Build.Module) void {
     const verify = b.step("verify", "Prove the sapo proofs");
     // Until Zig has fetched sapo, each call gives null: Zig fetches it and runs `build` again.
     const sapo = b.lazyImport(@This(), "sapo") orelse return;
     const dependency = b.lazyDependency("sapo", .{}) orelse return;
-    // A module that a proof file imports names no target: it takes the target of the module that
-    // imports it, which is C for the proofs and the host for the replay tests.
-    const codec = b.createModule(.{ .root_source_file = b.path("src/codec.zig") });
+    // The proofs build `codec` for the architecture that CBMC models, and the replay tests build
+    // it for the host. Both build it in Debug, whatever target and mode it names (decision 48).
     const proofs: sapo.ProofOptions = .{
         .root_source_file = b.path("src/codec_proofs.zig"),
         .imports = &.{.{ .name = "codec", .module = codec }},
