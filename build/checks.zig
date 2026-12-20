@@ -187,15 +187,23 @@ pub const feature_examples = [_]CheckedExample{
     // value out of the bounds of the integer (decision 42).
     .{
         .file = "examples/floats.zig",
-        .proofs = 5,
+        .proofs = 8,
         .failed = 1,
         .failures = &.{
             "sapo: proof_percent_byte_checked: PROVED in ",
-            "examples/floats.zig:12:12: error: [float_to_int_out_of_bounds] integer part of floating point value out of bounds\n",
+            "examples/floats.zig:14:12: error: [float_to_int_out_of_bounds] integer part of floating point value out of bounds\n",
+            "    input f64 = 100 (0x4059000000000000) at examples/floats.zig:30\n",
             "    sapo.replay(proof_percent_byte, &.{ 0x4059000000000000 });",
             "sapo: proof_u32_comes_back_through_f64: PROVED in ",
-            "examples/floats.zig:43:16: note: [assert] a u32 comes back through an f32\n",
+            "examples/floats.zig:45:16: note: [assert] a u32 comes back through an f32\n",
             "sapo: proof_tan_keeps_zero: PROVED in ",
+            // The report gives the value of each float input, from the bits of its width (decision 43).
+            "examples/floats.zig:63:16: note: [assert] 0.1 comes back through an f64\n",
+            "    input f128 = 0.1 (0x3ffb999999999999999999999999999a) at examples/floats.zig:60\n",
+            "examples/floats.zig:71:16: note: [assert] the largest f16 plus 32 is finite\n",
+            "    input f16 = 65500 (0x7bff) at examples/floats.zig:69\n",
+            "examples/floats.zig:81:16: note: [assert] the sum does not depend on its order\n",
+            "    input f32 (3 values) = ",
         },
     },
     // Functions that a module names through declarations: the build follows each one to its

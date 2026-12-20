@@ -124,6 +124,12 @@ extern fn sapo_nondet_u8() u8;
 extern fn sapo_nondet_u16() u16;
 extern fn sapo_nondet_u32() u32;
 extern fn sapo_nondet_u64() u64;
+// Each float takes the bits of its width from a function of its own name, so the report of a
+// failure knows the type of the input (decision 43). An `f128` takes two values of 64 bits.
+extern fn sapo_nondet_f16() u16;
+extern fn sapo_nondet_f32() u32;
+extern fn sapo_nondet_f64() u64;
+extern fn sapo_nondet_f128() u64;
 extern fn sapo_assume(condition: bool) void;
 extern fn sapo_unrewritten() void;
 extern fn sapo_new_memory(len: usize) [*]u8;
@@ -150,8 +156,7 @@ pub inline fn any(comptime T: type) T {
         .float => |float| {
             if (float.bits == x87_float_bits) @compileError("sapo.any: no value of type " ++ @typeName(T) ++
                 ": CBMC computes an 80-bit float as a binary128 on x86-64, and has no model of it on aarch64");
-            const Bits = @Int(.unsigned, float.bits);
-            return @bitCast(any_unsigned(Bits));
+            return @bitCast(any_float_bits(@Int(.unsigned, float.bits)));
         },
         .@"enum" => return any_enum(T),
         .@"struct" => return any_struct(T),
@@ -293,6 +298,24 @@ inline fn nondet(comptime Unsigned: type) Unsigned {
         u64 => sapo_nondet_u64(),
         else => @compileError("sapo: no nondet function gives " ++ @typeName(Unsigned)),
     };
+}
+
+/// The bits of any float whose width is that of `Bits`: from the `sapo_nondet_f<bits>` function in
+/// a proof build, and from the replay elsewhere. An `f128` takes its high 64 bits first, as
+/// `any_unsigned` takes those of a `u128`, so its replay reads the same values.
+inline fn any_float_bits(comptime Bits: type) Bits {
+    if (!proof_build) return any_unsigned(Bits);
+    switch (Bits) {
+        u16 => return sapo_nondet_f16(),
+        u32 => return sapo_nondet_f32(),
+        u64 => return sapo_nondet_f64(),
+        u128 => {
+            const high: u128 = sapo_nondet_f128();
+            const low: u128 = sapo_nondet_f128();
+            return high << 64 | low;
+        },
+        else => @compileError("sapo: no nondet function gives the bits of a float of " ++ @typeName(Bits)),
+    }
 }
 
 inline fn nondet_bool() bool {

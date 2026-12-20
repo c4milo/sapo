@@ -2358,3 +2358,63 @@ What the build does:
   to 139.3 s. At the commit before the build, two runs took 122.7 s and 122.9 s. A first run there
   took 170.1 s, since it also filled Zig's cache. The build adds 10 proofs, the 5 of
   `examples/floats.zig` for each architecture, and a replay test.
+
+## 43. Float inputs as values (2026-12-20)
+
+**Ruled** on 2026-12-20. The owner took the proposed form of a value. Built on 2026-12-20.
+
+`sapo.any` of a float took the bits of its width from the nondet function of an unsigned integer,
+and cast them. So the trace named the integer, and the report gave a float input as an integer. The
+input 100.0 of `examples/floats.zig` showed as `input u64 = 4636737291354636288
+(0x4059000000000000)`, and a reader had to decode the bits.
+
+The report now gives `input f64 = 100 (0x4059000000000000)`.
+
+### How the report learns the type
+
+Each float takes the bits of its width from a function of its own name: `sapo_nondet_f16`,
+`sapo_nondet_f32`, `sapo_nondet_f64` and `sapo_nondet_f128`. Each returns an unsigned integer of
+the width, and the prelude gives it the body of the integer's function. An `f128` calls its
+function twice, the high 64 bits first, as `sapo.any(u128)` takes its two values. The replay does
+not change: it reads the bits of each nondet value in order, and a native `sapo.any` of a float
+takes them as it takes those of an integer.
+
+This beat two alternatives:
+
+- A nondet function that returns the float, as `zig_f64 sapo_nondet_f64(void)`, so that CBMC writes
+  the value in its trace. `zig.h` names `f16` and `f128` with types that depend on the target and
+  the C compiler. The replay would also need the bits from CBMC's text of a float.
+- A marker call before each float input, as the arguments of an automatic proof have. It adds a
+  step to each input and a state to the reader of the trace. The name of the function gives the
+  same fact.
+
+### How the report writes a value
+
+The ruling: Zig's shortest decimal that gives back the float (`{d}`), from a magnitude of 1e-6 up
+to 1e21, and Zig's scientific form (`{e}`) outside. JavaScript writes a number with the same bounds.
+
+- A zero is `0` or `-0`. Both forms write a NaN and an infinity as `nan`, `inf` and `-inf`.
+- A single value keeps its bits in parentheses, so the sign and the payload of a NaN show. A run of
+  values, as `sapo.any([3]f32)` gives, shows the values alone, as a run of integers does.
+- Zig's decimal form of 1e300 writes each of its 301 digits. Of an `f128` of 1e4000, it writes
+  `(float)`. The bound of 1e21 keeps both away.
+- The shortest text is not always the exact value. The largest `f16`, 65504, shows as `65500`, the
+  shortest decimal that gives it back. The bits give the exact value.
+
+This beat two alternatives:
+
+- Zig's scientific form for each value. `1e2` and `2.5499999999999997e2` read worse than `100` and
+  `254.99999999999997`.
+- C's hexadecimal form, as `0x1.9p6` for 100. It is exact, but few readers decode it at a glance.
+
+### What the build does
+
+- The report of a failure names the float type of each float input, and gives its value. The two
+  parts of an `f128` show as one input.
+- A filter of the report that reads `input u64` for an `f64` input must read `input f64`.
+- `examples/floats.zig` holds 8 proofs. Three new proofs fail as they expect, at an `f128` of 0.1
+  that does not come back through an `f64`, at the largest `f16` plus 32, and at a sum of three
+  `f32` values in two orders. Their reports show `input f128 = 0.1
+  (0x3ffb999999999999999999999999999a)`, `input f16 = 65500 (0x7bff)` and `input f32 (3 values) =`
+  with three values.
+

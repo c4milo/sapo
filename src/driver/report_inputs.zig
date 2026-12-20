@@ -13,6 +13,17 @@ const shortened = @import("report.zig").shortened;
 /// `sapo_argument_<index>`, where index 0 marks the call (decision 31).
 pub const argument_prefix = "sapo_argument_";
 
+/// The least magnitude of a float input that the report writes in decimal, as JavaScript writes a
+/// number (decision 43). A smaller one is in scientific form, such as `5e-324`.
+pub const decimal_min: f64 = 1e-6;
+
+/// The magnitude from which the report writes a float input in scientific form, such as `1e300`.
+/// Zig's decimal form of a larger float writes each digit of its integer part.
+pub const decimal_max: f64 = 1e21;
+
+/// The float whose bits come from two calls of its nondet function, the high 64 bits first.
+const two_part_float = "f128";
+
 /// Each value that `any` gave on the way to the failure, in order, where the proof asked for it.
 /// CBMC writes the value inside the prelude's `sapo_nondet_` function, so the place is the call's.
 /// An input of an automatic proof of `function` names its argument in place of the line.
@@ -61,6 +72,7 @@ fn inputs_of(arena: Allocator, library: []const u8, trace: []const cbmc.Step) ![
     var stack: report_place.CallStack = .{};
     var place: Place = .{ .path = "", .line = 0, .column = 0 };
     var argument: u32 = 0;
+    var high: ?[]const u8 = null;
     for (trace) |step| {
         stack.follow(step);
         if (argument_of(step)) |index| argument = index;
@@ -68,16 +80,30 @@ fn inputs_of(arena: Allocator, library: []const u8, trace: []const cbmc.Step) ![
             place = stack.input_place(step, library);
         }
         if (step.kind != .assignment or !std.mem.startsWith(u8, step.lhs, value_prefix)) continue;
+        const type_name = step.lhs[value_prefix.len..];
+        const binary = try whole_bits(arena, &high, type_name, step.binary) orelse continue;
         try inputs.append(arena, .{
-            .type_name = step.lhs[value_prefix.len..],
-            .value = try value_text(arena, step.lhs[value_prefix.len..], step.value, step.binary),
-            .binary = step.binary,
+            .type_name = type_name,
+            .value = try value_text(arena, type_name, step.value, binary),
+            .binary = binary,
             .path = place.path,
             .line = place.line,
             .argument = argument,
         });
     }
     return inputs.items;
+}
+
+/// The bits of the input whose last part is `binary`, or null when that part is the high half of
+/// an `f128`, which `high` then keeps until its low half comes.
+fn whole_bits(arena: Allocator, high: *?[]const u8, type_name: []const u8, binary: []const u8) Allocator.Error!?[]const u8 {
+    if (!std.mem.eql(u8, type_name, two_part_float)) return binary;
+    const first = high.* orelse {
+        high.* = binary;
+        return null;
+    };
+    high.* = null;
+    return try std.mem.concat(arena, u8, &.{ first, binary });
 }
 
 /// The index of the argument that a call of a marker of an automatic proof names, or null for
@@ -121,14 +147,38 @@ fn write_value(out: *Io.Writer, input: Input, bytes: bool, first: bool) !void {
     try out.print("{s}{s}", .{ separator, input.value });
 }
 
-/// The text of an input: the decimal of the bits of an unsigned integer, and CBMC's text of a
-/// `bool`. CBMC writes some integers as the C expression that gave them, as
-/// `sizeof(struct arr_10_u8_1286) /*10ul*/`, but their bits are exact.
+/// The text of an input: the decimal of the bits of an unsigned integer, the value of the bits of
+/// a float, and CBMC's text of a `bool`. CBMC writes some integers as the C expression that gave
+/// them, as `sizeof(struct arr_10_u8_1286) /*10ul*/`, but their bits are exact.
 fn value_text(arena: Allocator, type_name: []const u8, value: []const u8, binary: []const u8) Allocator.Error![]const u8 {
     if (std.mem.startsWith(u8, type_name, "u")) {
         if (hexadecimal(binary)) |number| return std.fmt.allocPrint(arena, "{d}", .{number});
     }
+    if (try float_text(arena, type_name, binary)) |text| return text;
     return literal(value);
+}
+
+/// The value of the bits of a float input of `type_name`, or null for another type (decision 43).
+fn float_text(arena: Allocator, type_name: []const u8, binary: []const u8) Allocator.Error!?[]const u8 {
+    const bits = hexadecimal(binary) orelse return null;
+    inline for (.{ f16, f32, f64, f128 }) |Float| {
+        if (std.mem.eql(u8, type_name, @typeName(Float)) and binary.len == @bitSizeOf(Float)) {
+            const Bits = @Int(.unsigned, @bitSizeOf(Float));
+            return try float_text_of(arena, Float, @bitCast(@as(Bits, @truncate(bits))));
+        }
+    }
+    return null;
+}
+
+/// Zig's shortest decimal that reads back to `value`, or its scientific form for a magnitude
+/// outside `decimal_min` to `decimal_max`. A zero is `0` or `-0`. Both forms write a NaN and an
+/// infinity as `nan`, `inf` and `-inf`.
+fn float_text_of(arena: Allocator, comptime Float: type, value: Float) Allocator.Error![]const u8 {
+    // An `f128` past the range of an `f64` gives an infinity here, so it takes the scientific form.
+    const magnitude: f64 = @floatCast(@abs(value));
+    const decimal = value == 0 or (magnitude >= decimal_min and magnitude < decimal_max);
+    if (decimal) return std.fmt.allocPrint(arena, "{d}", .{value});
+    return std.fmt.allocPrint(arena, "{e}", .{value});
 }
 
 /// `value` without the suffix that CBMC writes after a C integer literal.
@@ -136,10 +186,10 @@ fn literal(value: []const u8) []const u8 {
     return std.mem.trimEnd(u8, value, "uUlL");
 }
 
-/// The value of a bit string of at most 64 bits, highest first.
-fn hexadecimal(binary: []const u8) ?u64 {
-    if (binary.len == 0 or binary.len > 64 or binary.len == 1) return null;
-    return std.fmt.parseInt(u64, binary, 2) catch null;
+/// The value of a bit string of 2 to 128 bits, highest first.
+fn hexadecimal(binary: []const u8) ?u128 {
+    if (binary.len == 0 or binary.len > @bitSizeOf(u128) or binary.len == 1) return null;
+    return std.fmt.parseInt(u128, binary, 2) catch null;
 }
 
 const testing = std.testing;
@@ -225,4 +275,63 @@ test "write_inputs names the argument of each input of an automatic proof, and t
         \\    input bool = FALSE at p.zig:30
         \\
     , out.buffered());
+}
+
+/// A call of the nondet function of `type_name` at `line` of `/w/p.zig`, and the assignment of its
+/// value with the bits `binary`.
+fn nondet_steps(comptime type_name: []const u8, line: u32, binary: []const u8) [2]cbmc.Step {
+    return .{
+        .{ .kind = .call, .function = "sapo_nondet_" ++ type_name, .path = "/w/p.zig", .line = line },
+        .{ .kind = .assignment, .function = "", .path = "", .line = 0, .lhs = "goto_symex$$return_value$$sapo_nondet_" ++ type_name, .value = "0u", .binary = binary },
+    };
+}
+
+test "write_inputs writes a float input as its value, with its bits" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const hundred = nondet_steps("f64", 28, "0100000001011001000000000000000000000000000000000000000000000000");
+    const largest_f16 = nondet_steps("f16", 29, "0111101111111111");
+    const trace = hundred ++ largest_f16;
+    var buffer: [256]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try write_inputs(&out, arena_state.allocator(), "/w", "", "", &trace);
+    // 65500 is the shortest decimal that gives back 65504, the largest f16.
+    try testing.expectEqualStrings(
+        \\    input f64 = 100 (0x4059000000000000) at p.zig:28
+        \\    input f16 = 65500 (0x7bff) at p.zig:29
+        \\
+    , out.buffered());
+}
+
+test "write_inputs writes a float in scientific form past its bounds, and joins an f128" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const run = nondet_steps("f32", 5, "00111111110000000000000000000000") ++ // 1.5
+        nondet_steps("f32", 5, "10000000000000000000000000000000") ++ // -0
+        nondet_steps("f32", 5, "01111111110000000000000000000000") ++ // a NaN
+        nondet_steps("f32", 5, "00110011110101101011111110010101"); // 1e-7
+    const wide = nondet_steps("f64", 6, "0100010001001011000110101110010011010110111000101110111101010000") ++ // 1e21
+        nondet_steps("f64", 7, "0011111010110000110001101111011110100000101101011110110110001101") ++ // 1e-6
+        nondet_steps("f64", 8, "1111111111110000000000000000000000000000000000000000000000000000"); // -inf
+    const tenth = nondet_steps("f128", 9, "0011111111111011100110011001100110011001100110011001100110011001") ++
+        nondet_steps("f128", 9, "1001100110011001100110011001100110011001100110011001100110011010");
+    const trace = run ++ wide ++ tenth;
+    var buffer: [512]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try write_inputs(&out, arena_state.allocator(), "/w", "", "", &trace);
+    try testing.expectEqualStrings(
+        \\    input f32 (4 values) = 1.5, -0, nan, 1e-7 at p.zig:5
+        \\    input f64 = 1e21 (0x444b1ae4d6e2ef50) at p.zig:6
+        \\    input f64 = 0.000001 (0x3eb0c6f7a0b5ed8d) at p.zig:7
+        \\    input f64 = -inf (0xfff0000000000000) at p.zig:8
+        \\    input f128 = 0.1 (0x3ffb999999999999999999999999999a) at p.zig:9
+        \\
+    , out.buffered());
+}
+
+test "float_text_of writes an f128 past the range of an f64 in scientific form" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    try testing.expectEqualStrings("1e4000", try float_text_of(arena_state.allocator(), f128, 1e4000));
+    try testing.expectEqualStrings("1e-4000", try float_text_of(arena_state.allocator(), f128, 1e-4000));
 }

@@ -644,13 +644,16 @@ fn percent_byte(percent: f64) u8 {
 
 ```text
 sapo: proof_percent_byte: FAILED in 0.34 s, 4 checks, 37 MiB
-examples/floats.zig:12:12: error: [float_to_int_out_of_bounds] integer part of floating point value out of bounds
-    input u64 = 4636737291354636288 (0x4059000000000000) at examples/floats.zig:28
-    in percent_byte at examples/floats.zig:12
-    in proof_percent_byte at examples/floats.zig:28
+examples/floats.zig:14:12: error: [float_to_int_out_of_bounds] integer part of floating point value out of bounds
+    input f64 = 100 (0x4059000000000000) at examples/floats.zig:30
+    in percent_byte at examples/floats.zig:14
+    in proof_percent_byte at examples/floats.zig:30
 ```
 
-- The report gives the bits of a float input: `0x4059000000000000` is 100.0.
+- The report gives the value of a float input, and the bits of a single value (decision 43). A
+  value is decimal from a magnitude of 1e-6 up to 1e21, and scientific outside, as `1e300`. It is
+  the shortest text that gives back the float, so the largest `f16`, 65504, shows as `65500`, as
+  in the example's `proof_largest_f16_plus_32`. The bits show the sign and the payload of a NaN.
 - Zig 0.16.0's check of `@intFromFloat` does not catch a NaN. In Debug, `@intFromFloat` of a NaN
   to a `u8` gave 0 natively and 255 in the C, with no panic. So compare a float with its range
   before the conversion, as `!(percent >= 0)` does.

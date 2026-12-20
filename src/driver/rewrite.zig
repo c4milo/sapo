@@ -27,6 +27,10 @@ pub const prelude =
     \\uint16_t sapo_nondet_u16(void) { uint16_t value; return value; }
     \\uint32_t sapo_nondet_u32(void) { uint32_t value; return value; }
     \\uint64_t sapo_nondet_u64(void) { uint64_t value; return value; }
+    \\uint16_t sapo_nondet_f16(void) { uint16_t value; return value; }
+    \\uint32_t sapo_nondet_f32(void) { uint32_t value; return value; }
+    \\uint64_t sapo_nondet_f64(void) { uint64_t value; return value; }
+    \\uint64_t sapo_nondet_f128(void) { uint64_t value; return value; }
     \\void sapo_assume(bool condition) { __CPROVER_assume(condition); }
     \\void sapo_unrewritten(void) {
     \\  __CPROVER_assert(0, "unrewritten|0|a safety check failed that sapo did not turn into a property");

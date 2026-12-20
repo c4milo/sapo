@@ -50,6 +50,10 @@
   start there.
 - `sapo.any(T)` calls the externs `sapo_nondet_<type>`. The driver adds a body for each to the C:
   it returns an uninitialized local, which CBMC takes as any value.
+- A float takes its bits from `sapo_nondet_f16`, `sapo_nondet_f32`, `sapo_nondet_f64` or
+  `sapo_nondet_f128`, each of which returns an unsigned integer. An `f128` calls its function twice,
+  for the high 64 bits and then the low ones. So the trace names the type of a float input, and the
+  replay reads its bits as it reads those of an integer (decision 43).
 - `sapo.any(T)` of a struct, an enum or a union that declares `pub fn sapo_any() T` calls it. It
   assumes `sapo_invariant` of each value of such a type that declares it (decision 32).
 - `sapo.any_new_slice` calls the extern `sapo_new_memory`. The driver gives it the body
@@ -382,6 +386,9 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - CBMC writes some integers as the C expression that gave them, as
   `sizeof(struct arr_10_u8_1286) /*10ul*/`. So the report writes an unsigned input as the decimal
   of its bits, which are exact.
+- The report writes a float input as the value of its bits, the two parts of an `f128` joined.
+  Zig's shortest decimal that gives back the float is the text from a magnitude of 1e-6 up to
+  1e21, and Zig's scientific form is the text outside (decision 43).
 - A proof's verdict is PROVED when each property holds, and FAILED when one fails. A proof with
   `should_fail` expects FAILED. A cover takes no part in the verdict.
 - A reach check is `__CPROVER_assert(0, "reach|<column>|<message>")` before a `sapo.assert`, or
@@ -438,7 +445,8 @@ A failed proof's report ends with a Zig `test` that calls `sapo.replay` (decisio
 gives the proof the values that CBMC chose, and the proof runs natively under `zig test`.
 
 - The driver reads each return value of a `sapo_nondet_` function in the failure's trace, in
-  order. Each one fits in a `u64`: the prelude gives `bool`, `u8`, `u16`, `u32` and `u64`.
+  order. Each one fits in a `u64`: the prelude gives `bool`, `u8`, `u16`, `u32` and `u64`, and the
+  bits of each float in one of them.
 - CBMC gives a `bool` all the bits of a byte, and any bit set makes it TRUE. So the replay gives a
   `bool` as 1 or 0, and the report writes it as `TRUE` or `FALSE`, with no bits.
 - `sapo.any` asks the replay in place of CBMC when the build's root has no `sapo_proof_root`, which
