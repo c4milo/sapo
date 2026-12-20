@@ -26,7 +26,7 @@ pub const Stub = struct {
 /// A stub: the proof calls `replacement` in place of each call to `original`. The two take the
 /// same parameters and give the same result.
 pub fn stub(comptime original: anytype, comptime replacement: @TypeOf(original)) Stub {
-    comptime check_function(@TypeOf(original));
+    comptime check_function(@TypeOf(original), .stub);
     return .{ .original = @ptrCast(&original), .replacement = @ptrCast(&replacement) };
 }
 
@@ -35,7 +35,7 @@ pub fn stub(comptime original: anytype, comptime replacement: @TypeOf(original))
 /// `"message.message_scan.line_content_len"` (decision 49). The driver finds the function's C
 /// name from the path, and refuses a replacement whose C types differ from the original's.
 pub fn stub_private(comptime path: []const u8, comptime replacement: anytype) Stub {
-    comptime check_function(@TypeOf(replacement));
+    comptime check_function(@TypeOf(replacement), .stub);
     comptime check_path("stub_private", "function", path);
     return .{ .original = null, .replacement = @ptrCast(&replacement), .path = path };
 }
@@ -61,16 +61,32 @@ fn is_identifier(text: []const u8) bool {
     return true;
 }
 
+/// What a function is checked for: a stub, which replaces a function with Zig's calling convention
+/// or C's (decision 52), or a contract, which states a function with Zig's alone.
+pub const Use = enum { stub, contract };
+
 /// Refuses a type that no stub can replace, or that no contract can state.
-pub fn check_function(comptime Function: type) void {
+pub fn check_function(comptime Function: type, comptime use: Use) void {
     const info = switch (@typeInfo(Function)) {
         .@"fn" => |known| known,
         else => @compileError("sapo: a stub replaces a function, not a " ++ @typeName(Function)),
     };
     if (info.is_generic or info.is_var_args) @compileError("sapo: a stub cannot replace a generic function");
     if (info.params.len > parameters_max) @compileError("sapo: a stub replaces a function of at most 8 parameters");
-    if (info.calling_convention != .auto) @compileError("sapo: a stub replaces a function with Zig's calling convention");
+    // Zig's calling convention costs no more branches: a file can hold 500 stubs in one
+    // declaration of options, within Zig's quota.
+    if (info.calling_convention != .auto) check_calling_convention(info.calling_convention, use);
     if (info.return_type == null) @compileError("sapo: a stub cannot replace a function whose result type is generic");
+}
+
+/// Refuses a calling convention other than Zig's, but C's for a stub. It compares the tags alone:
+/// the options of C's calling convention change no call.
+fn check_calling_convention(comptime calling_convention: std.builtin.CallingConvention, comptime use: Use) void {
+    const is_c = std.meta.activeTag(calling_convention) == std.meta.activeTag(std.builtin.CallingConvention.c);
+    switch (use) {
+        .stub => if (!is_c) @compileError("sapo: a stub replaces a function with Zig's calling convention or C's"),
+        .contract => @compileError("sapo.Contract: a contract states a function with Zig's calling convention"),
+    }
 }
 
 // Tests.

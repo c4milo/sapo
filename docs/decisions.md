@@ -3064,3 +3064,61 @@ one run of the driver. Zig parses each `.zig` file of the folder.
 - The unit tests of `src/driver/open.zig` and `src/driver/open_text.zig` hold the copy, the index,
   and each refusal of `sapo open`. One test gives Zig's AstGen a file that declares each
   identifier of the added text, then holds the text, and requires no error.
+
+## 52. A stub gives an extern C function a body in its proof (2026-12-20)
+
+**Ruled** on 2026-12-20. The owner took each proposed answer: `sapo.stub` as it is, a call with no
+stub that still fails, and no contract of an extern function. Built on 2026-12-20.
+
+A proof builds no C library. colibri's TLS and QUIC code calls chapulin's C through `stdx.crypto`,
+and an `extern` function has a declaration in the proof's C and no body. CBMC gives each call of
+it any result, models no write through its pointers, and fails the call as `[no-body]`. So a proof
+that reached a C call could not prove, and `sapo.stub` refused a function of C's calling
+convention.
+
+### The spike
+
+On 2026-12-20 a proof called `extern fn c_fill(value: *u32) c_int` and then asserted that the
+value did not change.
+
+- With no stub, the proof failed at `[no-body]`, at the call.
+- A definition of `c_fill` that called the replacement was added to the C under the macro of
+  decision 15. The proof then failed at its own assert, with the input of the stub at the stub's
+  line, and no line of `c_fill` in the trail.
+
+### The rulings
+
+1. `sapo.stub(original, replacement)` takes an extern function, with a replacement of the same
+   type, C's calling convention included. This beat a call of its own, such as `sapo.stub_extern`:
+   a proof names an extern function in Zig as it names any other, and the driver reads its C name
+   from the pointer that the proof root exports.
+2. A call of a function with no body still fails the proof at `[no-body]`. The report adds how to
+   stub the function. This beat a call that gives any result and passes: a C function can write
+   through its pointers, and a proof that passes over that write proves less than it says.
+3. An extern function has no contract. A stub states what the C function does, and no proof can
+   check a contract against the C. A contract still takes Zig's calling convention alone.
+
+### What the build does now
+
+- `sapo.stub` takes a function of Zig's calling convention or C's, and refuses an inline one. The
+  check reads the calling convention only when it is not Zig's, since a file of 500 stubs holds
+  Zig's quota of comptime branches.
+- `src/driver/stubs_extern.zig` adds a definition at the end of the C for each original of a stub
+  that the C declares and does not define. The definition takes the C's declaration line, whose
+  parameters the C backend names `a0`, `a1` and so on, and calls the macro of decision 15. It
+  stays under `#ifdef SAPO_STUB_<C name>`, so the other proofs keep the declaration alone.
+- The report writes `; give the proof a stub of it with sapo.stub` after CBMC's message of a
+  `[no-body]` check. A failed proof with such a check prints no replay. A native test needs the C
+  library, and the failure came from a result that the C function may not give.
+
+### What the build does
+
+- `examples/extern_stub.zig` stubs `device_read`, a C function that gives a count of bytes or -1.
+  One proof proves a reader under the stub. One finds the slip of a reader that takes -1 as a
+  count, and the report gives the stub's input at the stub's line. One proof has no stub, and
+  fails at `[no-body]` with the hint.
+- A unit test of `src/driver/stubs_extern.zig` holds the definition of an extern original and no
+  definition of a defined one. A unit test of `src/driver/report.zig` holds the hint, and no
+  replay for a proof with a `[no-body]` failure.
+- The refused proof files `stub_inline` and `contract_extern` hold the two messages of the calling
+  convention: an inline function in a stub, and a function of C's in a contract.

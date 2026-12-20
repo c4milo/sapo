@@ -24,6 +24,10 @@ inline fn twice_inline(value: u8) u8 {
     return value *% 2;
 }
 
+fn twice_c(value: u8) callconv(.c) u8 {
+    return value *% 2;
+}
+
 fn bump(counter: *u32) void {
     counter.* +%= 1;
 }
@@ -195,6 +199,16 @@ const cases = struct {
     pub const stub_inline = struct {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.stub(twice_inline, twice_inline)} };
+    };
+
+    pub const contract_extern = struct {
+        const Spec = struct {
+            pub fn requires(value: u8) bool {
+                return value < 100;
+            }
+        };
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.Contract(twice_c, Spec).stub} };
     };
 
     pub const object_bits_zero = struct {

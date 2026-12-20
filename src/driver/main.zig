@@ -319,6 +319,7 @@ test {
     _ = names;
     _ = open;
     _ = @import("open_text.zig");
+    _ = @import("stubs_extern.zig");
     _ = @import("cache_record.zig");
     _ = @import("refusals_graph.zig");
     _ = @import("refusals_compile.zig");

@@ -556,6 +556,12 @@ that a proof has checked (decision 15).
   call the function's line, so a call trail through a stub names the function.
 - The driver passes CBMC `-D SAPO_STUB_<C name>=<replacement's C name>` for each stub of the proof.
   The other proofs run the function's own body.
+- An `extern` function has no definition in the C, only a declaration, so the rewrite has no body
+  for the jump (decision 52). The driver adds a definition at the end of the C, under `#ifdef
+  SAPO_STUB_<C name>`. Its first line is the C's declaration of the function, whose parameters the
+  C backend names `a0`, `a1` and so on, and its body is the jump. The other proofs keep the
+  declaration alone, and CBMC fails each call of it as `[no-body]`. The report adds to that message
+  how to stub the function, and a failed proof with such a call prints no replay.
 - A contract's `check` assumes `requires`, takes the value of `old`, and writes the places of
   `modifies` to its global `places`, one `sapo.Place` of a pointer and a byte count for each. It
   then calls the function, and asserts `ensures` as the check `ensures`. Its stub asserts
@@ -582,7 +588,8 @@ that a proof has checked (decision 15).
   declaration other than `requires`, `ensures`, `modifies` and `old`, a clause with the wrong
   parameters or result, a place that is not a mutable pointer or slice, more than 16 places, `old`
   without `ensures`, two stubs of one function in one proof, the stub of a contract that no proof
-  of the file checks, and a function that is generic, inline or has more than 8 parameters. A
+  of the file checks, and a function that is generic, inline or has more than 8 parameters. A stub
+  takes a function of Zig's calling convention or C's, and a contract Zig's alone (decision 52). A
   contract that an automatic set checks counts as checked (decision 39).
 - The report names DFCC's checks of a function contract: `[modifies]` for a write outside the
   places, and `[contract]` for a second call of the function in one proof, or a recursive call.

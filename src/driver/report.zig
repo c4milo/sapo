@@ -22,6 +22,10 @@ const report_reach = @import("report_reach.zig");
 
 /// What the report says for CBMC's unwinding assertion: a loop ran past the proof's bound.
 pub const unwind_message = "a loop here can run more times than the proof's .unwind allows";
+/// The check of a call to a function with no body in the C, such as an extern function.
+pub const no_body_check = "no-body";
+/// What the report adds to CBMC's message of a call to a function with no body (decision 52).
+pub const no_body_hint = "; give the proof a stub of it with sapo.stub";
 
 pub const Verdict = report_verdict.Verdict;
 const verdict_of = report_verdict.verdict_of;
@@ -43,7 +47,9 @@ pub fn write_proof(
     for (outcome.errors) |text| try out.print("sapo: cbmc: {s}\n", .{std.mem.trimEnd(u8, text, "\n")});
     // One replay for the proof: a native run stops at its first failure. A test cannot apply the
     // stubs of a proof, so a proof with stubs gets none (decision 15).
-    var replay_written = verdict != .failed or proof.stubs > 0;
+    // A function with no body gives any result in the proof, and a replay would run the real one.
+    const no_body = calls_no_body(outcome.properties);
+    var replay_written = verdict != .failed or proof.stubs > 0 or no_body;
     const failed = try failed_places(arena, locator, outcome.properties);
     for (outcome.properties) |property| {
         if (is_cover(property)) {
@@ -55,9 +61,7 @@ pub fn write_proof(
         try write_failure(out, arena, locator, cwd, proof, property);
         if (!replay_written) replay_written = try write_replay(out, arena, proof, property);
     }
-    if (verdict == .failed and proof.stubs > 0) {
-        try out.print("    replay: none, since a test cannot apply the stubs of the proof\n", .{});
-    }
+    if (verdict == .failed) try write_no_replay(out, proof, no_body);
     try report_reach.write(out, locator, cwd, proof, verdict, outcome.properties);
     return verdict;
 }
@@ -104,10 +108,28 @@ fn write_failure(
     const leak = report_place.is_leak(property);
     const check = if (leak) report_place.leak_check else property.check;
     const message = if (leak) report_place.leak_message else if (std.mem.eql(u8, check, "unwind")) unwind_message else property.message;
+    const hint = if (std.mem.eql(u8, check, no_body_check)) no_body_hint else "";
     try write_place(out, cwd, try report_place.place_of(locator, property));
-    try out.print(": {s}: [{s}] {s}{s}\n", .{ level, check, message, status });
+    try out.print(": {s}: [{s}] {s}{s}{s}\n", .{ level, check, message, hint, status });
     try report_inputs.write_inputs(out, arena, cwd, locator.library, proof.automatic_function, property.trace);
     try write_calls(out, locator, cwd, property);
+}
+
+/// Writes why a failed proof has no replay, when it has none for a reason of the proof.
+fn write_no_replay(out: *Io.Writer, proof: manifest.Proof, no_body: bool) !void {
+    if (proof.stubs > 0) {
+        try out.print("    replay: none, since a test cannot apply the stubs of the proof\n", .{});
+    } else if (no_body) {
+        try out.print("    replay: none, since the proof calls a function with no body\n", .{});
+    }
+}
+
+/// Whether a check of `properties` fails at a call to a function with no body.
+fn calls_no_body(properties: []const cbmc.Property) bool {
+    for (properties) |property| {
+        if (property.status == .failure and std.mem.eql(u8, property.check, no_body_check)) return true;
+    }
+    return false;
 }
 
 /// Writes the replay of a failed property, when it has one, and returns whether it wrote one.
@@ -387,6 +409,23 @@ test "write_proof prints a replay for an unexpected failure alone, through its n
     out = .fixed(&buffer);
     _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false, .namespace = "proofs" }, outcome, 0.5);
     try testing.expectEqual(1, std.mem.count(u8, out.buffered(), "sapo.replay(proofs.proof_a, &.{ 0x7 });"));
+}
+
+test "write_proof adds the stub to a call with no body, and writes no replay" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var locator: Locator = try .init(arena, testing.io, &.{});
+    const assertion: cbmc.Property = .{ .id = "p.assertion.1", .check = "assert", .column = 5, .message = "the result is zero", .path = "/w/p.zig", .line = 4, .function = "p", .status = .failure, .trace = &.{} };
+    const no_body: cbmc.Property = .{ .id = "p.no-body.c_fill", .check = no_body_check, .column = 0, .message = "no body for callee c_fill", .path = "/w/p.zig", .line = 3, .function = "p", .status = .failure, .trace = &.{} };
+    const outcome: cbmc.Outcome = .{ .properties = &.{ assertion, no_body }, .errors = &.{}, .complete = true };
+    var buffer: [1024]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false }, outcome, 0.5);
+    const text = out.buffered();
+    try testing.expect(std.mem.indexOf(u8, text, "[no-body] no body for callee c_fill; give the proof a stub of it with sapo.stub\n") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "sapo.replay(") == null);
+    try testing.expectEqual(1, std.mem.count(u8, text, "replay: none, since the proof calls a function with no body"));
 }
 
 test {

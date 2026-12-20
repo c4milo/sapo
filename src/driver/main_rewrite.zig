@@ -8,6 +8,7 @@ const main = @import("main.zig");
 const manifest = @import("manifest.zig");
 const rewrite = @import("rewrite.zig");
 const stubs = @import("stubs.zig");
+const stubs_extern = @import("stubs_extern.zig");
 const invariants = @import("invariants.zig");
 const contract_check = @import("contract_check.zig");
 const Locator = @import("locate.zig").Locator;
@@ -29,7 +30,9 @@ pub fn write_rewritten(
         error.StubMissing, error.StubRefused => return refuse(context, finder.refusal),
         error.OutOfMemory => return error.OutOfMemory,
     };
-    const output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, stubbed);
+    var output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, stubbed);
+    // An extern original has no body for the jump, so it takes a definition (decision 52).
+    output.text = try std.mem.concat(arena, u8, &.{ output.text, try stubs_extern.definitions(arena, c_text, stubbed) });
     var refusal: []const u8 = "";
     invariants.resolve(arena, output.text, locator, proofs, &refusal) catch |failure| switch (failure) {
         error.InvariantRefused => return refuse(context, refusal),

@@ -71,7 +71,7 @@ pub const ContractCheck = struct {
 /// value, and then gives any result that meets `ensures`.
 pub fn Contract(comptime function: anytype, comptime Spec: type) type {
     const Function = @TypeOf(function);
-    comptime check_function(Function);
+    comptime check_function(Function, .contract);
     comptime check_spec(Function, Spec);
     const Result = @typeInfo(Function).@"fn".return_type.?;
     const Arguments = std.meta.ArgsTuple(Function);

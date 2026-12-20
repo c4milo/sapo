@@ -128,6 +128,8 @@ The report names each check that fails:
 - `assert` is a failed `std.debug.assert` or `sapo.assert`, and `cover` is a `sapo.cover`.
 - `unwind` is a loop that can run more passes than `.unwind` allows.
 - `assembly` is inline assembly that sapo cannot model.
+- `no-body` is a call of a function with no body in the C, such as an `extern` function with no
+  stub. See [Stubs of extern functions](#stubs-of-extern-functions).
 - `leak` is memory of `sapo.allocator` that the proof did not free. The report puts it at the
   line of the proof. It puts each other check that fails inside `sapo.allocator`, such as a
   double free, at the innermost call outside sapo and Zig's standard library. Each input `bool`
@@ -984,6 +986,40 @@ its own file, in `pub const proofs`.
   replacement of other C types stops the run, and the message gives the C types of both.
 - A private function has no contract to stub, since no proof outside its file can check one.
 
+### Stubs of extern functions
+
+A proof builds no C library, so an `extern` function has no body in the proof's C. CBMC then gives
+each call any result and models no write through its pointers, and the proof fails at
+`[no-body]` at the call. A stub states what the C function does. `sapo.stub` takes an extern
+function as it takes a Zig one, with a replacement of the same type, C's calling convention
+included ([`examples/extern_stub.zig`](../examples/extern_stub.zig)):
+
+```zig
+/// Any result of `device_read`: -1, or a count of at most `len`. The buffer of each proof already
+/// holds any bytes, so the stub writes none. It takes C's calling convention, as the original does.
+fn device_read_any(buffer: [*]u8, len: usize) callconv(.c) isize {
+    _ = buffer;
+    const count = sapo.any(isize);
+    sapo.assume(count == -1 or (count >= 0 and @as(usize, @intCast(count)) <= len));
+    return count;
+}
+```
+
+```zig
+pub const proof_received_fits_options: sapo.Options = .{ .stubs = &.{sapo.stub(device_read, device_read_any)} };
+```
+
+The driver gives the extern function a body that calls the replacement, in that proof alone. A
+proof with no stub still fails at `[no-body]`, and its message says to stub the function.
+
+- The stub is all that the proof knows of the C function. A stub that assumes too much hides a
+  failure, and no proof checks the stub against the C.
+- A stub that writes no memory leaves the pointers' memory as the proof's caller made it. To model
+  a write, write `sapo.any` values through the pointer in the stub.
+- An extern function has no contract, since no proof can check one against its C.
+- A proof that calls a function with no body writes no replay test, since a test needs the C
+  library.
+
 ## Contracts in a set
 
 An automatic proof calls its function with each value of its arguments. A function whose caller
@@ -1400,7 +1436,7 @@ record the rulings.
 | `sapo.cover(condition, "message")` | Reports whether an input reaches this line with `condition` true. |
 | `sapo.allocator` | A `std.mem.Allocator` whose each allocation can fail. CBMC finds a read of freed memory, a double free and a leak. |
 | `sapo.replay(proof, values)` | Runs a proof natively with the values of a failure. |
-| `sapo.stub(original, replacement)` | Makes a proof call `replacement` in place of `original`. |
+| `sapo.stub(original, replacement)` | Makes a proof call `replacement` in place of `original`, a Zig function or an `extern` one. See [Stubs of extern functions](#stubs-of-extern-functions). |
 | `sapo.stub_private(path, replacement)` | Makes a proof call `replacement` in place of the private function of another file that `path` names. See [Stubs of private functions](#stubs-of-private-functions). |
 | `sapo.private(module, path)` | The declaration of `module` that `path` names, private or public. The module must be one of `.private_imports`. See [Private declarations of a module](#private-declarations-of-a-module). |
 | `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old` and `ensures`. It gives `check`, `checked` and `stub`. |

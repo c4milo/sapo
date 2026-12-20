@@ -264,6 +264,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Modules with a target](docs/guide.md#modules-with-a-target) | Proves a module that the build makes with its own target and mode, for the architecture of the proofs, in Debug. | main |
 | [Stubs of private functions](docs/guide.md#stubs-of-private-functions) | Replaces a private function of another file in one proof, which names the function by its path. | main |
 | [Private declarations of a module](docs/guide.md#private-declarations-of-a-module) | Lets a proof file call a private function, or read a constant, a type or a method, of any file of a module, by its path. | main |
+| [Stubs of extern functions](docs/guide.md#stubs-of-extern-functions) | Gives an `extern` C function the body of a stub in one proof, so that a proof can call a C library that it does not build. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.

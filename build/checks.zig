@@ -134,6 +134,15 @@ pub const feature_examples = [_]CheckedExample{
             "    in proof_rest_slip_skips_a_missing_newline at examples/private_stub.zig:35\n",
         " at examples/private_stub.zig:13\n",
     } },
+    // A stub gives an extern C function a body in its proof, and the report gives the stub's input
+    // at the stub's line. A proof with no stub fails at the call, with a hint (decision 52).
+    .{ .file = "examples/extern_stub.zig", .proofs = 3, .failures = &.{
+        "examples/extern_stub.zig:22:22: note: [integer_out_of_bounds] integer does not fit in destination type\n",
+        "    input i64 = -1 (0xffffffffffffffff) at examples/extern_stub.zig:29\n" ++
+            "    in received_slip at examples/extern_stub.zig:22\n",
+        "examples/extern_stub.zig:14: note: [no-body] no body for callee device_read; give the proof a stub of it with sapo.stub\n",
+        "sapo: proof_received_fits: PROVED in ",
+    } },
     // A proof reads the private declarations of each file of a module, through the copy that
     // `.private_imports` opens. The report names the module's own file (decision 51).
     .{ .file = "examples/private_import.zig", .module = text_module, .private_imports = &.{"text"}, .proofs = 5, .failures = &.{
@@ -464,6 +473,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/loop_termination.zig",
     "examples/module_target.zig",
     "examples/private_stub.zig",
+    "examples/extern_stub.zig",
     "examples/coverage.zig",
     "examples/vacuous.zig",
     // The step of the README's Install, in a project that depends on sapo (decision 23).

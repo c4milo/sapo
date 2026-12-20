@@ -114,7 +114,7 @@ does not compile counts as neither.
   `open_text.zig` writes the accessor of each file of the copy and the index of the root file,
   `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
-  jumps, `stubs_private.zig` finds the original of a stub of a private function by its path, `rewrite.zig` writes the C that CBMC reads, `rewrite_floats.zig` gives the conversions
+  jumps, `stubs_private.zig` finds the original of a stub of a private function by its path, `stubs_extern.zig` gives each extern original of a stub a definition with its jump, `rewrite.zig` writes the C that CBMC reads, `rewrite_floats.zig` gives the conversions
   between integers and floats, the casts between float types and `tan` their bodies,
   `rewrite_nondet.zig` gives a body to each nondet function of an integer that the prelude does not
   define, `rewrite_remainder.zig` gives `fmodf`, `fmod`, `fmodq` and `__fmodh` the exact remainder
@@ -168,8 +168,9 @@ does not compile counts as neither.
   `examples/module_target.zig` shows proofs of the module `examples/module_target_machine.zig`,
   which the build makes for another target, in another mode, and `examples/module_graph.zig`
   shows a failure in `examples/module_graph/digits.zig`, a module that its import
-  `examples/module_graph_checksum.zig` imports, and `examples/private_import.zig` reads the
-  private declarations of the module `examples/private_import/` with `sapo.private`.
+  `examples/module_graph_checksum.zig` imports, `examples/private_import.zig` reads the
+  private declarations of the module `examples/private_import/` with `sapo.private`, and
+  `examples/extern_stub.zig` shows a stub of an extern C function.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
