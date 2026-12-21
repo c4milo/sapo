@@ -152,3 +152,29 @@ pub const proof_count_cells_options: sapo.Options = .{ .loop_invariants = &.{
     sapo.loop_invariant(count_cells, rows_holds, .{ .loop = 0, .values = &.{ "row", "rows", "total" } }),
     sapo.loop_invariant(count_cells, cells_holds, .{ .loop = 1, .values = &.{ "cell", "row", "rows", "total" } }),
 } };
+
+/// The most bytes of the buffer that `proof_fill_gives_each_byte` fills.
+const filled_len = 16;
+
+fn all_equal(bytes: []const u8, value: u8) bool {
+    for (bytes) |byte| if (byte != value) return false;
+    return true;
+}
+
+/// Each byte before `index` has the value. The slice becomes a slice of constant bytes for the
+/// call, which is a `memcpy` in the C, both here and in the proof (design §10).
+fn fill_holds_each_byte(index: usize, bytes: []u8, value: u8) bool {
+    return index <= bytes.len and all_equal(bytes[0..index], value);
+}
+
+pub fn proof_fill_gives_each_byte() void {
+    var buffer: [filled_len]u8 = undefined;
+    const bytes = sapo.any_slice(u8, &buffer);
+    const value = sapo.any(u8);
+    fill(bytes, value);
+    sapo.assert(all_equal(bytes, value), "each byte has the value");
+}
+
+pub const proof_fill_gives_each_byte_options: sapo.Options = .{ .unwind = filled_len + 1, .loop_invariants = &.{
+    sapo.loop_invariant(fill, fill_holds_each_byte, .{ .values = &.{ "index", "bytes", "value" }, .modifies = &.{"bytes"} }),
+} };

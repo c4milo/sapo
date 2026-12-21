@@ -713,11 +713,14 @@ proof's memory limit and its time limit:
 2. `goto-cc --target=<architecture>-linux-gnu --function sapo_<proof>` compiles it to a goto
    program. CBMC takes the architecture of a goto program from the program, and goto-cc takes the
    host's unless `--target` names another.
-3. `goto-instrument --function-inline <holds>` inlines each call that `holds` makes, once for each
-   function `holds` or `.decreases` of a loop invariant. CBMC's DFCC gives each function that the proof calls a
+3. `goto-instrument --add-library --function-inline <holds>` inlines each call that `holds` makes, once
+   for each function `holds` or `.decreases` of a loop invariant. CBMC's DFCC gives each function that the proof calls a
    parameter for its write set. The call of `holds` in a contract cannot pass one, so a call from
    `holds` to such a function got a nondeterministic write set. In one proof, CBMC then held 7 GiB
-   in 2 minutes.
+   in 2 minutes. `--add-library` gives the program the bodies of CBMC's library before that, so a
+   `memcpy` of `holds` is inlined too. The C backend writes one for a slice that becomes a slice of
+   constant items. With no body there, `proof_fill_gives_each_byte` of `examples/loop_invariant.zig`
+   had no result in 60 s, and it takes 2.3 s with one.
 4. `goto-instrument --dfcc sapo_<proof> --apply-loop-contracts --loop-contracts-file <json>` puts
    the contracts on their loops, and `--enforce-contract` checks a function contract (§9).
    `--disable-loop-contracts-side-effect-check` lets the invariant call `holds`, because the driver

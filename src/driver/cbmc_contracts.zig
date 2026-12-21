@@ -176,11 +176,19 @@ fn inline_clauses(steps: *cbmc_steps.Steps, goto_path: []const u8, inlined_path:
     var from = goto_path;
     var to = inlined_path;
     for (try clause_functions(steps.arena, steps.options.contracts)) |function| {
-        _ = try steps.run(&.{ steps.options.goto_instrument, "--function-inline", function, from, to }, true) orelse
-            return null;
+        _ = try steps.run(&inline_argv(steps.options, function, from, to), true) orelse return null;
         std.mem.swap([]const u8, &from, &to);
     }
     return from;
+}
+
+/// The command that inlines each call that `function` makes. `--add-library` gives the program the
+/// bodies of CBMC's library first, so a `memcpy` of `function` is inlined too. DFCC adds a
+/// parameter to `memcpy`, the write set of its caller, and does not change a clause. A call that
+/// stayed in a clause would pass no write set: CBMC then ran on without end, or failed a write of
+/// `memcpy` at `[modifies]`.
+fn inline_argv(options: cbmc.Options, function: []const u8, in_path: []const u8, out_path: []const u8) [6][]const u8 {
+    return .{ options.goto_instrument, "--add-library", "--function-inline", function, in_path, out_path };
 }
 
 /// The C functions that the clauses of `contracts` call, each once: each `holds`, and each
@@ -322,4 +330,11 @@ test "unwindset gives the loops of the fills their bound with an .unwind alone" 
     var unwound = options;
     unwound.unwind = 4;
     try testing.expectEqualStrings(rewrite_remainder.unwindset ++ ",f.0:4097", (try unwindset(arena, unwound)).?);
+}
+
+test "inline_argv gives a clause the bodies of CBMC's library before it inlines its calls" {
+    const options: cbmc.Options = .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .features = undefined };
+    const text = try std.mem.join(testing.allocator, " ", &inline_argv(options, "p_holds__3", "p.goto", "p.inlined.goto"));
+    defer testing.allocator.free(text);
+    try testing.expectEqualStrings("goto-instrument --add-library --function-inline p_holds__3 p.goto p.inlined.goto", text);
 }

@@ -94,7 +94,7 @@ pub const feature_examples = [_]CheckedExample{
     } },
     // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
     // A second run gives a proof with loop contracts the result that the first run kept.
-    .{ .file = "examples/loop_invariant.zig", .proofs = 7, .cached = ", from the cache\nsapo: proof_count_passes_reads_a_global: PROVED in ", .failures = &.{
+    .{ .file = "examples/loop_invariant.zig", .proofs = 8, .cached = ", from the cache\nsapo: proof_count_passes_reads_a_global: PROVED in ", .failures = &.{
         "examples/loop_invariant.zig:15:15: note: [integer_overflow] integer overflow\n",
         "examples/loop_invariant.zig:14: note: [loop_invariant] a pass of the loop breaks the loop invariant\n",
         "examples/loop_invariant.zig:91: note: [modifies] the code writes memory that modifies does not name\n",
