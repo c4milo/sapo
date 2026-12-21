@@ -165,7 +165,8 @@ fails at the `std.debug.assert`.
    proofs, call `add_verify_step` only when an option of your build asks for it.
 
 4. Run `zig build verify`. It fails when a proof does not give the result it expects.
-   `zig build verify -- parse` proves only the proofs whose names hold `parse`.
+   `zig build verify -- parse` proves only the proofs whose names hold `parse`, and
+   `zig build verify -- wire_proofs` only the proofs of `wire_proofs.zig`.
 
 ## Write a proof
 
@@ -255,7 +256,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Generic functions](docs/guide.md#generic-functions) | Proves each generic function of a module for each type of a list, and skips each instance that Zig refuses. | main |
 | [Functions named through declarations](docs/guide.md#functions-named-through-declarations) | Proves a generic function that a module names with `pub const`, from its own file or from another. | main |
 | [The cache of results](docs/guide.md#the-cache-of-results) | Gives a proof the result of its last run of CBMC, while its C and CBMC's arguments do not change. | main |
-| [Proofs by name](docs/guide.md#proofs-by-name) | Proves only the proofs whose names hold a part that `zig build verify -- <part>` gives. | main |
+| [Proofs by name](docs/guide.md#proofs-by-name) | Proves only the proofs whose names, or whose files' names, hold a part that `zig build verify -- <part>` gives. | main |
 | [Vacuous proofs](docs/guide.md#vacuous-proofs) | Fails a proof when no input reaches one of its asserts, or the call of an automatic proof. | main |
 | [Contracts in a set](docs/guide.md#contracts-in-a-set) | Proves a function of an automatic set under its contract, so that a function with a precondition takes a proof. | main |
 | [Pointers with a sentinel](docs/guide.md#pointers-with-a-sentinel) | Gives an automatic proof and a hand proof a C string, or another `[:s]T` or `[*:s]T`. | main |

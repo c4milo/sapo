@@ -3186,3 +3186,47 @@ at `.unwind = 16` in 2.06 s. With the loops kept, it proves at `.unwind = 17` in
   `.unwind = 16`, the scan fails at `[unwind]` at the line of its vector operation.
 - A unit test of `src/driver/fills.zig` holds the names of the loops of a fill, and no loop of
   another function.
+
+## 54. Proofs named by the stem of their file (2026-12-21)
+
+**Ruled** on 2026-12-21. The owner took the proposed answer. Built on 2026-12-21, as "What the
+build does" at the end of this entry says.
+
+Decision 37 lets `zig build verify -- <part>` run the proofs whose names hold the part. It left
+one case out: a part cannot name a file. colibri keeps its proofs in `spec/sapo/wire_proofs.zig`
+and `spec/sapo/h11_proofs.zig`, and no name of a proof holds `wire` or `h11`. So
+`zig build verify -- wire_proofs` stopped at `sapo names`.
+
+On 2026-12-21 a spike read how Zig 0.16.0 names a test. Its test filter matches a part of a
+test's whole name, which starts with the stem of the root file: `wire_proofs.test.replay
+proof_a`. `--test-filter wire_proofs` ran each test of the file, from `zig test` and from a
+build's `addTest` alike.
+
+The ruling asked how a part names a file. Proposed: a part matches a part of `<stem>.<name>`,
+as Zig's test filter matches `<stem>.test.<name>`. The alternatives:
+
+- A part also matches the file's path from the build root, as `-- spec/sapo/wire_proofs.zig`.
+  A short part such as `-- spec` then matches each file of the build.
+- A prefix, as `-- file:wire_proofs`, names files alone. No part matches both a file and a
+  name, but Kani and Zig have no such syntax.
+
+What it leaves out:
+
+- Two files of one stem in two folders both match a part of that stem, as Zig's filter does.
+- A part does not match the extension: `-- wire_proofs.zig` matches no proof.
+
+What the build does:
+
+- `src/driver/names.zig` matches a part to the name, or to `<stem>.<name>`, with no allocation.
+  The driver takes the stem from its first `--module=`, which the build gives as the proof file.
+- `sapo names` takes `--file=<proofs.zig>` after the `--c=` of each run, and matches each part to
+  the stem of that file.
+- `add_replays` gives Zig's test filter each part. A part with a `.` takes `test.replay ` after
+  its last `.`, since a proof's name holds no `.`. So `wire_proofs.proof_enc` becomes
+  `wire_proofs.test.replay proof_enc`, which Zig matches to the replay test of the same proofs.
+  A replay test inside the struct `proofs` takes the name `<stem>.proofs.test.replay <name>`, so
+  a part with a `.` does not match it.
+- `zig build examples` runs `examples/basic.zig` with the part `basic.proof_midpoint`, which must
+  prove 3 of 3 proofs, and `examples/architecture.zig` with it, which must run no CBMC. Each
+  replay check of `zig build examples` takes its test through the same rewrite, with the part
+  `<stem>.<proof>`, and must stop with its panic.

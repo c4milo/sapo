@@ -148,7 +148,7 @@ fn read_proofs(context: *const Context, arguments: Arguments, c_text: []const u8
 /// the driver writes so, and runs no CBMC (decision 37).
 fn names_select(context: *const Context, arguments: Arguments, proofs: []const manifest.Proof) !bool {
     for (proofs) |proof| {
-        if (names.selects(proof.name, arguments.proofs, arguments.names)) return true;
+        if (names.selects(proof_stem(arguments), proof.name, arguments.proofs, arguments.names)) return true;
     }
     const cwd = try std.process.currentPathAlloc(context.io, context.arena);
     const file = report.shortened(cwd, if (arguments.modules.len > 0) arguments.modules[0] else arguments.c_path);
@@ -291,9 +291,15 @@ fn check_programs(context: *const Context, arguments: Arguments, rewritten_path:
 fn select(arena: Allocator, proofs: []const manifest.Proof, arguments: Arguments) Allocator.Error![]const manifest.Proof {
     var selected: std.ArrayList(manifest.Proof) = .empty;
     for (proofs) |proof| {
-        if (names.selects(proof.name, arguments.proofs, arguments.names)) try selected.append(arena, proof);
+        if (names.selects(proof_stem(arguments), proof.name, arguments.proofs, arguments.names)) try selected.append(arena, proof);
     }
     return selected.items;
+}
+
+/// The stem of the proof file, which the first `--module=` names, or none when the driver runs by
+/// hand with no module. A part of a name matches the stem, a dot and a proof's name (decision 54).
+fn proof_stem(arguments: Arguments) []const u8 {
+    return if (arguments.modules.len > 0) names.stem_of(arguments.modules[0]) else "";
 }
 
 fn jobs_of(arguments: Arguments) u32 {

@@ -108,9 +108,10 @@ pub fn add_proofs(b: *std.Build, dependency: *std.Build.Dependency, options: Pro
 /// Adds a run of the tests of `options.root_source_file`, built for the host in Debug, and
 /// returns it. A replay test that a report printed runs there, and fails as the proof failed,
 /// with Zig's own panic, until the code changes (decision 14). The arguments after `--` of
-/// `zig build` are the filters of the tests, as for `add_proofs` (decision 37).
+/// `zig build` are the filters of the tests, as for `add_proofs` (decisions 37 and 54).
 pub fn add_replays(b: *std.Build, dependency: *std.Build.Dependency, options: ProofOptions) *std.Build.Step.Run {
-    const run = b.addRunArtifact(replay_tests(b, dependency.module("sapo"), dependency.artifact("sapo"), options, b.args orelse &.{}));
+    const filters = names.replay_filters(b.allocator, b.args orelse &.{});
+    const run = b.addRunArtifact(replay_tests(b, dependency.module("sapo"), dependency.artifact("sapo"), options, filters));
     run.setName("sapo replay");
     return run;
 }
@@ -193,7 +194,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     if (parts.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);
     for (roots) |path| run.addPrefixedFileArg("--module=", path);
     for (options.proofs) |name| run.addArg(b.fmt("--proof={s}", .{name}));
-    if (parts.names) |given| names.add_run(b, given, object.getEmittedBin(), options.proofs, run);
+    if (parts.names) |given| names.add_run(b, given, object.getEmittedBin(), options.root_source_file, options.proofs, run);
     programs.add(b, parts.owner, run, options.cbmc, options.kissat);
     add_settings(b, run, options);
     _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo");
@@ -315,7 +316,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path(replay.file),
             .imports = example_imports(b, replay.module),
             .private_imports = replay.private_imports,
-        }, &.{replay.test_name});
+        }, names.replay_filters(b.allocator, &.{checks.replay_part(b.allocator, replay)}));
         const run = std.Build.Step.Run.create(b, b.fmt("sapo {s}", .{replay.test_name}));
         run.addArtifactArg(tests);
         run.addCheck(.{ .expect_stderr_match = replay.panic });
@@ -359,6 +360,15 @@ fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Ste
     const unnamed = add_proofs_with(b, with_names(b, parts), .{ .root_source_file = b.path("examples/architecture.zig"), .architecture = architecture });
     unnamed.addCheck(.{ .expect_stdout_exact = "sapo: no proof of examples/architecture.zig matches midpoint\n" });
     examples_step.dependOn(&unnamed.step);
+    // A part names a file by its stem, then a dot and a part of a proof's name (decision 54).
+    var stem_parts = parts;
+    stem_parts.names = names.make(b, parts.driver, &.{"basic.proof_midpoint"});
+    const stem_named = add_proofs_with(b, stem_parts, .{ .root_source_file = b.path("examples/basic.zig"), .architecture = architecture });
+    stem_named.addCheck(.{ .expect_stdout_match = "sapo: 3 of 3 proofs gave the result they expect\n" });
+    const stem_unnamed = add_proofs_with(b, stem_parts, .{ .root_source_file = b.path("examples/architecture.zig"), .architecture = architecture });
+    stem_unnamed.addCheck(.{ .expect_stdout_exact = "sapo: no proof of examples/architecture.zig matches basic.proof_midpoint\n" });
+    examples_step.dependOn(&stem_named.step);
+    examples_step.dependOn(&stem_unnamed.step);
     // The check of the names stops the build when a part matches only a proof that `.proofs`
     // leaves out. The step asks for the check alone.
     var refused_parts = parts;
@@ -479,6 +489,7 @@ fn tool_module(b: *std.Build, pepegrillo: *std.Build.Module, comptime name: []co
 }
 
 test {
+    _ = names;
     _ = programs;
     _ = proof_imports;
     _ = proof_open;

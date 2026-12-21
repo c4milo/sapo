@@ -428,6 +428,12 @@ pub const feature_examples = [_]CheckedExample{
 
 /// The replay tests that `zig build examples` runs. Each replay must stop at the failure that its
 /// proof found. A test runs with no build protocol, so its panic reaches stderr.
+/// The stem of the file of the replay check `replay`, a dot and the name of its proof. Each check
+/// takes its test through `names.replay_filters`, as `add_replays` takes a part (decision 54).
+pub fn replay_part(allocator: std.mem.Allocator, replay: anytype) []const u8 {
+    return std.fmt.allocPrint(allocator, "{s}.{s}", .{ std.fs.path.stem(replay.file), replay.test_name["replay ".len..] }) catch @panic("OOM");
+}
+
 pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: []const u8, module: ?ExampleModule = null, private_imports: []const []const u8 = &.{} }{
     .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_naive_overflows", .panic = "panic: integer overflow" },
     .{ .file = "examples/replay.zig", .test_name = "replay proof_value_is_not_seven", .panic = "panic: sapo.assert: the value is not 7" },

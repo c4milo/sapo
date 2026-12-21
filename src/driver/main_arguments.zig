@@ -60,6 +60,8 @@ pub const Arguments = struct {
     zig_lib: []const u8 = "",
     /// The directory of the slots of memory that every driver shares (decision 20).
     memory_slots: []const u8 = "",
+    /// The root file of each module of the proofs. The build gives the proof file first, whose stem
+    /// a part of a name matches (decision 54).
     modules: []const []const u8 = &.{},
     proofs: []const []const u8 = &.{},
     /// The parts of a name that narrow the proofs: the arguments after `--` of `zig build`

@@ -1401,8 +1401,8 @@ it ([decision 36](decisions.md#36-a-cache-of-proof-results-2026-12-19)).
 
 ## Proofs by name
 
-`zig build verify -- <part>` proves only the proofs whose names hold `<part>`. Each run of
-`add_proofs` in the build takes the arguments after `--`:
+`zig build verify -- <part>` proves only the proofs whose names hold `<part>`, or whose files'
+names do. Each run of `add_proofs` in the build takes the arguments after `--`:
 
 ```sh
 zig build verify -- midpoint
@@ -1410,6 +1410,11 @@ zig build verify -- midpoint
 
 - A proof runs when its name holds one of the parts. `-- midpoint` runs the three midpoint proofs
   of `examples/basic.zig`, and `-- midpoint sort` runs those and the proof of the sort.
+- A proof also runs when a part is a part of its qualified name: the stem of its file, a dot and
+  its name, as `basic.proof_midpoint_stays_between`. The stem is the file's name with no folder
+  and no `.zig`. So `-- basic` runs each proof of `examples/basic.zig`, and
+  `-- basic.proof_midpoint` runs its three midpoint proofs alone. Zig's test filter reads the
+  name of a test the same way, as `basic.test.<name>`.
 - The parts narrow `.proofs` of `add_proofs` when it names proofs too.
 - Before any run of CBMC, the step `sapo names` reads the proofs of each proof file of the build.
   When a part matches no proof, the step writes the part and exits with status 2, and Zig stops
@@ -1426,13 +1431,18 @@ zig build verify -- midpoint
   ```
 
 - `add_replays` gives the parts to Zig's test filter, so its run holds only the tests whose names
-  hold a part. A replay test takes the name of its proof, as `replay <proof>`.
+  hold a part. A replay test takes the name of its proof, as `replay <proof>`. Zig names a test at
+  the top level of a file `<stem>.test.replay <proof>`, so the build writes a part with a dot as
+  `<stem>.test.replay <proof>` for the filter. Keep each replay test at the top level of its file:
+  a test inside the struct `proofs` takes a name that a part with a dot does not match.
 - The step `sapo names` reads the C of each proof file of the build. So the build compiles each
   proof file to C, also a file of a step that the build does not run.
-- A part cannot name a file. When two files hold proofs that a part matches, both files run them.
-- The driver, run by hand, takes each part as `--name=<part>`.
+- When two files have the same stem, a part of that stem matches the proofs of both files.
+- The driver, run by hand, takes each part as `--name=<part>`, and the stem of its first
+  `--module=`.
 
-[Decision 37](decisions.md#37-proofs-named-at-the-command-line-2026-12-19) records the rulings.
+[Decision 37](decisions.md#37-proofs-named-at-the-command-line-2026-12-19) records the rulings, and
+[decision 54](decisions.md#54-proofs-named-by-the-stem-of-their-file-2026-12-21) the names of files.
 
 ## Modules with a target
 

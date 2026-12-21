@@ -12,7 +12,7 @@
    Debug, or for `aarch64-freestanding-none` when `.architecture` names it (decision 7). The root of that build is `src/root.zig`, and the proof file is its module
    `proofs`.
 5. When `zig build` takes arguments after `--`, the build runs `sapo names` once, on the C of each
-   proof file. It stops the build when a part matches no proof (§2, decision 37).
+   proof file. It stops the build when a part matches no proof (§2, decisions 37 and 54).
 6. The driver reads the manifest of the proofs from the C (§2). With `--name=<part>`, it keeps
    only the proofs whose names hold a part. When it keeps none, it writes so and runs no CBMC.
 7. The driver indexes the `.zig` files under the directory of each module's root, and of Zig's
@@ -172,14 +172,18 @@
   Each line goes in a struct for the module, inside a struct for the architecture. The walk of
   a set reads that table, and gives the reason `Zig refuses it: <error>` before it makes the
   instance. A compile that the step stops at a limit refuses nothing.
-- `sapo names (--c=<file.c> [--proof=<name>]...)... --name=<part>...` reads the manifest of each
-  C file (decision 37). Each `--proof=` narrows the proofs of the `--c=` before it, as the
-  `.proofs` of its run do. The step writes each part that no name of a proof holds, and exits
-  with status 2.
+- `sapo names (--c=<file.c> [--file=<proofs.zig>] [--proof=<name>]...)... --name=<part>...` reads
+  the manifest of each C file (decision 37). Each `--proof=` narrows the proofs of the `--c=`
+  before it, as the `.proofs` of its run do. A part matches a proof whose name holds it, or whose
+  qualified name does: the stem of the `--file=` of its C, a `.` and its name (decision 54). The
+  step writes each part that matches no proof, and exits with status 2.
 - `build/names.zig` makes one run of `sapo names` for each build whose `zig build` takes
   arguments after `--`, which Zig gives as `b.args`. Each run of `add_proofs` of that build gives
-  the step its C and its `.proofs`, gives the driver each part as `--name=<part>`, and waits for
-  the step. Zig gives the build of a dependency no `b.args`, so its proofs take no names.
+  the step its C, its proof file and its `.proofs`, gives the driver each part as `--name=<part>`,
+  and waits for the step. Zig gives the build of a dependency no `b.args`, so its proofs take no
+  names. The driver takes the stem from its first `--module=`, the proof file.
+- `add_replays` gives Zig's test filter each part, and writes a part with a `.` as
+  `<stem>.test.replay <name>`, as Zig names a test at the top level of a file (decision 54).
 - An automatic proof calls the empty C function `sapo_argument_<n>` before it makes argument
   `n`, and `sapo_argument_0` before it calls the function. The driver names each input after
   the last marker before it, and an input after `sapo_argument_0` keeps its line. The proof of an
