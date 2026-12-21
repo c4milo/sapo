@@ -91,6 +91,8 @@ pub const Options = struct {
     coverage: bool = false,
     /// The cache of results, or null to keep none (decision 36).
     cache: ?*const cache.Cache = null,
+    /// The CBMC names of the loops of sapo's fills, each with its bound (decision 53).
+    fill_loops: []const []const u8 = &.{},
 };
 
 /// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC 6.11.0 links
@@ -110,7 +112,6 @@ fn solver_arguments(options: Options) [2][]const u8 {
 /// The solver of a proof that chooses none: CBMC's own default, MiniSat. On the proofs of stdx's
 /// `utf8` module it ran faster than CaDiCaL (decision 13).
 pub const solver_default: Solver = .minisat;
-
 pub const RunError = cbmc_process.Error || Io.Dir.WriteFileError;
 
 /// The object bits of a proof that sets none, when the driver has no `--object-bits`: 16, as

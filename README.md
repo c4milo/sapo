@@ -175,7 +175,9 @@ fails at the `std.debug.assert`.
   precondition of the code under proof.
 - `sapo.assert(condition, "message")` is a property with its own message.
 - A loop over an input of any length needs a bound. Give `any_slice` storage of a fixed length,
-  and set `.unwind` to that length plus one. A loop that can run more passes fails at `[unwind]`.
+  and set `.unwind` to the most passes of a loop of the code under proof, plus one. A loop over
+  each byte of the input takes the length plus one. A loop that can run more passes fails at
+  `[unwind]`. The fill of the storage does not count.
 - The options of a proof are a public declaration named `<proof>_options`, of type
   `sapo.Options`, beside the proof. A proof that keeps each default needs no such declaration.
 
@@ -265,6 +267,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Stubs of private functions](docs/guide.md#stubs-of-private-functions) | Replaces a private function of another file in one proof, which names the function by its path. | main |
 | [Private declarations of a module](docs/guide.md#private-declarations-of-a-module) | Lets a proof file call a private function, or read a constant, a type or a method, of any file of a module, by its path. | main |
 | [Stubs of extern functions](docs/guide.md#stubs-of-extern-functions) | Gives an `extern` C function the body of a stub in one proof, so that a proof can call a C library that it does not build. | main |
+| [Vectors](docs/guide.md#vectors) | Runs each fill of an input in full, so `.unwind` bounds only the loops of the code: a scan of 128 bytes on `@Vector` proves in about 2 s. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.

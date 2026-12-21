@@ -3122,3 +3122,67 @@ value did not change.
   replay for a proof with a `[no-body]` failure.
 - The refused proof files `stub_inline` and `contract_extern` hold the two messages of the calling
   convention: an inline function in a stub, and a function of C's in a contract.
+
+## 53. sapo's fills run in full (2026-12-21)
+
+**Ruled** on 2026-12-21. The owner took each proposed answer: sapo's fills run every pass, and no
+bound for one loop yet. The owner first ruled that the rewrite write out each loop over the lanes
+of a vector operation, then ruled against it once its cost showed. Built on 2026-12-21.
+
+colibri's h11 scanner finds the end of a line 16 bytes at a time with a `@Vector`, and Zig's
+standard library compares vectors in `std.mem.eql` and `std.mem.indexOfScalar`. `.unwind` bounds
+each loop of a proof, and it must cover the longest one. That is the fill of the input: 128
+passes for 128 bytes. CBMC then unrolls each other loop as far, also where few passes are possible.
+
+### What the cost was
+
+On 2026-12-21 a proof scanned 128 bytes for a CR or an LF, with a copy of the scanner's loop and
+with a scan of one byte a step.
+
+- The C backend writes each vector operation as a C `for` loop over its 16 lanes. The scan's loop
+  holds five such loops, and `std.simd.firstTrue` three.
+- With `.unwind = 129`, the vector scan took 44.9 s and 1,455 MiB, and the scalar scan 2.6 s. At 32
+  and 64 bytes the vector scan took 3.3 s and 11.2 s. Its loop of chunks runs 9 passes at most, and
+  CBMC unrolled it 129 times.
+- CBMC was run by hand on the same C. A bound of 129 for the fill alone and 17 for every other
+  loop took 1.9 s, with the same result. A bound of 10 for the loop of chunks too took 1.2 s.
+
+### The rulings
+
+1. sapo's fills run every pass, whatever `.unwind` says: `any_slice`, `any_sentinel_slice`,
+   `any_new_slice`, `any_new_sentinel_slice`, and `any` of an array or a vector. This beat one
+   bound for every loop, which makes each loop pay for the length of the input.
+2. A loop over the lanes of a vector operation stays a loop that `.unwind` bounds. So a proof that
+   reaches a vector operation sets `.unwind` to its count of lanes plus one. The owner first ruled
+   that the rewrite write each lane as statements of its own, and this ruling replaced it (below).
+3. A proof does not bound one loop of a function yet. The first ruling took the measured proof from
+   44.9 s to 2.25 s, and a bound for one loop would take it to 1.2 s. Such a bound is a call and an
+   option that a proof must keep in step with its code.
+
+### What the lanes written out cost
+
+The first form of ruling 2 wrote each lane of a vector loop as statements. The scan then proved
+at `.unwind = 16` in 2.06 s. With the loops kept, it proves at `.unwind = 17` in 2.25 s.
+
+- The two proofs of `examples/varint.zig` went from 4.5 s to the limit of 600 s, NOT DECIDED.
+- They compare at most 11 bytes with `std.mem.eql`. Its loop of 16-byte chunks runs no pass on
+  them, and CBMC unwinds it 12 times all the same. With the loops kept, `.unwind = 13` cuts each
+  16-lane loop on that path, and the formula held 297,058 variables. With the lanes written out,
+  each pass was whole, and the formula held 2,512,794.
+
+### What the build does now
+
+- `fill` of `sapo_composite.zig` gives each element of a storage any value. It is a function and
+  not inline, so its loops have C names of their own. `src/driver/fills.zig` gives each loop of
+  each C function of `fill` the bound 4,097 in `--unwindset`. A proof with no `.unwind` gets no
+  such bound, since CBMC then unrolls each loop until it ends.
+- A fill of more than 4,096 elements fails at `[unwind]`. So does a fill whose storage has a
+  length that the proof sets at run time, after 4,096 passes.
+
+### What the build does
+
+- `examples/vector.zig` proves a scan of 128 bytes in chunks of 16 with `.unwind = 17`, in 2.6 s.
+  A slip that compares a whole chunk while any byte remains fails at `[index_out_of_bounds]`. With
+  `.unwind = 16`, the scan fails at `[unwind]` at the line of its vector operation.
+- A unit test of `src/driver/fills.zig` holds the names of the loops of a fill, and no loop of
+  another function.

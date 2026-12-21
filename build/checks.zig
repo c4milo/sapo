@@ -143,6 +143,15 @@ pub const feature_examples = [_]CheckedExample{
         "examples/extern_stub.zig:14: note: [no-body] no body for callee device_read; give the proof a stub of it with sapo.stub\n",
         "sapo: proof_received_fits: PROVED in ",
     } },
+    // A fill of sapo's runs in full whatever .unwind says, and a vector operation is a loop over
+    // its lanes: an .unwind of the count of lanes fails there (decision 53).
+    .{ .file = "examples/vector.zig", .proofs = 3, .failures = &.{
+        "sapo: proof_line_len_finds_the_first_end: PROVED in ",
+        "examples/vector.zig:38:42: note: [index_out_of_bounds] index out of bounds\n",
+        "    in line_len_slip at examples/vector.zig:38\n",
+        "examples/vector.zig:21: note: [unwind] a loop here can run more times than the proof's .unwind allows\n",
+        "    in line_len at examples/vector.zig:21\n",
+    } },
     // A proof reads the private declarations of each file of a module, through the copy that
     // `.private_imports` opens. The report names the module's own file (decision 51).
     .{ .file = "examples/private_import.zig", .module = text_module, .private_imports = &.{"text"}, .proofs = 5, .failures = &.{
@@ -474,6 +483,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/module_target.zig",
     "examples/private_stub.zig",
     "examples/extern_stub.zig",
+    "examples/vector.zig",
     "examples/coverage.zig",
     "examples/vacuous.zig",
     // The step of the README's Install, in a project that depends on sapo (decision 23).

@@ -86,6 +86,8 @@ pub fn unwindset(arena: Allocator, options: cbmc.Options) Allocator.Error!?[]con
         try parts.append(arena, try std.fmt.allocPrint(arena, "{s}:{d}", .{ write_set_loop, targets_max(options.contracts) + 1 }));
     }
     if (options.unwind != null) try parts.append(arena, rewrite_remainder.unwindset);
+    // A fill runs each pass, whatever `.unwind` says (decision 53).
+    if (options.unwind != null) try parts.appendSlice(arena, options.fill_loops);
     if (parts.items.len == 0) return null;
     return try std.mem.join(arena, ",", parts.items);
 }
@@ -307,4 +309,17 @@ test "unwindset joins the write set of a goto program and the remainder's loops 
     var unwound = options;
     unwound.unwind = 4;
     try testing.expectEqualStrings(rewrite_remainder.unwindset, (try unwindset(arena, unwound)).?);
+}
+
+test "unwindset gives the loops of the fills their bound with an .unwind alone" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // With no .unwind, the driver passes no --unwinding-assertions, and a bound would cut a fill
+    // with no failure.
+    const options: cbmc.Options = .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .fill_loops = &.{"f.0:4097"}, .features = undefined };
+    try testing.expectEqual(null, try unwindset(arena, options));
+    var unwound = options;
+    unwound.unwind = 4;
+    try testing.expectEqualStrings(rewrite_remainder.unwindset ++ ",f.0:4097", (try unwindset(arena, unwound)).?);
 }

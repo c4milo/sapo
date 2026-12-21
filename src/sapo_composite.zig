@@ -125,7 +125,7 @@ pub inline fn any_array(comptime T: type) T {
     const child = @typeInfo(T).array.child;
     begin(if (child == u8) .bytes else .list, T);
     var value: T = undefined;
-    for (&value) |*element| element.* = sapo.any(child);
+    fill(child, &value);
     end();
     return value;
 }
@@ -135,9 +135,16 @@ pub inline fn any_vector(comptime T: type) T {
     const vector = @typeInfo(T).vector;
     begin(.list, T);
     var elements: [vector.len]vector.child = undefined;
-    for (&elements) |*element| element.* = sapo.any(vector.child);
+    fill(vector.child, &elements);
     end();
     return elements;
+}
+
+/// Gives each element of `storage` any value. It is a function and not inline, so the driver finds
+/// its loop by its name and gives the loop a bound of its own: a fill runs each pass, whatever
+/// `.unwind` says (decision 53).
+pub fn fill(comptime T: type, storage: []T) void {
+    for (storage) |*element| element.* = sapo.any(T);
 }
 
 /// Null, or any value of the payload.

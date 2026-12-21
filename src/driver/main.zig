@@ -14,6 +14,7 @@ const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
 const main_runs = @import("main_runs.zig");
 const main_rewrite = @import("main_rewrite.zig");
+const fills = @import("fills.zig");
 const main_arguments = @import("main_arguments.zig");
 const main_programs = @import("main_programs.zig");
 const memory_slots = @import("memory_slots.zig");
@@ -94,6 +95,8 @@ fn verify(context: *const Context, given: Arguments) !u8 {
     var arguments = given;
     arguments.architecture = try read_architecture(context, given, c_text) orelse return exit_unusable;
     var locator = try locator_of(context, arguments);
+    // Each fill of sapo's takes a bound of its own (decision 53).
+    arguments.fill_loops = try fills.unwindset(context.arena, &locator, c_text);
     const rewritten_path = try main_rewrite.write_rewritten(context, arguments, &locator, c_text, proofs) orelse
         return exit_unusable;
     arguments.preprocessor = try preprocess.write_program(context.arena, context.io, work_of(arguments), arguments.zig_program, arguments.architecture);
@@ -320,6 +323,7 @@ test {
     _ = open;
     _ = @import("open_text.zig");
     _ = @import("stubs_extern.zig");
+    _ = fills;
     _ = @import("cache_record.zig");
     _ = @import("refusals_graph.zig");
     _ = @import("refusals_compile.zig");

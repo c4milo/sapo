@@ -17,6 +17,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Functions named through declarations](#functions-named-through-declarations)
 - [Pointers with a sentinel](#pointers-with-a-sentinel)
 - [Floats](#floats)
+- [Vectors](#vectors)
 - [Stubs and contracts](#stubs-and-contracts)
 - [Contracts in a set](#contracts-in-a-set)
 - [Loop invariants](#loop-invariants)
@@ -866,6 +867,62 @@ examples/remainder.zig:26:16: note: [assert] the wrapped angle is less than 360
 - `@rem` of an 80-bit float calls `__fmodx`, which CBMC has no body for. A proof that reaches it
   fails at `[no-body]`.
 
+## Vectors
+
+sapo's fills of an input run each pass, whatever `.unwind` says: `any_slice`,
+`any_sentinel_slice`, `any_new_slice`, `any_new_sentinel_slice`, and `any` of an array or a vector
+(decision 53). So `.unwind` bounds the loops of the code under proof alone. Zig's C backend writes
+each operation on a `@Vector` as a loop over its lanes, so a proof that reaches one sets `.unwind`
+to the count of lanes plus one. A scan of 128 bytes in chunks of 16 needs 17
+([`examples/vector.zig`](../examples/vector.zig)):
+
+```zig
+/// The bytes at the front of `octets` before the first CR or LF. It compares `chunk_len` bytes at
+/// once while that many remain, then one at a time.
+fn line_len(octets: []const u8) usize {
+    const carriage_returns: Chunk = @splat('\r');
+    const line_feeds: Chunk = @splat('\n');
+    var at: usize = 0;
+    while (at + chunk_len <= octets.len) : (at += chunk_len) {
+        const chunk: Chunk = octets[at..][0..chunk_len].*;
+        const ends = (chunk == carriage_returns) | (chunk == line_feeds);
+        if (std.simd.firstTrue(ends)) |first| return at + first;
+    }
+    for (octets[at..]) |octet| {
+        if (octet == '\r' or octet == '\n') break;
+        at += 1;
+    }
+    return at;
+}
+```
+
+```zig
+/// `line_len` gives the length of the first line: no CR or LF before it, and one at it or the end
+/// of the input.
+pub fn proof_line_len_finds_the_first_end() void {
+    var storage: [input_len_max]u8 = undefined;
+    const octets = sapo.any_slice(u8, &storage);
+    const len = line_len(octets);
+    sapo.assert(len <= octets.len, "the line is inside the input");
+    if (len < octets.len) sapo.assert(octets[len] == '\r' or octets[len] == '\n', "the line ends at an end");
+    // Any place before the end of the line, so one assert covers each place.
+    const place = sapo.any(usize);
+    sapo.assume(place < len);
+    sapo.assert(octets[place] != '\r' and octets[place] != '\n', "no end comes before the end of the line");
+}
+
+pub const proof_line_len_finds_the_first_end_options: sapo.Options = .{ .unwind = chunk_len + 1 };
+```
+
+- Before decision 53, this proof needed `.unwind = 129` for the fill of its input. CBMC then
+  unrolled the loop of chunks 129 times, where 9 passes are possible. The proof took 44.9 s and
+  1,455 MiB, and it now takes about 2.3 s and 120 MiB.
+- With `.unwind = 16`, the proof fails at `[unwind]` at the line of the vector operation.
+- An assert over each byte before an index needs a loop with a pass for each byte. An assert at
+  any place, `sapo.any(usize)` with an `assume` that it is before the index, covers each place
+  with no loop.
+- A fill of more than 4,096 elements fails at `[unwind]`.
+
 ## Stubs and contracts
 
 A stub replaces a function in one proof. The other proofs of the file run the function as it is
@@ -1469,7 +1526,7 @@ the type that holds it.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `.unwind` | none: CBMC unrolls each loop until it ends | The most passes of each loop. A loop that can run more fails at `[unwind]`. |
+| `.unwind` | none: CBMC unrolls each loop until it ends | The most passes of each loop of the code under proof. A loop that can run more fails at `[unwind]`. sapo's fills run each pass (see [Vectors](#vectors)). |
 | `.should_fail` | `false` | The proof must fail. It then prints `note` in place of `error`. |
 | `.reach_checks` | `true` | Whether a `sapo.assert` that no input reaches makes the proof fail as `VACUOUS`. |
 | `.solver` | the `.solver` of `add_proofs`, else MiniSat | The SAT solver. CBMC links MiniSat and CaDiCaL, and runs Kissat as a program of its own. |
@@ -1506,7 +1563,8 @@ the type that holds it.
 
 - A loop runs at most `.unwind` passes, and a proof with a longer loop fails at that loop. With no
   `.unwind`, CBMC unrolls each loop until it ends, and a loop whose count depends on an input does
-  not end. A loop invariant removes the bound of its loop.
+  not end. A loop invariant removes the bound of its loop. sapo's fills of an input run up to 4,096
+  passes, whatever `.unwind` says (decision 53).
 - sapo stops CBMC after 600 s on one proof by default, and reports NOT DECIDED.
   `.timeout_seconds` of `add_proofs` sets another limit.
 - By default, a run of CBMC holds at most 4096 MiB. The runs of all of sapo's builds of one user

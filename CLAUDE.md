@@ -91,7 +91,8 @@ does not compile counts as neither.
   `sapo_automatic_contract.zig` finds the contract of each function of a set and refuses one that
   the set does not check,
   `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type, and `sapo_composite.zig`
-  makes the values of composite types and marks the shape of each one for the report.
+  makes the values of composite types and marks the shape of each one for the report, and its `fill`
+  gives each element of a storage any value.
   `sapo_private.zig` holds `sapo.private`, which reads a declaration of an opened module by its
   path. `sapo_tables_empty.zig` is the file of the imports `sapo_shapes` and `sapo_refusals` of the
   library's tests.
@@ -114,7 +115,7 @@ does not compile counts as neither.
   `open_text.zig` writes the accessor of each file of the copy and the index of the root file,
   `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
-  jumps, `stubs_private.zig` finds the original of a stub of a private function by its path, `stubs_extern.zig` gives each extern original of a stub a definition with its jump, `rewrite.zig` writes the C that CBMC reads, `rewrite_floats.zig` gives the conversions
+  jumps, `stubs_private.zig` finds the original of a stub of a private function by its path, `stubs_extern.zig` gives each extern original of a stub a definition with its jump, `fills.zig` names the loops of sapo's fills for `--unwindset`, `rewrite.zig` writes the C that CBMC reads, `rewrite_floats.zig` gives the conversions
   between integers and floats, the casts between float types and `tan` their bodies,
   `rewrite_nondet.zig` gives a body to each nondet function of an integer that the prelude does not
   define, `rewrite_remainder.zig` gives `fmodf`, `fmod`, `fmodq` and `__fmodh` the exact remainder
@@ -170,7 +171,8 @@ does not compile counts as neither.
   shows a failure in `examples/module_graph/digits.zig`, a module that its import
   `examples/module_graph_checksum.zig` imports, `examples/private_import.zig` reads the
   private declarations of the module `examples/private_import/` with `sapo.private`, and
-  `examples/extern_stub.zig` shows a stub of an extern C function.
+  `examples/extern_stub.zig` shows a stub of an extern C function, and `examples/vector.zig` shows a
+  scan on `@Vector` of 128 bytes with an `.unwind` of 17.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

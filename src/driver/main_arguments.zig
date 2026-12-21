@@ -96,6 +96,9 @@ pub const Arguments = struct {
     /// The cache of results. No option sets it: the driver opens `cache_directory` once it knows
     /// the programs of the runs (decision 36).
     cache: ?*const cache.Cache = null,
+    /// The CBMC names of the loops of sapo's fills, with their bound. No option sets them: the
+    /// driver reads them from the C (decision 53).
+    fill_loops: []const []const u8 = &.{},
 };
 
 pub const ArgumentError = error{
@@ -233,6 +236,7 @@ pub fn cbmc_options(
         .goto_instrument = try cbmc_contracts.suite_program(arena, arguments.cbmc_program, "goto-instrument"),
         .coverage = arguments.coverage_path != null,
         .cache = arguments.cache,
+        .fill_loops = arguments.fill_loops,
     };
 }
 

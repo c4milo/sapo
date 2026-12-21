@@ -182,7 +182,7 @@ pub inline fn any_slice(comptime T: type, storage: []T) []T {
 
 /// The elements of `any_slice`, which marks the slice for the report (decision 46).
 inline fn any_elements(comptime T: type, storage: []T) []T {
-    for (storage) |*element| element.* = any(T);
+    sapo_composite.fill(T, storage);
     const len = any(usize);
     assume(len <= storage.len);
     return storage[0..len];

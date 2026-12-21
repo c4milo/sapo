@@ -292,6 +292,11 @@ each one. A Zig update must check each fact again.
 - A loop's body starts with a label `zig_loop_<n>:`, and the labels of a function come in the order
   of its loops in the source. Each loop has exactly one `goto zig_loop_<n>;`, at the end of its
   body, also when the loop has a `continue`.
+- An operation on a `@Vector` is a C `for` loop over its lanes: `for (t<n> = (uintptr_t)0ul; t<n> <
+  (uintptr_t)<count>ul; t<n> += (uintptr_t)1ul) {`, then its body, then `}` at the indent of the
+  `for`. A loop of Zig is a label and a `goto`, so each `for` loop is a vector operation's. CBMC
+  bounds it by `.unwind`, and a proof of `examples/vector.zig` fails at `[unwind]` at the line of
+  the operation with an `.unwind` of 16 (decision 53).
 - The C declares each local of a function, `t<n>`, at the top of the body. CBMC names it
   `<function>::1::t<n>`.
 - The C names the parameters `a0`, `a1` and on, in order. It drops each `comptime` parameter, and
@@ -419,7 +424,10 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   writes the report in the order of the proof file (decision 12).
 - A proof with `.unwind = n` adds `--unwind n --unwinding-assertions`. An unwinding assertion that
   fails reports `[unwind]` at the loop's line. It also adds `--unwindset` with the count of each
-  loop of the remainder's bodies and one more, so `n` does not cut them (decision 45).
+  loop of the remainder's bodies and one more, so `n` does not cut them (decision 45). The set also
+  gives each loop of a C function of `fill`, in `sapo_composite.zig`, a bound of 4,097. CBMC
+  numbers the loops of a function from 0, so `fills.zig` names them `<function>.<index>`. Each fill
+  of sapo's then runs up to 4,096 passes, whatever `n` is (decision 53).
 - A proof with no `.unwind` lets CBMC unroll each loop until its condition is false. A loop whose
   bound depends on an input then never ends. The driver stops CBMC after `--timeout` seconds,
   600 by default, and the verdict is NOT DECIDED (decision 11).
