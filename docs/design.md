@@ -314,6 +314,21 @@ each one. A Zig update must check each fact again.
 - A call through a pointer has a local or a parameter as its callee: `t17(a0)`. A cast also
   writes `)(`, so the driver reads the name before the `(`.
 
+- An assignment of `undefined` to memory is `memset(&t0, 0xaa, sizeof(<type>));`. An undefined
+  packed struct is a `memset` of 0x00, so no read of it fails (§5, decision 58).
+- An undefined constant is written with 0xaa bytes. An integer, a bool, an enum and a pointer are in
+  hexadecimal, as `UINT32_C(0xaaaaaaaa)` and `-INT32_C(0x55555556)`, and a defined integer is in
+  decimal. An array of bytes is a string of `\252`, and so is a defined array of 0xaa bytes.
+- A `@memcpy` of a slice is one line, `if (t1.len != 0) memcpy(t1.ptr, t2, t1.len *
+  sizeof(uint8_t));`.
+- An element of a constant array at an index that the code computes is read from a literal, `t7 =
+  (struct arr_3_u16_7){{...}}.array[t0];`. A read through a pointer reads the constant's global.
+- A `return` of a value is `return t<n>;` at the indent of its block, one space in the
+  outermost block of a function.
+- A comparison of two optionals is one statement, `t2 = t0.is_null || t1.is_null ? t0.is_null ==
+  t1.is_null : t0.payload == t1.payload;`. The payload of a null is undefined, and C does not
+  evaluate that arm for a null. `examples/ring_buffer.zig` holds such a comparison.
+
 ## 4. From a C line to a Zig line
 
 - `locate.zig` maps a C function name to a Zig function. It splits the name into a file prefix and
@@ -360,6 +375,20 @@ shows the inline function's line. Each check keeps its own property; only its po
 - The property `type_invariant` is the check of the rule of a type in an automatic proof. The
   function returned before the check, so the report gives it at the line of the function, with no
   call (decision 32).
+
+- With `.undefined_reads`, a run follows one undefined byte, which CBMC chooses (decision 58). Two
+  globals of the C hold it: a pointer into its object, and its offset there. The driver writes the
+  C that moves it on the line of each statement, inside `SAPO_UNDEFINED(...)`, which is empty in a
+  proof without the option.
+  - A `memset` of 0xaa can start to follow one of its bytes. A store over the byte drops it. A read
+    of a scalar asserts that the scalar does not hold the byte, then drops it, so one read fails
+    once. A read in an arm of a conditional expression is checked under the condition of the arm.
+  - A copy of the byte follows the copy or stays with the source, and CBMC chooses. A failed read
+    needs one undefined byte, with one origin and one chain of copies. Some choice follows it, so no
+    read is missed. The byte is undefined on each path, so no read fails falsely.
+  - The C holds no loop and no branch. So a copy has no bound, and `.paths` checks no more paths.
+  - A return and an argument of a struct or a union carry the byte through a global of the C,
+    one for each type and position.
 
 ## 6. Inline assembly
 
@@ -722,6 +751,8 @@ these checks prints no replay.
 - A value that the `sapo_any` of its type does not make, or that its `sapo_invariant` refuses
   (decision 32).
 - Threads, and a proof with an argument.
+- A read of undefined memory in a proof without `.undefined_reads`. With it, a read of a pointer
+  and of an undefined packed struct (decision 58).
 - A NaN that `@intFromFloat` converts. Zig 0.16.0 writes no check of a NaN there, so the
   conversion gives a value and no property fails.
 - An 80-bit float: `sapo.any` refuses one (§7).

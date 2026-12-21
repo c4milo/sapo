@@ -25,6 +25,8 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Vacuous proofs](#vacuous-proofs)
 - [Line coverage](#line-coverage)
 - [The cache of results](#the-cache-of-results)
+- [Object bits](#object-bits)
+- [Reads of undefined memory](#reads-of-undefined-memory)
 - [Proofs by name](#proofs-by-name)
 - [Modules with a target](#modules-with-a-target)
 - [Reference](#reference)
@@ -128,6 +130,8 @@ The report names each check that fails:
   `corrupt_switch`, `invalid_enum_value`, `for_len_mismatch`, `copy_len_mismatch`,
   `memcpy_alias`, `noreturn_returned`, and `panic` for a call of `@panic`.
 - `assert` is a failed `std.debug.assert` or `sapo.assert`, and `cover` is a `sapo.cover`.
+- `undefined` is a read of a byte that `undefined` wrote, in a proof that sets `.undefined_reads`.
+  See [Reads of undefined memory](#reads-of-undefined-memory).
 - `unwind` is a loop that can run more passes than `.unwind` allows.
 - `assembly` is inline assembly that sapo cannot model.
 - `no-body` is a call of a function with no body in the C, such as an `extern` function with no
@@ -425,7 +429,7 @@ The options of `sapo.automatic`:
 | `.contracts` | none | The contracts of functions of the set, each as `<contract>.checked`. The proof of such a function checks its contract, as [Contracts in a set](#contracts-in-a-set) shows. |
 | `.types` | `u8` | The types of each `comptime` type parameter and each `anytype` parameter of a generic function. |
 | `.types_of` | none | The path of a generic function and its types, in place of `.types`, such as `.{ "last", &.{u8} }`. |
-| `.solver`, `.memory_mib`, `.object_bits` | as for a proof | The options of each proof of the set, as [Options of a proof](#options-of-a-proof) gives them. |
+| `.solver`, `.memory_mib`, `.object_bits`, `.undefined_reads` | as for a proof | The options of each proof of the set, as [Options of a proof](#options-of-a-proof) gives them. |
 | `.reach_checks` | `true` | Whether a call or a `sapo.assert` that no input reaches makes a proof of the set fail as `VACUOUS`. |
 | `.paths` | `false` | Whether CBMC checks each path of each proof of the set apart. See [Text that a writer formats](#text-that-a-writer-formats). |
 
@@ -1581,6 +1585,71 @@ that they took at 12. The contract proof of a protobuf decoder's `skip` held mor
 and ran out of memory in 40 s at 12 bits
 ([decision 57](decisions.md#57-object-bits-by-retry-2026-12-21)).
 
+## Reads of undefined memory
+
+In Debug, Zig writes the byte 0xaa into memory that a program sets to `undefined`. A read of that
+memory gives a value, and no safety check of Zig fails. With `.undefined_reads = true`, sapo fails
+the proof at the read. The parser of `examples/undefined.zig` holds such a slip:
+
+```zig
+/// The slip: a message of another kind leaves `length` undefined.
+fn parse_header_slip(bytes: [header_len]u8) Header {
+    var header: Header = undefined;
+    header.kind = bytes[0];
+    if (header.kind == kind_sized) header.length = @as(u16, bytes[1]) << 8 | bytes[2];
+    return header;
+}
+```
+
+The function returns the header, and `message_len` reads its length:
+
+```zig
+/// The bytes of the message that `header` starts.
+fn message_len(header: Header) u32 {
+    return header_len + @as(u32, header.length);
+}
+```
+
+```zig
+pub fn proof_header_slip_reads_undefined() void {
+    const header = parse_header_slip(sapo.any([header_len]u8));
+    sapo.assert(message_len(header) >= header_len, "a message holds its header");
+}
+
+pub const proof_header_slip_reads_undefined_options: sapo.Options = .{ .undefined_reads = true, .should_fail = true };
+```
+
+The report names the line of the read, and a message whose kind is not 1:
+
+```text
+sapo: proof_header_slip_reads_undefined: FAILED, as should_fail expects in 1.55 s, 60 checks, 48 MiB
+examples/undefined.zig:36:40: note: [undefined] a read of undefined memory
+    input [3]u8 = "\x03\x04\x00" at examples/undefined.zig:42
+    in message_len at examples/undefined.zig:36
+    in proof_header_slip_reads_undefined at examples/undefined.zig:43
+```
+
+A copy of an undefined byte is no failure, and a later read of the copy is one. sapo follows the
+byte through an assignment, `@memcpy`, `@memmove`, a return and an argument. A store over the byte
+gives it a value. Memory from an allocator counts too: a read of an element that the code did not
+write fails.
+
+- The option is off by default, since code can read an undefined byte and drop the value.
+  `.undefined_reads` of `add_proofs`, or `--undefined-reads`, turns it on for each proof that does
+  not set it. A proof's own `.undefined_reads = false` leaves the proof out.
+- A proof with loop invariants or a contract cannot check these reads. `.undefined_reads = true`
+  with one of them is a compile error, and the option of `add_proofs` leaves such a proof out.
+- A read of a pointer takes no check: code of `std` sets a pointer to `undefined` on purpose. The
+  pointer checks of CBMC fail where the proof uses it.
+- A read of an undefined packed struct does not fail, because Zig's C backend writes it as zeros.
+- A read whose value the code drops, as `_ = bytes[i];`, does not fail, because the C backend writes
+  no read for it.
+- An undefined integer that no memory holds does not fail, as the result of a function that runs
+  `return undefined;`. An undefined variable or constant is memory, and a read of it fails.
+- A constant whose bytes are all 0xaa can count as undefined, because the C backend writes an
+  undefined array of bytes and an array of 0xaa bytes as the same text.
+- A native test reads 0xaa and does not fail, so an `[undefined]` failure prints no replay.
+
 ## Proofs by name
 
 `zig build verify -- <part>` proves only the proofs whose names hold `<part>`, or whose files'
@@ -1727,6 +1796,7 @@ the type that holds it.
 | `.stubs` | none | The functions that the proof replaces. |
 | `.contract` | none | The contract that the proof checks, as `<contract>.checked`. |
 | `.loop_invariants` | none | The invariants of the loops that the proof reaches, at most 16. |
+| `.undefined_reads` | the `.undefined_reads` of `add_proofs`, else `false` | Whether a read of a byte that `undefined` wrote fails at `[undefined]`. A proof with loop invariants or a contract cannot set it to `true`. See [Reads of undefined memory](#reads-of-undefined-memory). |
 | `.object_bits` | the `.object_bits` of `add_proofs`, else 16, or 10, 12 and then 16 for a proof with loop invariants or a contract | The bits of a pointer that CBMC gives to the object number. A proof may hold 2^object_bits objects. With no bits set, a proof with loop invariants or a contract runs again at the next bits when it runs out of objects ([Object bits](#object-bits)). |
 
 ### Options of `add_proofs` and `add_replays`
@@ -1747,6 +1817,7 @@ the type that holds it.
 | `.memory_mib` | 4096 | The MiB that one run of CBMC may hold, for each proof whose options set none. |
 | `.memory_total_mib` | half of the machine's memory | The MiB that the runs of CBMC may hold at once. |
 | `.coverage` | `false` | Runs CBMC a second time on each proof, and reports each line that no input reaches. See [Line coverage](#line-coverage). |
+| `.undefined_reads` | `false` | The `.undefined_reads` of each proof whose options set none, less each proof with loop invariants or a contract. See [Reads of undefined memory](#reads-of-undefined-memory). |
 | `.cache` | `true` | Keeps the result of each run of CBMC in the project's Zig cache, and gives it to a proof whose C and CBMC's arguments did not change. See [The cache of results](#the-cache-of-results). |
 
 `add_replays` reads `.root_source_file`, `.imports` and `.private_imports` alone. The arguments after `--` of

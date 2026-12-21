@@ -147,6 +147,8 @@ test "replays takes Zig's checks, asserts, ensures and the rule of a type, and l
     try testing.expect(!replays(property));
     property.check = "assembly";
     try testing.expect(!replays(property));
+    property.check = "undefined";
+    try testing.expect(!replays(property));
 }
 
 test "write calls a proof of the struct proofs through the struct" {

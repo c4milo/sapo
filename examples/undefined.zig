@@ -1,8 +1,8 @@
 //! Reads of undefined memory (decision 58). Zig writes the byte 0xaa into memory that a program
 //! sets to `undefined`, so a read of that memory gives a value and no safety check fails. With
-//! `.undefined_reads`, each byte that `undefined` writes carries a mark. A store clears the mark,
-//! and a copy moves it, through a return and an argument too. A read of a value whose bytes carry
-//! a mark fails `[undefined]`.
+//! `.undefined_reads`, a read of a byte that `undefined` wrote fails `[undefined]`. A store gives
+//! the byte a value. A copy of the byte is undefined too, and so is a byte that crosses a return
+//! or an argument.
 
 const sapo = @import("sapo");
 
@@ -36,7 +36,7 @@ fn message_len(header: Header) u32 {
     return header_len + @as(u32, header.length);
 }
 
-/// The marks of `length` cross the return of the parse and the argument of `message_len`. A
+/// The undefined `length` crosses the return of the parse and the argument of `message_len`. A
 /// header of another kind fails at the read in `message_len`.
 pub fn proof_header_slip_reads_undefined() void {
     const header = parse_header_slip(sapo.any([header_len]u8));
@@ -84,3 +84,139 @@ pub fn proof_copy_reads_the_copy() void {
 }
 
 pub const proof_copy_reads_the_copy_options: sapo.Options = .{ .undefined_reads = true };
+
+/// A literal that sets one field to `undefined`, and the next field to a value.
+fn header_of(kind: u8) Header {
+    return .{ .kind = kind, .length = undefined };
+}
+
+pub fn proof_literal_field_reads_undefined() void {
+    const header = header_of(sapo.any(u8));
+    sapo.cover(header.kind == kind_sized, "the kind of the literal has a value");
+    _ = message_len(header);
+}
+
+pub const proof_literal_field_reads_undefined_options: sapo.Options = .{ .undefined_reads = true, .should_fail = true };
+
+/// The last header that the program parsed.
+var last_header: Header = .{ .kind = 0, .length = undefined };
+
+pub fn proof_global_reads_undefined() void {
+    if (sapo.any(bool)) last_header = parse_header(sapo.any([header_len]u8));
+    _ = message_len(last_header);
+}
+
+pub const proof_global_reads_undefined_options: sapo.Options = .{ .undefined_reads = true, .should_fail = true };
+
+/// The kinds of `count` headers, in memory that the caller frees. The slip: a count of more than
+/// one leaves the last kind undefined.
+fn new_kinds(count: usize, kind: u8) ![]u8 {
+    const kinds = try sapo.allocator.alloc(u8, count);
+    @memset(kinds[0..@max(1, count - 1)], kind);
+    return kinds;
+}
+
+pub fn proof_allocated_kind_reads_undefined() void {
+    const count = sapo.any(usize);
+    sapo.assume(count > 0 and count <= buffer_len);
+    const kinds = new_kinds(count, kind_sized) catch return;
+    defer sapo.allocator.free(kinds);
+    sapo.assert(kinds[0] == kind_sized, "the first kind has a value");
+    sapo.cover(kinds[count - 1] == kind_sized, "the last kind has a value");
+}
+
+pub const proof_allocated_kind_reads_undefined_options: sapo.Options = .{ .undefined_reads = true, .should_fail = true };
+
+/// Moves the first half of a buffer to its end, over bytes that `undefined` wrote.
+pub fn proof_moved_half_reads_defined() void {
+    var buffer: [buffer_len]u8 = undefined;
+    const half = buffer_len / 2;
+    const moved = sapo.any(u8);
+    buffer[0..half].* = @splat(moved);
+    const offset = sapo.any(usize);
+    sapo.assume(offset <= half);
+    @memmove(buffer[offset..][0..half], buffer[0..half]);
+    const index = sapo.any(usize);
+    sapo.assume(index < offset + half);
+    sapo.assert(buffer[index] == moved, "each byte up to the end of the move has the value");
+}
+
+pub const proof_moved_half_reads_defined_options: sapo.Options = .{ .undefined_reads = true };
+
+/// The length of a header that has one.
+fn sized_length(header: Header) ?u16 {
+    return if (header.kind == kind_sized) header.length else null;
+}
+
+/// The payload of a null is undefined, and a comparison of two optionals does not read it.
+pub fn proof_compared_optionals_read_defined() void {
+    const header = parse_header(sapo.any([header_len]u8));
+    const other = parse_header(sapo.any([header_len]u8));
+    sapo.cover(sized_length(header) == sized_length(other), "two headers can have one length");
+}
+
+pub const proof_compared_optionals_read_defined_options: sapo.Options = .{ .undefined_reads = true };
+
+/// The second header can leave its length undefined, whatever the first one holds.
+pub fn proof_second_header_reads_undefined() void {
+    var headers: [2]Header = undefined;
+    headers[1] = parse_header_slip(sapo.any([header_len]u8));
+    headers[0] = parse_header_slip(sapo.any([header_len]u8));
+    sapo.assert(message_len(headers[1]) >= header_len, "a message holds its header");
+}
+
+pub const proof_second_header_reads_undefined_options: sapo.Options = .{ .undefined_reads = true, .should_fail = true };
+
+/// A field that takes `undefined` leaves the value of the field beside it.
+pub fn proof_field_beside_reads_defined() void {
+    var header = parse_header(sapo.any([header_len]u8));
+    header.kind = kind_sized;
+    header.length = undefined;
+    sapo.assert(header.kind == kind_sized, "the kind keeps its value");
+}
+
+pub const proof_field_beside_reads_defined_options: sapo.Options = .{ .undefined_reads = true };
+
+/// A header that waits for its length.
+const unread_header: Header = .{ .kind = kind_sized, .length = undefined };
+
+/// A constant gives a value to a field that was undefined, and leaves the field beside it.
+pub fn proof_constant_over_undefined_reads_defined() void {
+    var header: Header = undefined;
+    header = unread_header;
+    sapo.assert(header.kind == kind_sized, "the kind of the constant has a value");
+}
+
+pub const proof_constant_over_undefined_reads_defined_options: sapo.Options = .{ .undefined_reads = true };
+
+/// The length of the body of a message of each kind. The slip: the last kind has no length.
+const body_lens = [_]u16{ 0, 4, undefined };
+
+pub fn proof_table_reads_undefined() void {
+    const kind = sapo.any(usize);
+    sapo.assume(kind < body_lens.len);
+    sapo.cover(body_lens[kind] == 4, "a kind has a body of four bytes");
+}
+
+pub const proof_table_reads_undefined_options: sapo.Options = .{ .undefined_reads = true, .should_fail = true };
+
+/// The element of `lens` at `kind`, read through the slice.
+noinline fn len_at(lens: []const u16, kind: usize) u16 {
+    return lens[kind];
+}
+
+pub fn proof_table_slice_reads_undefined() void {
+    const kind = sapo.any(usize);
+    sapo.assume(kind < body_lens.len);
+    sapo.cover(len_at(&body_lens, kind) == 4, "a kind has a body of four bytes");
+}
+
+pub const proof_table_slice_reads_undefined_options: sapo.Options = .{ .undefined_reads = true, .should_fail = true };
+
+pub fn proof_table_reads_defined() void {
+    const kind = sapo.any(usize);
+    sapo.assume(kind < body_lens.len - 1);
+    sapo.assert(body_lens[kind] == len_at(&body_lens, kind), "both reads give the length of the kind");
+}
+
+pub const proof_table_reads_defined_options: sapo.Options = .{ .undefined_reads = true };

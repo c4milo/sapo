@@ -250,7 +250,6 @@ pub fn cbmc_options(
         .cache = arguments.cache,
         .fill_loops = arguments.fill_loops,
         .paths = proof.paths,
-        .undefined_reads = proof.undefined_reads orelse false,
     };
 }
 

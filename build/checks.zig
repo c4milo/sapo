@@ -181,6 +181,13 @@ pub const feature_examples = [_]CheckedExample{
         " MiB, at 12 object bits",
         "sapo: proof_cell_contract_at_12_bits: PROVED in ",
     } },
+    // A read of a byte that `undefined` wrote fails at its Zig line: a field that crosses a return
+    // and an argument, and a byte past a copy of a length that the proof sets (decision 58).
+    .{ .file = "examples/undefined.zig", .proofs = 15, .failures = &.{
+        "examples/undefined.zig:36:40: note: [undefined] a read of undefined memory\n",
+        "examples/undefined.zig:62:18: note: [undefined] a read of undefined memory\n",
+        "examples/undefined.zig:125:21: note: [undefined] a read of undefined memory\n",
+    } },
     // A proof reads the private declarations of each file of a module, through the copy that
     // `.private_imports` opens. The report names the module's own file (decision 51).
     .{ .file = "examples/private_import.zig", .module = text_module, .private_imports = &.{"text"}, .proofs = 5, .failures = &.{

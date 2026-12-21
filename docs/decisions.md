@@ -3427,7 +3427,8 @@ What the build does:
 ## 58. Reads of undefined memory (2026-12-21)
 
 **Ruled** on 2026-12-21. The owner took the proposed answer to each of the four questions below.
-**Built in part.** "What remains" at the end of this entry lists the open work.
+Built on the same day. The owner then amended the first ruling: a run follows one undefined byte, and
+no byte has a mark in shadow memory. "The first design" below gives the reasons.
 
 In Debug, Zig writes the byte 0xaa into memory that a program sets to `undefined`. A read of that
 memory gives a value, and no safety check of Zig fails. So a proof passes on a value that the code
@@ -3435,66 +3436,65 @@ never wrote, as in a parser that leaves a field undefined on one path.
 
 The questions, each ruled as proposed:
 
-- How sapo finds a read. Ruled: each byte carries a mark in CBMC's shadow memory, a field
-  `sapo_undefined`. The `memset` of 0xaa that Zig writes for `undefined` sets the marks. A store
-  clears the marks of the bytes that it writes. A copy moves them: an assignment of a struct,
-  `memcpy` and `memmove`. A read of a scalar whose bytes hold a mark fails as
-  `[undefined] a read of undefined memory`, at its Zig line. A check of the value 0xaa at each read
-  was refused: a program can write 0xaa itself.
+- How sapo finds a read. Ruled, as amended: each run of CBMC follows one undefined byte, which CBMC
+  chooses. The `memset` of 0xaa that Zig writes for `undefined` can start one. A store over the byte
+  drops it. A copy can move it: an assignment of a struct, `memcpy` and `memmove`. A read of a
+  scalar that holds the byte fails as `[undefined] a read of undefined memory`, at its Zig line. A
+  check of the value 0xaa at each read was refused: a program can write 0xaa itself.
 - Who turns it on. Ruled: it is off by default. `.undefined_reads = true` turns it on for one
   proof, and the `.undefined_reads` of `add_proofs`, or `--undefined-reads`, for each proof whose
   options set none. So no verdict of an existing configuration changes.
 - A literal of all 0xaa bytes. The C backend writes a byte array of 0xaa bytes and an undefined
   one as the same text. Ruled: the literal counts as undefined, and the guide names this limit.
-- Calls. Ruled: marks cross a return of a struct or a union, and an argument of one, through a
+- Calls. Ruled: the byte crosses a return of a struct or a union, and an argument of one, through a
   global holder of each type and position.
+
+One byte is enough. A failed read needs one undefined byte, with one origin and one chain of copies,
+and some choice of CBMC follows that chain. So no read is missed. The byte that a run follows is
+undefined on each path, so no read fails falsely.
 
 What the build does:
 
 - `undefined.zig` reads the types, the holders and the tracked locals of the C, and writes the
-  macros and the bodies of the prelude. `undefined_statement.zig` writes the marks of each
-  statement, `undefined_place.zig` reads the places of a statement, `undefined_literal.zig` judges
-  each constant and writes the mask of a literal, and `undefined_types.zig` reads the structs.
+  macros and the bodies of the prelude. `undefined_statement.zig` writes the C of each statement,
+  `undefined_conditional.zig` finds the condition of a read in an arm, `undefined_place.zig` reads
+  the places of a statement, `undefined_literal.zig` judges each constant and writes the mask of a
+  literal, and `undefined_types.zig` reads the structs.
 - Each piece of C goes inside `SAPO_UNDEFINED(...)` on the line of its statement, so each `#line`
   holds. The macro writes nothing unless the run of a proof that checks reads defines
   `SAPO_UNDEFINED_READS`.
-- A check asserts that the bytes hold no mark, then assumes it, so one read fails once.
+- Two globals hold the byte: a pointer into its object, and its offset. The prelude has no loop, so a
+  copy of any length needs no bound. It has no branch, so `.paths` checks no more paths.
+- A check asserts that the scalar does not hold the byte, then drops the byte, so one read fails
+  once. An assumption in place of the drop made MiniSat slow.
+- A check of a read in an arm of a conditional expression runs under the condition of the arm. The
+  comparison of two optionals reads each payload only when both have one.
 - `.undefined_reads = true` with loop invariants or a contract is a compile error. The
-  `.undefined_reads` of `add_proofs` leaves such a proof out. `goto-instrument --dfcc` gives
-  `__CPROVER_field_decl_local` a third argument, and CBMC 6.11.0 then stops at an invariant.
-- Memory from an allocator carries no marks. CBMC 6.11.0 stops at an invariant when
-  `__CPROVER_set_field` writes through an array at an offset that the proof sets, in an object of a
-  size that the proof sets. Each write of marks first tests `__CPROVER_DYNAMIC_OBJECT`.
-- `__CPROVER_set_field` through an array of a length that CBMC computes also stops CBMC. So
-  `sapo_undefined_set_range` writes one pass of steps of constant lengths, from 64 KiB down to one
-  byte, which covers each length below 128 KiB.
+  `.undefined_reads` of `add_proofs` leaves such a proof out.
 - A read of a pointer takes no check. `std.mem.Allocator` and other code of `std` set a pointer to
   `undefined` on purpose.
-- An undefined packed struct takes no marks: the C backend writes it with `memset` of 0x00.
-- `examples/undefined.zig` holds four proofs: a field that one path of a parser leaves undefined,
-  and a read past the bytes of an `@memcpy`.
+- A read of an undefined packed struct does not fail: the C backend writes it with `memset` of 0x00.
+- A read whose value the code drops does not fail: the C backend writes no read.
+- An undefined integer that no memory holds, as the result of `return undefined;`, does not fail.
+- The C backend reads an element of a constant array from a literal, `(struct arr_3_u16_7){...}
+  .array[t0]`. `undefined_statement.zig` checks the element against the mask of the literal. A
+  constant that a pointer reads takes its undefined parts at the start of the run, as a variable does.
+- `examples/undefined.zig` holds fifteen proofs.
+
+The first design gave each byte a mark in CBMC's shadow memory, the field `sapo_undefined`. It ended
+for these reasons, each met with CBMC 6.11.0:
+
+- CBMC stopped at an invariant of its own when a write of marks met memory from an allocator, as in
+  `automatic_sealed` of `examples/automatic.zig`. A test of `__CPROVER_DYNAMIC_OBJECT` before the
+  write did not prevent it.
+- A copy of a length that the proof sets needed a loop over its bytes. The two copy proofs of
+  `examples/undefined.zig` took 570 s and 2,982 MiB each.
+- Two proofs of `examples/formatting.zig` passed 600 s.
 
 Measured on 4 x86-64 cores, with CBMC 6.11.0:
 
-- The two header proofs of `examples/undefined.zig` take under 1 s each.
-- A copy of a length that the proof sets, from a source at an offset that the proof sets, is
-  slow. `sapo_undefined_copy_range` stops at `__CPROVER_OBJECT_SIZE` of the source, and CBMC
-  computes that size as no constant when the offset is not one. Its loops then run to their bound
-  of 4096 passes. The two copy proofs of `examples/undefined.zig` took 570 s and 2,982 MiB each. A
-  copy loop with a bound of 64, on arrays of 64 bytes, had not ended when it was stopped at 148 s.
-- Steps of `sapo_undefined_set_range` up to 2^20 bytes took 1 s on a range of 8 bytes, and up to
-  2^24 took 21 s. On an array of 20,000 bytes at an offset that the proof sets, CBMC ran out of
-  3,500 MiB.
-
-What remains:
-
-- Make `sapo_undefined_copy_range` fast for a source or a target at an offset that the proof sets.
-  One option is a bound on the count of bytes whose marks a copy moves, with the marks of the other
-  bytes cleared: that misses reads, and gives no false failure.
-- Run `zig build examples` with `.undefined_reads` on for each proof, and require each verdict to
-  stay. A run with an older driver met the crashes above, and two proofs of
-  `examples/formatting.zig` passed 600 s.
-- Add `examples/undefined.zig` to `build/checks.zig`, with the lines of its two failures.
-- Write the guide's section, a row of the README, and the facts of design §3: the 0xaa constants
-  of each type, the `memset` of 0x00 of a packed struct, and `if (len != 0) memcpy(...)`.
-- Run the mutations, and give each one `CAUGHT` or `NOT CAUGHT` in the commit that ends the work.
+- Each proof of `examples/undefined.zig` takes 3 s or less, for each architecture.
+- The two proofs of `examples/formatting.zig` took 74 s and 44 s with the option, on a build of the
+  prelude just before the last one.
+- `zig build examples` with the option on for each proof kept each verdict, for both architectures.
+  The run took 13 min 22 s, beside other runs on the same cores.

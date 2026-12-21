@@ -274,6 +274,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Text that a writer formats](docs/guide.md#text-that-a-writer-formats) | Checks each path of a proof apart with `.paths`, so a proof of `Writer.print` fits in memory. | main |
 | [Recursive functions](docs/guide.md#recursive-functions) | Proves the contract of a recursive function at one level: each inner call takes the contract's stub, and `decreases` proves that the recursion ends. | main |
 | [Object bits](docs/guide.md#object-bits) | Starts a proof with a contract or loop invariants at 10 object bits, and runs it again at 12 and then 16 when it runs out of objects. | main |
+| [Reads of undefined memory](docs/guide.md#reads-of-undefined-memory) | Fails a read of a byte that `undefined` wrote, through copies, returns and arguments, with `.undefined_reads`. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.
@@ -289,6 +290,9 @@ particular:
   each one. [`examples/architecture.zig`](examples/architecture.zig) holds a proof whose result
   depends on it: a `c_char` is signed on x86-64 and unsigned on aarch64.
 - Code under `@setRuntimeSafety(false)` has no checks, so it has no properties.
+- A read of memory that the code set to `undefined` is a failure only with `.undefined_reads`, and
+  the guide lists the reads that it does not check
+  ([Reads of undefined memory](docs/guide.md#reads-of-undefined-memory)).
 - `@returnAddress()` and `@frameAddress()` give 0. A path that needs another address is not
   checked.
 - `sapo.allocator` refuses each resize and each remap, so the caller allocates new memory and

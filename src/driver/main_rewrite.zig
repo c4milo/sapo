@@ -106,3 +106,19 @@ test "write_rewritten prints the refusal of a stub of a private function, and wr
         "The C holds only the functions that a proof calls, and no inline function.\n", errors.buffered());
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "proofs.sapo.c", .{}));
 }
+
+test "resolve_undefined_reads takes the arguments' choice, less for a proof with a contract" {
+    const base: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false };
+    var refuses = base;
+    refuses.undefined_reads = false;
+    var contracted = base;
+    contracted.contract_places = 0;
+    var proofs = [_]manifest.Proof{ base, refuses, contracted };
+    try testing.expect(resolve_undefined_reads(.{ .c_path = "proofs.c", .work = "work", .undefined_reads = true }, &proofs));
+    try testing.expectEqual(true, proofs[0].undefined_reads);
+    try testing.expectEqual(false, proofs[1].undefined_reads);
+    try testing.expectEqual(false, proofs[2].undefined_reads);
+    proofs[0] = base;
+    try testing.expect(!resolve_undefined_reads(.{ .c_path = "proofs.c", .work = "work" }, &proofs));
+    try testing.expectEqual(false, proofs[0].undefined_reads);
+}

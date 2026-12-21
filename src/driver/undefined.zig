@@ -1,10 +1,10 @@
-//! The marks of undefined bytes (decision 58). Each byte of a proof's memory has a mark in
-//! CBMC's shadow memory: a field `sapo_undefined`, which the C of a proof with
-//! `.undefined_reads` reads and writes. The `memset` of 0xaa that Zig writes for `undefined` sets
-//! the marks. A store clears the marks of the bytes it writes, and a copy moves them. A read of a
-//! scalar whose bytes hold a mark fails `[undefined]`. Marks cross a call and a return through
-//! globals of the C, the holders: one for each type that a function returns, and one for each
-//! type and position of a parameter.
+//! The undefined byte that a proof's run follows (decision 58). A run of CBMC picks one byte that
+//! `undefined` writes, and follows it through each copy, or picks none. CBMC checks each choice, so
+//! each undefined byte is followed by some run. The `memset` of 0xaa that Zig writes for `undefined`
+//! can start one, a store over the byte drops it, and a read of a scalar that holds it fails
+//! `[undefined]`. The byte crosses a call and a return through globals of the C, the holders: one
+//! for each type that a function returns, and one for each type and position of a parameter.
+//! In these files, a byte has a mark when the run follows it.
 //!
 //! The rewrite writes each piece of this C inside `SAPO_UNDEFINED(...)`, a macro that is empty
 //! unless the proof's run defines `SAPO_UNDEFINED_READS`. This file reads what the pieces need
@@ -13,35 +13,16 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const c_reader = @import("c_text.zig");
-const fills = @import("fills.zig");
 const undefined_types = @import("undefined_types.zig");
 const undefined_literal = @import("undefined_literal.zig");
 
-/// The macro around each piece of C that reads or writes a mark.
+/// The macro around each piece of C that reads or moves the undefined byte.
 pub const macro = @import("c_text_marks.zig").marks_macro;
 /// The macro that a run defines to check reads of undefined memory.
 pub const define = "SAPO_UNDEFINED_READS";
 /// The check name and the message of a read of undefined memory, in the report.
 pub const check_name = "undefined";
 pub const message = "a read of undefined memory";
-/// The most bytes whose marks a copy of a length that the proof sets at run time moves one by
-/// one, as the loop of a fill runs its passes (decision 53). A copy past it clears the marks of
-/// its other bytes, so it can miss a read of undefined memory and gives no false failure.
-pub const copy_max = fills.passes_max;
-/// The functions of the prelude whose loops take a bound of their own, each with `copy_max`.
-pub const looped_functions = [_]struct { name: []const u8, loops: u32 }{
-    .{ .name = "sapo_undefined_copy_range", .loops = 2 },
-    .{ .name = "sapo_undefined_from_mask", .loops = 1 },
-};
-/// The bounds of the loops of the prelude, as `--unwindset` takes them.
-pub fn unwindset(arena: Allocator) Allocator.Error![]const u8 {
-    var parts: std.ArrayList([]const u8) = .empty;
-    for (looped_functions) |function| {
-        for (0..function.loops) |index| try parts.append(arena, try std.fmt.allocPrint(arena, "{s}.{d}:{d}", .{ function.name, index, copy_max + 1 }));
-    }
-    return std.mem.join(arena, ",", parts.items);
-}
-
 /// The prefix of the exports of the markers of automatic proofs, which are no proofs.
 const marker_prefix = "sapo_argument_";
 
@@ -171,8 +152,7 @@ fn return_type(definition: []const u8, name: []const u8) []const u8 {
 }
 
 /// The global that `line` defines with an initializer that holds undefined parts, or null. A
-/// global of a const type is left out: no store changes it, and its undefined parts are padding
-/// that a read of the proof's own values does not reach.
+/// pointer is left out, since a read of one takes no check.
 fn global_of(arena: Allocator, line: []const u8) Allocator.Error!?Global {
     if (line.len == 0 or line[0] == ' ' or line[0] == '#' or !std.mem.endsWith(u8, line, ";")) return null;
     const equals = std.mem.indexOf(u8, line, " = ") orelse return null;
@@ -183,8 +163,9 @@ fn global_of(arena: Allocator, line: []const u8) Allocator.Error!?Global {
     if (start == 0 or start == declaration.len) return null;
     const name = declaration[start..];
     declaration = std.mem.trim(u8, declaration[0..start], " ");
-    const type_name = try without_storage(arena, declaration);
-    if (type_name.len == 0 or std.mem.endsWith(u8, type_name, "const") or std.mem.endsWith(u8, type_name, "*")) return null;
+    const stored = try without_storage(arena, declaration);
+    const type_name = if (std.mem.endsWith(u8, stored, " const")) stored[0 .. stored.len - " const".len] else stored;
+    if (type_name.len == 0 or std.mem.endsWith(u8, std.mem.trimEnd(u8, type_name, " "), "*") or std.mem.endsWith(u8, type_name, "*const")) return null;
     const mask = try undefined_literal.mask(arena, line[equals + " = ".len .. line.len - 1]) orelse return null;
     if (mask.undefined_parts == 0) return null;
     return .{ .name = name, .type_name = type_name, .mask = mask };
@@ -215,33 +196,33 @@ pub fn declarations(arena: Allocator, program: *const Program) Allocator.Error![
     return lines.items;
 }
 
-const field_text = "\"sapo_undefined\"";
-
+/// The macros of the pieces, the undefined byte that the run follows, and the functions of the
+/// prelude. A condition of `sapo_undefined_check_when` gives a length of 0, and no `if` or `&&`
+/// around a call, since each branch doubles the paths of a proof with `.paths` (decision 55).
 const macros = [_][]const u8{
     "#define " ++ macro ++ "(...) __VA_ARGS__",
-    "#define sapo_undefined_bytes(place) ((unsigned char (*)[sizeof(place)])&(place))",
-    "#define sapo_undefined_marked(place) __CPROVER_get_field(sapo_undefined_bytes(place), " ++ field_text ++ ")",
-    "#define sapo_undefined_check(place, description) __CPROVER_assert(!sapo_undefined_marked(place), description); " ++
-        "__CPROVER_assume(!sapo_undefined_marked(place))",
-    "#define sapo_undefined_set(place, value) sapo_undefined_set_bytes(&(place), sizeof(place), value)",
-    "#define sapo_undefined_set_bytes(pointer, len, value) { if (!__CPROVER_DYNAMIC_OBJECT(pointer)) " ++
-        "__CPROVER_set_field((unsigned char (*)[len])(pointer), " ++ field_text ++ ", value); }",
-    "#define sapo_undefined_copy(target, source) { if (sapo_undefined_marked(source)) " ++
-        "sapo_undefined_copy_range(&(target), &(source), sizeof(target)); else sapo_undefined_set(target, 0); }",
-    "#define sapo_undefined_begin() __CPROVER_field_decl_local(" ++ field_text ++ ", (_Bool)0); " ++
-        "__CPROVER_field_decl_global(" ++ field_text ++ ", (_Bool)0); sapo_undefined_globals()",
-    "static void sapo_undefined_set_range(void *target, __CPROVER_size_t len, _Bool value);",
-    "static void sapo_undefined_copy_range(void *target, void const *source, __CPROVER_size_t len);",
-    "static void sapo_undefined_from_mask(void *target, void const *mask, __CPROVER_size_t len);",
-    "static void sapo_undefined_globals(void);",
+    "#define sapo_undefined_check(place, description) sapo_undefined_check_when(1, place, description)",
+    "#define sapo_undefined_check_when(condition, place, description) " ++
+        "__CPROVER_assert(!sapo_undefined_holds(&(place), (condition) ? sizeof(place) : 0), description); " ++
+        "sapo_undefined_set_range(&(place), (condition) ? sizeof(place) : 0, 0)",
+    "#define sapo_undefined_set(place, value) sapo_undefined_set_range(&(place), sizeof(place), value)",
+    "#define sapo_undefined_copy(target, source) sapo_undefined_copy_range(&(target), &(source), sizeof(target))",
+    "static void const *sapo_undefined_object = 0;",
+    "static __CPROVER_size_t sapo_undefined_offset;",
+    "static __CPROVER_size_t sapo_undefined_chosen;",
+    "static _Bool sapo_undefined_holds(void const *place, __CPROVER_size_t len);",
+    "static void sapo_undefined_set_range(void const *target, __CPROVER_size_t len, _Bool value);",
+    "static void sapo_undefined_copy_range(void const *target, void const *source, __CPROVER_size_t len);",
+    "static void sapo_undefined_from_mask(void const *target, void const *mask, __CPROVER_size_t len);",
+    "static void sapo_undefined_begin(void);",
 };
 
 /// The C that goes at the end of the file: the bodies of the functions of the prelude.
 pub fn bodies(arena: Allocator, program: *const Program) Allocator.Error![]const u8 {
     var text: std.ArrayList(u8) = .empty;
     try text.appendSlice(arena, "#ifdef " ++ define ++ "\n");
-    try text.print(arena, prelude_bodies, .{copy_max});
-    try text.appendSlice(arena, "static void sapo_undefined_globals(void) {\n");
+    try text.appendSlice(arena, prelude_bodies);
+    try text.appendSlice(arena, "static void sapo_undefined_begin(void) {\n __CPROVER_size_t chosen;\n sapo_undefined_chosen = chosen;\n");
     for (program.globals.items) |global| {
         try text.appendSlice(arena, try mask_statement(arena, global.name, global.type_name, global.mask));
         try text.append(arena, '\n');
@@ -257,62 +238,47 @@ pub fn mask_statement(arena: Allocator, place: []const u8, type_name: []const u8
     return std.fmt.allocPrint(arena, "{{ {s} const sapo_mask = {s}; sapo_undefined_from_mask(&({s}), &sapo_mask, sizeof({s})); }}", .{ type_name, mask.text, place, place });
 }
 
-/// The largest step of `sapo_undefined_set_range`. One pass of its steps writes the marks of each
-/// length below twice this, 128 KiB. A larger step costs CBMC time on each call, though no step
-/// runs: steps up to 2^20 bytes took 1 s on a range of 8 bytes, and steps up to 2^24 took 21 s.
-pub const range_step_max = 1 << 16;
-
-/// The steps of `sapo_undefined_set_range`: one for each power of two up to `range_step_max`, the
-/// largest first. CBMC leaves out each step past the size of the object, when the size is a
-/// constant. Each step writes the marks of a constant count of bytes, since CBMC 6.11.0 stops at
-/// an invariant when `__CPROVER_set_field` writes through a pointer to an array of a length that
-/// it computes. No loop goes over the chunks of an object: CBMC computes the size of an object
-/// at an offset that the proof sets as no constant, so the loop would run its whole bound.
-const set_range_steps = blk: {
-    var text: []const u8 = "";
-    var step = range_step_max;
-    while (step >= 1) : (step /= 2) {
-        text = text ++ std.fmt.comptimePrint(" if ({0d} <= size && left >= {0d}) {{{{ __CPROVER_set_field((unsigned char (*)[{0d}])to, \"sapo_undefined\", value); " ++
-            "to += {0d}; left -= {0d}; }}}}\n", .{step});
-    }
-    break :blk text;
-};
-
-/// The bodies of the prelude, with `copy_max` as `{0d}`. A range of marks stops at the end of
-/// its object. Memory from an allocator carries no marks: CBMC 6.11.0 stops at an invariant when
-/// it writes marks through an array at an offset that the proof sets, in an object of a size that
-/// the proof sets.
+/// The bodies of the prelude. A run follows one undefined byte: `sapo_undefined_object` points into
+/// its object, and `sapo_undefined_offset` is its offset there. Each local with no value, such as
+/// `start`, takes each value in CBMC:
+///
+/// - A statement that sets bytes to `undefined` can start to follow the one at
+///   `sapo_undefined_chosen`, an offset that the run picks once.
+/// - A store over the byte drops it, and so does a check that it fails.
+/// - A copy of the byte follows the copy or stays with the source.
+///
+/// So no read is missed: a read of an undefined byte has one origin and one chain of copies, and
+/// some choice follows it. No read fails falsely, since the byte that a run follows is undefined on
+/// each path. No body holds a branch or a loop, so `.paths` checks no more paths and no copy has a
+/// bound.
 const prelude_bodies =
-    \\static void sapo_undefined_set_range(void *target, __CPROVER_size_t len, _Bool value) {{
-    \\ if (len == 0 || __CPROVER_DYNAMIC_OBJECT(target)) return;
-    \\ unsigned char *to = target;
-    \\ __CPROVER_size_t size = __CPROVER_OBJECT_SIZE(target);
-    \\ __CPROVER_size_t room = size - __CPROVER_POINTER_OFFSET(target);
-    \\ __CPROVER_size_t left = len < room ? len : room;
-    \\
-++ set_range_steps ++
-    \\}}
-    \\static void sapo_undefined_copy_range(void *target, void const *source, __CPROVER_size_t len) {{
-    \\ if (len == 0 || __CPROVER_DYNAMIC_OBJECT(target)) return;
-    \\ unsigned char *to = target;
-    \\ unsigned char const *from = source;
-    \\ __CPROVER_size_t moved = len < {0d} ? len : {0d};
-    \\ if ((__CPROVER_size_t)to <= (__CPROVER_size_t)from) {{
-    \\  for (__CPROVER_size_t index = 0; index < moved && index < __CPROVER_OBJECT_SIZE(from); index++)
-    \\   __CPROVER_set_field(to + index, "sapo_undefined", __CPROVER_get_field(from + index, "sapo_undefined"));
-    \\ }} else {{
-    \\  for (__CPROVER_size_t count = 0; count < moved && count < __CPROVER_OBJECT_SIZE(from); count++)
-    \\   __CPROVER_set_field(to + moved - 1 - count, "sapo_undefined", __CPROVER_get_field(from + moved - 1 - count, "sapo_undefined"));
-    \\ }}
-    \\ if (len > moved) sapo_undefined_set_range(to + moved, len - moved, 0);
-    \\}}
-    \\static void sapo_undefined_from_mask(void *target, void const *mask, __CPROVER_size_t len) {{
-    \\ if (__CPROVER_DYNAMIC_OBJECT(target)) return;
-    \\ unsigned char const *bytes = mask;
-    \\ for (__CPROVER_size_t index = 0; index < len && index < {0d}; index++)
-    \\  __CPROVER_set_field((unsigned char *)target + index, "sapo_undefined", bytes[index] != 0);
-    \\ if (len > {0d}) sapo_undefined_set_range((unsigned char *)target + {0d}, len - {0d}, 0);
-    \\}}
+    \\static _Bool sapo_undefined_holds(void const *place, __CPROVER_size_t len) {
+    \\ __CPROVER_size_t at = __CPROVER_POINTER_OFFSET(place);
+    \\ return __CPROVER_same_object(sapo_undefined_object, place) && sapo_undefined_offset >= at && sapo_undefined_offset < at + len;
+    \\}
+    \\static void sapo_undefined_set_range(void const *target, __CPROVER_size_t len, _Bool value) {
+    \\ _Bool start;
+    \\ _Bool started = value && start && sapo_undefined_chosen < len;
+    \\ _Bool dropped = !value && sapo_undefined_holds(target, len);
+    \\ sapo_undefined_object = started ? target : dropped ? (void const *)0 : sapo_undefined_object;
+    \\ sapo_undefined_offset = started ? __CPROVER_POINTER_OFFSET(target) + sapo_undefined_chosen : sapo_undefined_offset;
+    \\}
+    \\static void sapo_undefined_copy_range(void const *target, void const *source, __CPROVER_size_t len) {
+    \\ _Bool follow;
+    \\ _Bool held = sapo_undefined_holds(source, len);
+    \\ _Bool dropped = sapo_undefined_holds(target, len);
+    \\ _Bool followed = follow && held;
+    \\ sapo_undefined_object = followed ? target : dropped ? (void const *)0 : sapo_undefined_object;
+    \\ sapo_undefined_offset = followed ? sapo_undefined_offset - __CPROVER_POINTER_OFFSET(source) + __CPROVER_POINTER_OFFSET(target) : sapo_undefined_offset;
+    \\}
+    \\static void sapo_undefined_from_mask(void const *target, void const *mask, __CPROVER_size_t len) {
+    \\ _Bool start;
+    \\ __CPROVER_size_t index = sapo_undefined_chosen < len ? sapo_undefined_chosen : 0;
+    \\ _Bool started = start && sapo_undefined_chosen < len && ((unsigned char const *)mask)[index] != 0;
+    \\ _Bool dropped = sapo_undefined_holds(target, len);
+    \\ sapo_undefined_object = started ? target : dropped ? (void const *)0 : sapo_undefined_object;
+    \\ sapo_undefined_offset = started ? __CPROVER_POINTER_OFFSET(target) + index : sapo_undefined_offset;
+    \\}
     \\
 ;
 
@@ -364,9 +330,11 @@ test "read gives the holders of each struct result and parameter, the tracked lo
     try testing.expectEqual(1, program.tracked.get("last__3").?.len);
     try testing.expect(program.entries.contains("entry__9"));
     try testing.expect(!program.entries.contains("marker__2"));
-    try testing.expectEqual(2, program.globals.items.len);
+    try testing.expectEqual(3, program.globals.items.len);
     try testing.expectEqualStrings("state__214", program.globals.items[0].name);
-    try testing.expectEqualStrings("uint32_t", program.globals.items[1].type_name);
+    try testing.expectEqualStrings("fixed__215", program.globals.items[1].name);
+    try testing.expectEqualStrings("struct State_177", program.globals.items[1].type_name);
+    try testing.expectEqualStrings("uint32_t", program.globals.items[2].type_name);
 }
 
 test "the pieces outside each function declare each holder and give each global its marks" {
@@ -382,5 +350,12 @@ test "the pieces outside each function declare each holder and give each global 
     try testing.expect(std.mem.indexOf(u8, text, "{ struct State_177 const sapo_mask = {{\"\\252\\252\\252\\252\"},0}; " ++
         "sapo_undefined_from_mask(&(state__214), &sapo_mask, sizeof(state__214)); }\n") != null);
     try testing.expect(std.mem.indexOf(u8, text, "sapo_undefined_set(stage__166, 1);\n") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "len < 4096 ? len : 4096;") != null);
+    // No body of the prelude holds a loop or a branch.
+    try testing.expect(std.mem.indexOf(u8, text, "for (") == null);
+    try testing.expect(std.mem.indexOf(u8, text, "while (") == null);
+    try testing.expect(std.mem.indexOf(u8, text, "if (") == null);
+    // CBMC chooses whether to follow each byte that a statement sets to undefined.
+    try testing.expect(std.mem.indexOf(u8, text, "_Bool started = value && start && ") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "_Bool started = start && ") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "_Bool followed = follow && held;") != null);
 }

@@ -125,6 +125,11 @@ does not compile counts as neither.
   `shapes.zig` runs `sapo shapes`, which
   writes the shapes of the generic functions of each set's module, `shapes_resolve.zig` finds the
   file of each set's module and the function that a declaration names, `shapes_read.zig` reads the parameters of its generic functions,
+  `rewrite_writer.zig` holds the lines of the C that the rewrite writes, `undefined.zig` writes the C that
+  follows one undefined byte (decision 58), `undefined_statement.zig` writes the part of each statement,
+  `undefined_conditional.zig` finds the condition of a read in an arm, `undefined_place.zig` reads the
+  places of a statement, `undefined_literal.zig` judges each constant, `undefined_types.zig` reads the
+  structs, `c_text_marks.zig` reads a line of the C without these pieces,
   `c_text.zig` reads functions and statements from the C, `loops.zig` finds a function's loops
   and the locals they write, `purity.zig` checks that `holds` and `.decreases` write only their own locals, `invariants.zig` makes the loop contracts,
   `invariants_decreases.zig` writes the expression of a `.decreases`, and

@@ -39,6 +39,28 @@ pub fn compound(expression: []const u8) ?Compound {
     return .{ .type_name = text[1..close], .initializer = text[close + 1 ..] };
 }
 
+/// An element that a statement reads from a compound literal, `(struct arr_3_u16_7){...}.array[t0]`:
+/// the literal, and the accessors after it.
+pub const Element = struct {
+    literal: Compound,
+    accessors: []const u8,
+};
+
+/// The element of a compound literal that `expression` is, whole, or null.
+pub fn element_of(expression: []const u8) ?Element {
+    if (!std.mem.startsWith(u8, expression, "(")) return null;
+    const close = std.mem.indexOfScalar(u8, expression, ')') orelse return null;
+    if (close + 1 >= expression.len or expression[close + 1] != '{') return null;
+    const end = (matching_brace(expression, close + 1) orelse return null) + 1;
+    const accessors = expression[end..];
+    if (!std.mem.startsWith(u8, accessors, ".")) return null;
+    var nesting: c_reader.Nesting = .{};
+    for (accessors) |byte| {
+        if (nesting.outside(byte) and !c_reader.is_identifier_byte(byte) and byte != '.' and byte != '[' and byte != ']') return null;
+    }
+    return .{ .literal = compound(expression[0..end]) orelse return null, .accessors = accessors };
+}
+
 /// The mask of `initializer`: a list in braces, or the value of one scalar. Null when the
 /// initializer holds a brace that does not close.
 pub fn mask(arena: Allocator, initializer: []const u8) Allocator.Error!?Mask {
@@ -302,4 +324,14 @@ test "compound reads a compound literal whole, and nothing else" {
     try testing.expectEqual(null, compound("(uint32_t)t5"));
     try testing.expectEqual(null, compound("(struct a){1} + (struct b){2}"));
     try testing.expectEqual(null, compound("t5"));
+}
+
+test "element_of gives the literal and the accessors of an element that a statement reads" {
+    const found = element_of("(struct arr_3_u16_7){{UINT16_C(7),UINT16_C(0xaaaa)}}.array[t0]").?;
+    try testing.expectEqualStrings("struct arr_3_u16_7", found.literal.type_name);
+    try testing.expectEqualStrings("{{UINT16_C(7),UINT16_C(0xaaaa)}}", found.literal.initializer);
+    try testing.expectEqualStrings(".array[t0]", found.accessors);
+    try testing.expectEqual(null, element_of("(struct arr_3_u16_7){{UINT16_C(7)}}"));
+    try testing.expectEqual(null, element_of("(struct arr_3_u16_7){{UINT16_C(7)}}.array[t0] + t1"));
+    try testing.expectEqual(null, element_of("(t0).a"));
 }

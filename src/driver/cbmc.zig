@@ -76,9 +76,6 @@ pub const Options = struct {
     cache: ?*const cache.Cache = null,
     /// The CBMC names of the loops of sapo's fills, each with its bound (decision 53).
     fill_loops: []const []const u8 = &.{},
-    /// Whether the run checks reads of undefined memory: the loops of the prelude of the marks
-    /// then take a bound of their own (decision 58).
-    undefined_reads: bool = false,
     /// Whether CBMC checks each path apart, with `--paths lifo` (decision 55).
     paths: bool = false,
 };
