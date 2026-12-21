@@ -198,6 +198,16 @@ const cases = struct {
         pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.Contract(twice_c, Spec).stub} };
     };
 
+    pub const undefined_invariants = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .undefined_reads = true, .loop_invariants = &.{count_invariant} };
+    };
+
+    pub const undefined_contract = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .undefined_reads = true, .contract = twice_contract.checked };
+    };
+
     pub const object_bits_zero = struct {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .object_bits = 0 };

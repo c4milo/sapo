@@ -47,6 +47,9 @@ pub const AutomaticOptions = struct {
     /// Whether CBMC checks each path of each proof apart, as `sapo.Options.paths` sets it
     /// (decision 55).
     paths: bool = false,
+    /// Whether a read of undefined memory fails each proof, as `sapo.Options.undefined_reads`
+    /// sets it (decision 58).
+    undefined_reads: ?bool = null,
     /// The types that each `comptime` type parameter and each `anytype` parameter of a generic
     /// function takes, one instance for each choice (decision 34).
     types: []const type = &.{u8},

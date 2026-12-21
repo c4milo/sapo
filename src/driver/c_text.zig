@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+const c_text_marks = @import("c_text_marks.zig");
 
 /// A C function: its definition line and the lines of its body.
 pub const Function = struct {
@@ -29,7 +30,7 @@ pub fn find(arena: Allocator, c_text: []const u8, name: []const u8) Allocator.Er
         var body: std.ArrayList([]const u8) = .empty;
         while (lines.next()) |inner| {
             if (std.mem.eql(u8, inner, "}")) return .{ .name = name, .definition = line, .lines = body.items };
-            try body.append(arena, inner);
+            try body.append(arena, try c_text_marks.without_marks(arena, inner));
         }
         return null;
     }
@@ -72,9 +73,11 @@ pub fn locals(arena: Allocator, function: Function) Allocator.Error![]const Vari
     return variables.items;
 }
 
-/// The local that `line` declares, as ` uint8_t *t10 zig_nonstring;` does, or null.
+/// The local that `line` declares, as ` uint8_t *t10 zig_nonstring;` does, or null. ` return t3;`
+/// declares no local.
 pub fn local_of_line(line: []const u8) ?Variable {
     if (line.len < 2 or line[0] != ' ' or line[1] == ' ' or !std.mem.endsWith(u8, line, ";")) return null;
+    if (std.mem.startsWith(u8, line, " return ")) return null;
     if (std.mem.indexOfAny(u8, line, "=(\"") != null) return null;
     const variable = variable_of(without_attributes(std.mem.trim(u8, line[0 .. line.len - 1], " "))) orelse return null;
     return if (is_local_name(variable.name)) variable else null;
@@ -428,6 +431,7 @@ test "parameters and locals give each name with its type, without the top-level 
     try testing.expectEqualStrings("struct tuple_2_u64_u1_2", declared[2].type_name);
     for (found, [_]bool{ false, true, true }) |parameter, pointer| try testing.expectEqual(pointer, is_pointer_type(parameter.type_name));
     try testing.expect(!is_pointer_type(declared[0].type_name));
+    try testing.expectEqual(null, local_of_line(" return t3;"));
     try testing.expectEqual(0, (try parameters(arena, (try find(arena, sample, "f__3410")).?)).len);
 }
 

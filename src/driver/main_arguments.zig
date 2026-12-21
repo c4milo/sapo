@@ -34,7 +34,10 @@ pub const usage =
     \\                      add_proofs gives the zig that runs the build
     \\  --work=<dir>        where the rewritten C goes (default: beside the C)
     \\  --object-bits=<n>   the bits of a pointer that CBMC gives to the object number, for each
-    \\                      proof that sets none (16, or 12 for a proof with loop invariants)
+    \\                      proof that sets none (16, or 10, 12 and then 16 for a proof with
+    \\                      loop invariants or a contract)
+    \\  --undefined-reads   check reads of undefined memory in each proof that sets no
+    \\                      .undefined_reads and has no loop invariants and no contract
     \\  --timeout=<s>       stop CBMC after this many seconds on one proof; 0 for no limit (600)
     \\  --memory=<MiB>      stop CBMC when it holds more memory than this on one proof, for each
     \\                      proof whose options set no .memory_mib (4096)
@@ -79,6 +82,9 @@ pub const Arguments = struct {
     cache_directory: ?[]const u8 = null,
     /// Null when the arguments give none: each proof then takes the default of its kind.
     object_bits: ?u32 = null,
+    /// Whether each proof that sets no `.undefined_reads` checks reads of undefined memory
+    /// (decision 58).
+    undefined_reads: bool = false,
     timeout_seconds: u32 = cbmc.timeout_seconds_default,
     solver: cbmc.Solver = cbmc.solver_default,
     /// Null runs as many CBMC processes at once as the host has CPUs.
@@ -174,6 +180,8 @@ fn parse_setting(arguments: *Arguments, argument: []const u8) ArgumentError!void
         arguments.memory_mib = try parse_positive(value);
     } else if (value_of(argument, "--memory-total=")) |value| {
         arguments.memory_total_mib = try parse_positive(value);
+    } else if (std.mem.eql(u8, argument, "--undefined-reads")) {
+        arguments.undefined_reads = true;
     } else return error.UnknownArgument;
 }
 
@@ -242,6 +250,7 @@ pub fn cbmc_options(
         .cache = arguments.cache,
         .fill_loops = arguments.fill_loops,
         .paths = proof.paths,
+        .undefined_reads = proof.undefined_reads orelse false,
     };
 }
 

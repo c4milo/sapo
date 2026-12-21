@@ -19,6 +19,7 @@
 //! time limit (decisions 11 and 19).
 
 const std = @import("std");
+const undefined_program = @import("undefined.zig");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
@@ -88,6 +89,8 @@ pub fn unwindset(arena: Allocator, options: cbmc.Options) Allocator.Error!?[]con
     if (options.unwind != null) try parts.append(arena, rewrite_remainder.unwindset);
     // A fill runs each pass, whatever `.unwind` says (decision 53).
     if (options.unwind != null) try parts.appendSlice(arena, options.fill_loops);
+    // So does a copy of the marks of undefined bytes (decision 58).
+    if (options.unwind != null and options.undefined_reads) try parts.append(arena, try undefined_program.unwindset(arena));
     if (parts.items.len == 0) return null;
     return try std.mem.join(arena, ",", parts.items);
 }

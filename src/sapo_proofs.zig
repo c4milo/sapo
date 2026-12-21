@@ -64,12 +64,13 @@ pub fn manifest(comptime File: type) []const u8 {
             check_limits(name, options);
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
             const places_len: ?u32 = if (options.contract) |contract| contract.places_len else null;
-            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} reach_checks={} paths={} solver={s} memory_mib={?d} object_bits={?d} stubs={d} stub_paths={s} invariants={s} contract={?d} namespace={s}\n", .{
+            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} reach_checks={} paths={} undefined_reads={?} solver={s} memory_mib={?d} object_bits={?d} stubs={d} stub_paths={s} invariants={s} contract={?d} namespace={s}\n", .{
                 name,
                 options.unwind,
                 options.should_fail,
                 options.reach_checks,
                 options.paths,
+                options.undefined_reads,
                 solver,
                 options.memory_mib,
                 options.object_bits,
@@ -148,6 +149,7 @@ fn check_limits(comptime name: []const u8, comptime options: sapo.Options) void 
             @compileError(std.fmt.comptimePrint("sapo: proof {s} sets .object_bits to {d}; CBMC takes 1 to {d}", .{ name, bits, sapo.object_bits_max }));
         }
     }
+    if (options.undefined_reads == true and (options.loop_invariants.len > 0 or options.contract != null)) @compileError("sapo: proof " ++ name ++ " sets .undefined_reads and has loop invariants or a contract; CBMC's contracts keep no marks of undefined bytes");
     if (options.loop_invariants.len > sapo.loop_invariants_max) {
         @compileError(std.fmt.comptimePrint("sapo: proof {s} has more than {d} loop invariants", .{ name, sapo.loop_invariants_max }));
     }
@@ -407,7 +409,7 @@ test "manifest lists each proof with its options" {
         pub fn helper() void {}
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=9 should_fail=false reach_checks=true paths=false solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants= contract=null namespace=\nproof_b unwind=null should_fail=true reach_checks=false paths=true solver=cadical memory_mib=512 object_bits=10 stubs=0 stub_paths= invariants= contract=null namespace=\n",
+        "proof_a unwind=9 should_fail=false reach_checks=true paths=false undefined_reads=null solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants= contract=null namespace=\nproof_b unwind=null should_fail=true reach_checks=false paths=true undefined_reads=null solver=cadical memory_mib=512 object_bits=10 stubs=0 stub_paths= invariants= contract=null namespace=\n",
         comptime manifest(Proofs),
     );
 }
@@ -443,7 +445,7 @@ test "manifest writes the loop, the values, the memory and the decreases of each
         } };
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=null should_fail=false reach_checks=true paths=false solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants=0/index,n,total//;2/a,b,c/out,rest/;1/a,b,c//0;3/a,b,c//2 contract=null namespace=\n",
+        "proof_a unwind=null should_fail=false reach_checks=true paths=false undefined_reads=null solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants=0/index,n,total//;2/a,b,c/out,rest/;1/a,b,c//0;3/a,b,c//2 contract=null namespace=\n",
         comptime manifest(Proofs),
     );
 }
@@ -460,7 +462,7 @@ test "manifest lists the proofs of the struct proofs, and names it" {
     };
     try std.testing.expect(Namespace(File) == File.proofs);
     try std.testing.expectEqualStrings(
-        "proof_secret unwind=2 should_fail=false reach_checks=true paths=false solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants= contract=null namespace=proofs\n",
+        "proof_secret unwind=2 should_fail=false reach_checks=true paths=false undefined_reads=null solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants= contract=null namespace=proofs\n",
         comptime manifest(File),
     );
 }
@@ -482,7 +484,7 @@ test "manifest gives the count of the places of the contract that a proof checks
         pub const proof_a_options: sapo.Options = .{ .contract = clear_contract.checked };
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=null should_fail=false reach_checks=true paths=false solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants= contract=2 namespace=\n",
+        "proof_a unwind=null should_fail=false reach_checks=true paths=false undefined_reads=null solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants= contract=2 namespace=\n",
         comptime manifest(Proofs),
     );
 }

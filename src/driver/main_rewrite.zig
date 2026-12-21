@@ -12,6 +12,7 @@ const stubs = @import("stubs.zig");
 const stubs_extern = @import("stubs_extern.zig");
 const invariants = @import("invariants.zig");
 const contract_check = @import("contract_check.zig");
+const undefined_program = @import("undefined.zig");
 const Locator = @import("locate.zig").Locator;
 
 /// Writes the C that CBMC reads, and returns its path, or null when the driver refuses a stub, a
@@ -32,7 +33,8 @@ pub fn write_rewritten(
         error.OutOfMemory => return error.OutOfMemory,
     };
     const contracted = try rewrite_contract.resolve(arena, c_text, proofs);
-    var output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, .{ .stubbed = stubbed, .contracted = contracted });
+    const undefined_reads = resolve_undefined_reads(arguments, proofs);
+    var output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, .{ .stubbed = stubbed, .contracted = contracted, .undefined_reads = undefined_reads });
     // An extern original has no body for the jump, so it takes a definition (decision 52).
     output.text = try std.mem.concat(arena, u8, &.{ output.text, try stubs_extern.definitions(arena, c_text, stubbed) });
     var refusal: []const u8 = "";
@@ -44,9 +46,26 @@ pub fn write_rewritten(
         error.ContractRefused => return refuse(context, refusal),
         error.OutOfMemory => return error.OutOfMemory,
     };
+    for (proofs) |*proof| {
+        if (proof.undefined_reads == true) proof.defines = try std.mem.concat(arena, []const u8, &.{ proof.defines, &.{undefined_program.define} });
+    }
     try Io.Dir.cwd().createDirPath(context.io, work);
     try Io.Dir.cwd().writeFile(context.io, .{ .sub_path = rewritten_path, .data = output.text });
     return rewritten_path;
+}
+
+/// Gives each proof's `.undefined_reads` its value: its own, else the arguments' for a proof
+/// with no loop invariants and no contract, which CBMC's contracts check with no marks (decision
+/// 58). Returns whether a proof checks reads of undefined memory.
+fn resolve_undefined_reads(arguments: main.Arguments, proofs: []manifest.Proof) bool {
+    var any = false;
+    for (proofs) |*proof| {
+        const contracted = proof.loop_invariants.len > 0 or proof.contract_places != null;
+        const checked = proof.undefined_reads orelse (arguments.undefined_reads and !contracted);
+        proof.undefined_reads = checked;
+        any = any or checked;
+    }
+    return any;
 }
 
 /// Prints `refusal`, and gives no path of the C that CBMC reads.

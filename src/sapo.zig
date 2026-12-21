@@ -41,6 +41,11 @@ pub const Options = struct {
     /// such as one that formats a number through `std.Io.Writer`. A proof with many paths takes
     /// much longer, so leave it off unless a run stops at the memory limit.
     paths: bool = false,
+    /// Whether a read of a scalar whose bytes are undefined fails as `[undefined]` (decision 58).
+    /// A byte is undefined from the `undefined` that Zig writes as 0xaa until a store writes it,
+    /// and a copy moves it. Null takes the `.undefined_reads` of `add_proofs`, false by default.
+    /// A proof with loop invariants or a contract checks no reads.
+    undefined_reads: ?bool = null,
     /// The SAT solver CBMC runs on the proof. Null takes the driver's `--solver`, MiniSat by
     /// default. One solver can be much faster than another on one proof, so try each on a slow
     /// proof.
@@ -61,9 +66,9 @@ pub const Options = struct {
     /// loop that CBMC proves for every count of passes, with no unwind bound (decision 21).
     loop_invariants: []const LoopInvariant = &.{},
     /// The bits of a pointer that CBMC gives to the object number: a proof may hold 2^object_bits
-    /// objects. Null takes the driver's `--object-bits`, or else 16, or 12 for a proof with loop
-    /// invariants or a contract (decision 10). Too few bits stop CBMC with "too many addressed
-    /// objects".
+    /// objects. Null takes the driver's `--object-bits`, or else 16. A proof with loop invariants
+    /// or a contract takes 10, and then runs again at 12 and 16 when it runs out of objects
+    /// (decision 57). Too few bits stop CBMC with "too many addressed objects".
     object_bits: ?u32 = null,
 };
 

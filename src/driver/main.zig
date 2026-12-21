@@ -363,6 +363,13 @@ test {
     _ = @import("report_place.zig");
     _ = @import("report_inputs.zig");
     _ = @import("coverage.zig");
+    _ = @import("undefined_types.zig");
+    _ = @import("undefined_literal.zig");
+    _ = @import("undefined_place.zig");
+    _ = @import("undefined.zig");
+    _ = @import("undefined_statement.zig");
+    _ = @import("rewrite_writer.zig");
+    _ = @import("c_text_marks.zig");
     _ = report_coverage;
     _ = main_rewrite;
 }

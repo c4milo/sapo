@@ -17,6 +17,11 @@ const rewrite_nondet = @import("rewrite_nondet.zig");
 const rewrite_prelude = @import("rewrite_prelude.zig");
 const rewrite_contract = @import("rewrite_contract.zig");
 const call_marker = report_place.call_marker;
+const rewrite_writer = @import("rewrite_writer.zig");
+const Writer = rewrite_writer.Writer;
+const escaped = rewrite_writer.escaped;
+const undefined_program = @import("undefined.zig");
+const undefined_statement = @import("undefined_statement.zig");
 
 /// The bodies of the functions that sapo.zig declares `extern`, and of the builtins that CBMC has
 /// no body for.
@@ -35,27 +40,32 @@ pub const Output = struct {
     comparisons_rewritten: u32 = 0,
 };
 
-/// The functions whose calls the rewrite sends elsewhere under a macro.
-pub const Jumps = struct {
+/// What the rewrite adds under a macro of a proof's run.
+pub const Options = struct {
     /// The originals of stubs: each gets a jump to its stub (decision 15).
     stubbed: []const []const u8 = &.{},
     /// The functions under a contract: each gets a dispatcher (decision 56).
     contracted: []const rewrite_contract.Contracted = &.{},
+    /// Whether a proof checks reads of undefined memory: each statement then gets the marks of
+    /// its bytes (decision 58).
+    undefined_reads: bool = false,
 };
 
 /// Rewrites `c_text`, the C of a proof build. `out_path` is where the caller writes the result:
 /// the `#line` after each function names it, so CBMC reports the C line of the rest.
-pub fn rewrite(arena: Allocator, locator: *Locator, c_text: []const u8, out_path: []const u8, jumps: Jumps) !Output {
+pub fn rewrite(arena: Allocator, locator: *Locator, c_text: []const u8, out_path: []const u8, options: Options) !Output {
     var rewriter: Rewriter = .{
         .arena = arena,
         .locator = locator,
         .out_path = out_path,
-        .jumps = jumps,
+        .options = options,
         .writer = .{ .arena = arena },
     };
+    if (options.undefined_reads) rewriter.undefined = try undefined_program.read(arena, c_text);
     try checks.collect_strings(arena, c_text, &rewriter.strings);
     var input = std.mem.splitScalar(u8, c_text, '\n');
     while (input.next()) |line| try rewriter.rewrite_line(line);
+    if (rewriter.undefined) |*program| try rewriter.writer.text.appendSlice(arena, try undefined_program.bodies(arena, program));
     try rewriter.writer.text.appendSlice(arena, try std.mem.concat(arena, u8, &.{ prelude, try rewrite_nondet.bodies(arena, c_text, prelude) }));
     rewriter.output.text = rewriter.writer.text.items;
     return rewriter.output;
@@ -66,7 +76,7 @@ const Rewriter = struct {
     arena: Allocator,
     locator: *Locator,
     out_path: []const u8,
-    jumps: Jumps,
+    options: Options,
     strings: checks.Strings = .empty,
     writer: Writer,
     output: Output = .{ .text = "", .checks_rewritten = 0, .functions_mapped = 0, .functions_unmapped = 0 },
@@ -81,9 +91,15 @@ const Rewriter = struct {
     /// The offset in the output of the end of the line that marks the call of an automatic proof,
     /// until the reach check of the call is on it (decision 38).
     call_mark: ?usize = null,
+    /// The marks of undefined bytes of the statement that the rewrite writes.
+    marks: undefined_statement.Instrumented = .{},
     /// The name that the C calls `call_marker` by. The C backend calls an exported function by
     /// its own name, and a `#define` names its export.
     marker_name: []const u8 = call_marker,
+    /// What the marks of undefined bytes need from the whole C, when a proof checks them.
+    undefined: ?undefined_program.Program = null,
+    /// The state of the marks in the function that the rewrite is in.
+    undefined_function: ?undefined_statement.Function = null,
 
     fn rewrite_line(rewriter: *Rewriter, line: []const u8) !void {
         if (!rewriter.in_function) {
@@ -100,9 +116,9 @@ const Rewriter = struct {
     /// Writes the first line of a function, and the jump to its stub when `stubbed` names it.
     fn begin_function(rewriter: *Rewriter, line: []const u8, name: []const u8) !void {
         rewriter.in_function = true;
-        if (!rewriter.dispatchers_declared) try rewriter.write_lines(try rewrite_contract.declarations(rewriter.arena, rewriter.jumps.contracted));
+        if (!rewriter.dispatchers_declared) try rewriter.declare(rewriter.arena);
         rewriter.dispatchers_declared = true;
-        rewriter.contracted = contracted_of(rewriter.jumps.contracted, name);
+        rewriter.contracted = contracted_of(rewriter.options.contracted, name);
         if (rewriter.contracted != null) try rewriter.write_lines(try rewrite_contract.before_definition(rewriter.arena, name));
         rewriter.pointers.clearRetainingCapacity();
         const parameters = try c_reader.parameters(rewriter.arena, .{ .name = name, .definition = line, .lines = &.{} });
@@ -111,8 +127,12 @@ const Rewriter = struct {
         if (function == null) rewriter.output.functions_unmapped += 1 else rewriter.output.functions_mapped += 1;
         rewriter.mapper.begin(function);
         try rewriter.writer.mapped(rewriter.mapper.position(), line);
+        if (rewriter.undefined) |*program| {
+            rewriter.undefined_function, const first = try undefined_statement.Function.begin(rewriter.arena, program, name, line);
+            if (first.len > 0) try rewriter.writer.mapped(rewriter.mapper.position(), try std.mem.concat(rewriter.arena, u8, &.{ " ", std.mem.trimEnd(u8, first, " ") }));
+        }
         if (rewriter.contracted != null) try rewriter.write_lines(try rewrite_contract.after_definition(rewriter.arena, name));
-        if (!contains(rewriter.jumps.stubbed, name)) return;
+        if (!contains(rewriter.options.stubbed, name)) return;
         // The `#line` of the jump gives the function's line, so a trail through the stub names
         // the function.
         try rewriter.writer.print("#ifdef {s}{s}", .{ stubs.macro_prefix, name });
@@ -130,6 +150,14 @@ const Rewriter = struct {
         try rewriter.writer.print("#line {d} \"{f}\"", .{ rewriter.writer.line_number + 1, escaped(rewriter.out_path) });
         if (rewriter.contracted) |function| try rewriter.write_lines(try rewrite_contract.dispatcher(rewriter.arena, function));
         rewriter.in_function = false;
+        rewriter.undefined_function = null;
+    }
+
+    /// Writes the declarations that go before the first function: the dispatchers of contracts,
+    /// and the macros and the holders of the marks of undefined bytes.
+    fn declare(rewriter: *Rewriter, arena: Allocator) !void {
+        try rewriter.write_lines(try rewrite_contract.declarations(arena, rewriter.options.contracted));
+        if (rewriter.undefined) |*program| try rewriter.write_lines(try undefined_program.declarations(arena, program));
     }
 
     fn write_lines(rewriter: *Rewriter, texts: []const []const u8) !void {
@@ -142,7 +170,12 @@ const Rewriter = struct {
 
     /// Writes a statement at its Zig place, as a property when it is a check.
     fn rewrite_statement(rewriter: *Rewriter, line: []const u8, statement: []const u8) !void {
-        if (c_reader.local_of_line(line)) |local| try rewriter.add_pointer(local);
+        if (c_reader.local_of_line(line)) |local| {
+            try rewriter.add_pointer(local);
+            if (rewriter.undefined_function) |*function| try function.add_local(rewriter.arena, local);
+            return rewriter.writer.mapped(rewriter.mapper.position(), line);
+        }
+        rewriter.marks = try rewriter.undefined_marks(statement);
         try rewriter.follow_call_mark(statement);
         if (is_call_of(statement, rewriter.marker_name)) {
             try rewriter.writer.mapped(rewriter.mapper.position(), line);
@@ -157,7 +190,7 @@ const Rewriter = struct {
         const column = if (position) |known| known.column else 0;
         const replacement = try checks.rewrite(rewriter.arena, statement, column, &rewriter.strings) orelse
             try assembly.rewrite(rewriter.arena, statement, column) orelse
-            return rewriter.writer.mapped(position, line);
+            return rewriter.write_replacement(line, statement, statement);
         rewriter.output.checks_rewritten += 1;
         try rewriter.write_replacement(line, statement, replacement);
     }
@@ -184,10 +217,22 @@ const Rewriter = struct {
         rewriter.output.checks_rewritten += 1;
     }
 
-    /// Writes `replacement` in place of `statement`, at the indent of `line`.
+    /// Writes `replacement` in place of `statement`, at the indent of `line`, between the marks
+    /// of undefined bytes of the statement.
     fn write_replacement(rewriter: *Rewriter, line: []const u8, statement: []const u8, replacement: []const u8) !void {
         const indent = line[0 .. line.len - statement.len];
-        try rewriter.writer.mapped(rewriter.mapper.position(), try std.mem.concat(rewriter.arena, u8, &.{ indent, replacement }));
+        const marks = rewriter.marks;
+        rewriter.marks = .{};
+        if (marks.before.len == 0 and marks.after.len == 0 and replacement.ptr == statement.ptr) return rewriter.writer.mapped(rewriter.mapper.position(), line);
+        const after_space: []const u8 = if (marks.after.len > 0) " " else "";
+        try rewriter.writer.mapped(rewriter.mapper.position(), try std.mem.concat(rewriter.arena, u8, &.{ indent, marks.before, replacement, after_space, std.mem.trimEnd(u8, marks.after, " ") }));
+    }
+
+    /// The marks of undefined bytes of `statement`, when a proof checks them.
+    fn undefined_marks(rewriter: *Rewriter, statement: []const u8) !undefined_statement.Instrumented {
+        const function = if (rewriter.undefined_function) |*known| known else return .{};
+        const column = if (rewriter.mapper.position()) |known| known.column else 0;
+        return undefined_statement.instrument(rewriter.arena, function, statement, column);
     }
 };
 
@@ -259,46 +304,6 @@ fn called_function(statement: []const u8) ?[]const u8 {
     while (start > 0 and (std.ascii.isAlphanumeric(statement[start - 1]) or statement[start - 1] == '_')) start -= 1;
     if (start == open) return null;
     return statement[start..open];
-}
-
-const Writer = struct {
-    arena: Allocator,
-    text: std.ArrayList(u8) = .empty,
-    /// The line of the output that the next write starts.
-    line_number: u32 = 1,
-
-    fn line(writer: *Writer, text: []const u8) !void {
-        try writer.text.appendSlice(writer.arena, text);
-        try writer.text.append(writer.arena, '\n');
-        writer.line_number += 1;
-    }
-
-    fn print(writer: *Writer, comptime format: []const u8, arguments: anytype) !void {
-        try writer.text.print(writer.arena, format ++ "\n", arguments);
-        writer.line_number += 1;
-    }
-
-    /// Writes `text` after a `#line` that gives `position`, when the mapper knows it.
-    fn mapped(writer: *Writer, position: ?lines.Position, text: []const u8) !void {
-        if (position) |known| try writer.print("#line {d} \"{f}\"", .{ known.line, escaped(known.path) });
-        try writer.line(text);
-    }
-};
-
-const Escaped = struct {
-    path: []const u8,
-
-    pub fn format(escaped_path: Escaped, out: *std.Io.Writer) std.Io.Writer.Error!void {
-        for (escaped_path.path) |byte| {
-            if (byte == '"' or byte == '\\') try out.writeByte('\\');
-            try out.writeByte(byte);
-        }
-    }
-};
-
-/// `path` as the body of a C string literal.
-fn escaped(path: []const u8) Escaped {
-    return .{ .path = path };
 }
 
 // Tests.

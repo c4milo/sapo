@@ -46,8 +46,8 @@ pub fn manifest(comptime Proofs: type, comptime namespace: []const u8) []const u
             for (functions(Module, options, Set.sapo_automatic_tables)) |function| {
                 if (function.refused != null) continue;
                 const places_len: ?u32 = if (contract_of(Module, options, function.path)) |checked| checked.places_len else null;
-                text = text ++ std.fmt.comptimePrint("{s}{s} unwind={?d} should_fail=false reach_checks={} paths={} solver={s} memory_mib={?d} object_bits={?d} stubs=0 invariants= contract={?d} namespace={s} automatic={s}/{s}\n", .{
-                    proof_prefix, function.name, options.unwind, options.reach_checks, options.paths, solver, options.memory_mib, options.object_bits, places_len, namespace, set, function.path,
+                text = text ++ std.fmt.comptimePrint("{s}{s} unwind={?d} should_fail=false reach_checks={} paths={} undefined_reads={?} solver={s} memory_mib={?d} object_bits={?d} stubs=0 invariants= contract={?d} namespace={s} automatic={s}/{s}\n", .{
+                    proof_prefix, function.name, options.unwind, options.reach_checks, options.paths, options.undefined_reads, solver, options.memory_mib, options.object_bits, places_len, namespace, set, function.path,
                 });
             }
         }
@@ -171,8 +171,8 @@ test "manifest writes a line for each proof of each set, and skipped one for eac
         pub const again = sapo_automatic.AutomaticWith(Sample, .{ .exclude = &.{ "add", "copy" } }, .{});
     };
     try testing.expectEqualStrings(
-        "automatic_add unwind=4 should_fail=false reach_checks=false paths=true solver=null memory_mib=512 object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=sample/add\n" ++
-            "automatic_copy unwind=4 should_fail=false reach_checks=false paths=true solver=null memory_mib=512 object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=sample/copy\n",
+        "automatic_add unwind=4 should_fail=false reach_checks=false paths=true undefined_reads=null solver=null memory_mib=512 object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=sample/add\n" ++
+            "automatic_copy unwind=4 should_fail=false reach_checks=false paths=true undefined_reads=null solver=null memory_mib=512 object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=sample/copy\n",
         comptime manifest(Proofs, "proofs"),
     );
     const no_shapes_reason = @import("sapo_automatic_instance.zig").no_shapes_reason;
@@ -213,7 +213,7 @@ test "manifest names the proof of a method after its path" {
         pub const typed = sapo_automatic.AutomaticWith(Methods, .{}, .{});
     };
     try testing.expectEqualStrings(
-        "automatic_Counter_add unwind=8 should_fail=false reach_checks=true paths=false solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=typed/Counter.add\n",
+        "automatic_Counter_add unwind=8 should_fail=false reach_checks=true paths=false undefined_reads=null solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=typed/Counter.add\n",
         comptime manifest(Proofs, "proofs"),
     );
 }

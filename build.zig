@@ -72,6 +72,9 @@ pub const ProofOptions = struct {
     /// Whether the driver keeps the result of each run of CBMC in the project's Zig cache, and
     /// gives it to a proof whose C and CBMC's arguments did not change (decision 36).
     cache: bool = true,
+    /// Whether a read of undefined memory fails each proof whose options set no
+    /// `.undefined_reads` and that has no loop invariants (decision 58).
+    undefined_reads: bool = false,
 };
 
 /// The SAT solvers of `--solver`, as `sapo.Solver` names them.
@@ -210,6 +213,7 @@ fn add_settings(b: *std.Build, run: *std.Build.Step.Run, options: ProofOptions) 
     if (options.memory_mib) |mib| run.addArg(b.fmt("--memory={d}", .{mib}));
     if (options.memory_total_mib) |mib| run.addArg(b.fmt("--memory-total={d}", .{mib}));
     if (options.cache) run.addArg(b.fmt("--cache={s}", .{results_path(b)}));
+    if (options.undefined_reads) run.addArg("--undefined-reads");
     if (options.coverage) {
         const lcov = b.fmt("coverage/{s}.{t}.lcov", .{ std.fs.path.stem(options.root_source_file.getDisplayName()), options.architecture });
         run.addArg(b.fmt("--coverage={s}", .{b.getInstallPath(.prefix, lcov)}));
