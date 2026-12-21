@@ -47,13 +47,20 @@ fn is_reach(entry: json.Value) bool {
     return checks.is_reach(reason[0..check_end]);
 }
 
+/// The suffix that DFCC gives the body of the function under a contract. A wrapper of the
+/// function's own name checks the contract and calls the body.
+pub const wrapped_suffix = "_wrapped_for_contract_checking";
+
 /// A call or a return step: its function is the function that the step enters or leaves. CBMC's
-/// own functions, such as those of DFCC's library, are left out of the calls under way.
+/// own functions, such as those of DFCC's library, are left out of the calls under way. So is the
+/// call of the body from DFCC's wrapper, so that the wrapper stands for the function, at the line
+/// of its body's call.
 fn parse_call(entry: json.Value, step: Step, kind: Step.Kind) ?Step {
     const function = entry.get("function") orelse return null;
     var call = with_kind(step, kind);
     call.function = cbmc.string_of(function, "identifier") orelse return null;
     if (std.mem.startsWith(u8, call.function, "__CPROVER_")) return null;
+    if (std.mem.endsWith(u8, call.function, wrapped_suffix)) return null;
     return call;
 }
 
@@ -76,7 +83,7 @@ fn with_kind(step: Step, kind: Step.Kind) Step {
 
 const testing = std.testing;
 
-test "parse keeps each call and return, hidden or not, and leaves out CBMC's own functions and the failure of a reach check" {
+test "parse keeps each call and return, hidden or not, and leaves out CBMC's own functions, the body that DFCC wraps and the failure of a reach check" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -85,6 +92,8 @@ test "parse keeps each call and return, hidden or not, and leaves out CBMC's own
         \\ {"hidden": true, "stepType": "assignment", "lhs": "hidden_value", "value": {"data": "1"}},
         \\ {"hidden": false, "stepType": "function-call", "function": {"identifier": "p_fill__4"},
         \\  "sourceLocation": {"file": "fill.zig", "function": "p_proof__2", "line": "9"}},
+        \\ {"hidden": false, "stepType": "function-call", "function": {"identifier": "p_fill__4_wrapped_for_contract_checking"},
+        \\  "sourceLocation": {"file": "fill.zig", "function": "p_fill__4", "line": "1"}},
         \\ {"hidden": false, "stepType": "function-call", "function": {"identifier": "__CPROVER_contracts_write_set_create"}},
         \\ {"hidden": true, "stepType": "function-return", "function": {"identifier": "__CPROVER_contracts_write_set_create"}},
         \\ {"hidden": false, "stepType": "function-call", "function": {"identifier": "memset"}},

@@ -17,6 +17,7 @@ const Allocator = std.mem.Allocator;
 const c_text = @import("c_text.zig");
 const manifest = @import("manifest.zig");
 const stubs = @import("stubs.zig");
+const rewrite_contract = @import("rewrite_contract.zig");
 
 pub const function_prefix = "sapo_contract_function_";
 pub const places_prefix = "sapo_contract_places_";
@@ -41,12 +42,19 @@ pub const FunctionContract = struct {
 
 pub const Error = error{ContractRefused} || Allocator.Error;
 
-/// Gives each proof that checks a contract its C contract, or names in `refusal` the first proof
+/// Gives each proof that checks a contract its C contract, and the macro that sends each inner call
+/// of its function to the contract's stand-in (decision 56). Names in `refusal` the first proof
 /// whose contract the C does not hold.
 pub fn resolve(arena: Allocator, text: []const u8, proofs: []manifest.Proof, refusal: *[]const u8) Error!void {
     for (proofs) |*proof| {
         const places_len = proof.contract_places orelse continue;
-        proof.function_contract = try of_proof(arena, text, proof.name, places_len, refusal);
+        const contract = try of_proof(arena, text, proof.name, places_len, refusal);
+        const inner_export = try std.mem.concat(arena, u8, &.{ rewrite_contract.inner_prefix, proof.name });
+        const inner = stubs.pointee(text, inner_export) orelse
+            return refuse(arena, refusal, "proof {s}: the C holds no pointer to the stand-in of the inner calls of its contract", .{proof.name});
+        const define = try rewrite_contract.define(arena, contract.function, inner);
+        proof.defines = try std.mem.concat(arena, []const u8, &.{ proof.defines, &.{define} });
+        proof.function_contract = contract;
     }
 }
 
@@ -108,6 +116,8 @@ const testing = std.testing;
 const fill_c =
     \\#define root_Pointers_function__1 sapo_contract_function_proof_a
     \\void const *const root_Pointers_function__1 = ((void const *)&p_fill__213);
+    \\#define root_Pointers_inner__3 sapo_contract_inner_proof_a
+    \\void const *const root_Pointers_inner__3 = ((void const *)&p_call__216);
     \\#define root_Pointers_places__2 sapo_contract_places_proof_a
     \\void const *const root_Pointers_places__2 = ((void const *)((struct arr_2_Place_202 *)&p_places__287));
     \\static void p_fill__213(struct slice_u8_186 const a0, uint32_t *const a1) {
@@ -163,5 +173,21 @@ test "resolve gives a C contract only to each proof that checks one" {
     };
     try resolve(arena_state.allocator(), fill_c, &proofs, &refusal);
     try testing.expectEqual(2, proofs[0].function_contract.?.places_len);
+    try testing.expectEqual(1, proofs[0].defines.len);
+    try testing.expectEqualStrings("SAPO_CONTRACT_p_fill__213=p_call__216", proofs[0].defines[0]);
     try testing.expectEqual(null, proofs[1].function_contract);
+    try testing.expectEqual(0, proofs[1].defines.len);
+}
+
+test "resolve refuses a contract whose stand-in of inner calls the C does not hold" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    var refusal: []const u8 = "";
+    var proofs = [_]manifest.Proof{.{ .name = "proof_a", .unwind = null, .should_fail = false, .contract_places = 2 }};
+    const arena = arena_state.allocator();
+    const inner_at = std.mem.indexOf(u8, fill_c, "#define root_Pointers_inner__3").?;
+    const places_at = std.mem.indexOf(u8, fill_c, "#define root_Pointers_places__2").?;
+    const without_inner = try std.mem.concat(arena, u8, &.{ fill_c[0..inner_at], fill_c[places_at..] });
+    try testing.expectError(error.ContractRefused, resolve(arena, without_inner, &proofs, &refusal));
+    try testing.expectEqualStrings("proof proof_a: the C holds no pointer to the stand-in of the inner calls of its contract", refusal);
 }

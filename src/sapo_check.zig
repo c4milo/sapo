@@ -16,6 +16,8 @@ pub const cover_prefix = "sapo_cover_";
 pub const requires_prefix = "sapo_requires_";
 /// The prefix of the symbol that checks the `ensures` of a contract, in its `check`.
 pub const ensures_prefix = "sapo_ensures_";
+/// The prefix of the symbol that checks the `decreases` of a contract, at an inner call.
+pub const decreases_prefix = "sapo_decreases_";
 /// The prefix of the symbol that checks the rule of a type after a call (decision 32).
 pub const invariant_prefix = "sapo_invariant_";
 

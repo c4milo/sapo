@@ -159,10 +159,22 @@ pub fn define(arena: Allocator, stub: Stub) Allocator.Error![]const u8 {
 /// The statement to write after `definition`, the first line of `original`'s definition, inside
 /// `#ifdef <macro>`: a call to the macro with each parameter.
 pub fn jump(arena: Allocator, definition: []const u8, original: []const u8) Allocator.Error![]const u8 {
-    const name_at = std.mem.indexOf(u8, definition, original) orelse unreachable;
-    const head = std.mem.trimEnd(u8, definition[0..name_at], " ");
-    const returns_void = std.mem.endsWith(u8, head, "void");
-    const parameters = definition[name_at + original.len ..];
+    const call = try std.fmt.allocPrint(arena, "{s}{s}({s})", .{ macro_prefix, original, try arguments_of(arena, definition, original) });
+    if (returns_void(definition, original)) return std.fmt.allocPrint(arena, " {s}; return;", .{call});
+    return std.fmt.allocPrint(arena, " return {s};", .{call});
+}
+
+/// Whether `definition`, the first line of `function`'s definition, gives no result.
+pub fn returns_void(definition: []const u8, function: []const u8) bool {
+    const name_at = std.mem.indexOf(u8, definition, function) orelse unreachable;
+    return std.mem.endsWith(u8, std.mem.trimEnd(u8, definition[0..name_at], " "), "void");
+}
+
+/// The parameters of `definition`, the first line of `function`'s definition, as the arguments of
+/// a call: `a0, a1`.
+pub fn arguments_of(arena: Allocator, definition: []const u8, function: []const u8) Allocator.Error![]const u8 {
+    const name_at = std.mem.indexOf(u8, definition, function) orelse unreachable;
+    const parameters = definition[name_at + function.len ..];
     var arguments: std.ArrayList(u8) = .empty;
     var start: usize = 0;
     while (start < parameters.len) {
@@ -177,9 +189,7 @@ pub fn jump(arena: Allocator, definition: []const u8, original: []const u8) Allo
         }
         start = end;
     }
-    const call = try std.fmt.allocPrint(arena, "{s}{s}({s})", .{ macro_prefix, original, arguments.items });
-    if (returns_void) return std.fmt.allocPrint(arena, " {s}; return;", .{call});
-    return std.fmt.allocPrint(arena, " return {s};", .{call});
+    return arguments.items;
 }
 
 /// The end of the C identifier or number that starts at `start`, or `start` when none does.

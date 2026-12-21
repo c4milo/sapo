@@ -81,7 +81,7 @@ does not compile counts as neither.
 
 - `src/sapo.zig`: the library a proof imports. `sapo_replay.zig` replays a failure natively,
   `sapo_proofs.zig` writes the manifest and exports the proofs, `sapo_contract.zig` holds
-  contracts, `sapo_contract_stub.zig` holds stubs and the stubs of private functions, `sapo_invariant.zig` holds loop invariants and their `.decreases`, `sapo_check.zig` names the C symbol of a
+  contracts, `sapo_contract_spec.zig` checks the spec of a contract, `sapo_contract_stub.zig` holds stubs and the stubs of private functions, `sapo_invariant.zig` holds loop invariants and their `.decreases`, `sapo_check.zig` names the C symbol of a
   check, `sapo_allocator.zig` holds `sapo.allocator`, `sapo_automatic.zig` makes the
   automatic proofs of a module's public functions, `sapo_automatic_walk.zig` finds those
   functions and the functions of the module's types that state a rule,
@@ -98,7 +98,8 @@ does not compile counts as neither.
   library's tests.
 - `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
   compiles each one and expects the error that `build.zig` names. `sapo_refused_test_private.zig`
-  holds the files of `sapo.private`, which read the opened module of `examples/private_import/`.
+  holds the files of `sapo.private`, which read the opened module of `examples/private_import/`,
+  and `sapo_refused_test_spec.zig` the files whose spec of a contract sapo refuses.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
   proofs, and exports each proof as `sapo_<name>`.
 - `src/driver/`: the driver. `main.zig` runs the steps of a verify, `main_arguments.zig` reads the
@@ -115,7 +116,7 @@ does not compile counts as neither.
   `open_text.zig` writes the accessor of each file of the copy and the index of the root file,
   `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
-  jumps, `stubs_private.zig` finds the original of a stub of a private function by its path, `stubs_extern.zig` gives each extern original of a stub a definition with its jump, `fills.zig` names the loops of sapo's fills for `--unwindset`, `rewrite.zig` writes the C that CBMC reads, `rewrite_floats.zig` gives the conversions
+  jumps, `stubs_private.zig` finds the original of a stub of a private function by its path, `stubs_extern.zig` gives each extern original of a stub a definition with its jump, `fills.zig` names the loops of sapo's fills for `--unwindset`, `rewrite.zig` writes the C that CBMC reads, `rewrite_prelude.zig` gives the bodies of its prelude, `rewrite_contract.zig` writes the dispatcher of each function under a contract, `rewrite_floats.zig` gives the conversions
   between integers and floats, the casts between float types and `tan` their bodies,
   `rewrite_nondet.zig` gives a body to each nondet function of an integer that the prelude does not
   define, `rewrite_remainder.zig` gives `fmodf`, `fmod`, `fmodq` and `__fmodh` the exact remainder
@@ -174,8 +175,9 @@ does not compile counts as neither.
   `examples/module_graph_checksum.zig` imports, `examples/private_import.zig` reads the
   private declarations of the module `examples/private_import/` with `sapo.private`, and
   `examples/extern_stub.zig` shows a stub of an extern C function, `examples/vector.zig` shows a
-  scan on `@Vector` of 128 bytes with an `.unwind` of 17, and `examples/formatting.zig` shows a
-  line that `std.Io.Writer` formats, with `.paths`.
+  scan on `@Vector` of 128 bytes with an `.unwind` of 17, `examples/formatting.zig` shows a
+  line that `std.Io.Writer` formats, with `.paths`, and `examples/recursion.zig` shows the contract
+  of a recursive function, with `decreases`.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

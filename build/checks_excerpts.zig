@@ -36,6 +36,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/extern_stub.zig",
     "examples/vector.zig",
     "examples/formatting.zig",
+    "examples/recursion.zig",
     "examples/coverage.zig",
     "examples/vacuous.zig",
     // The step of the README's Install, in a project that depends on sapo (decision 23).

@@ -9,7 +9,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const locate = @import("locate.zig");
 const Locator = locate.Locator;
-const rewrite = @import("rewrite.zig");
+const c_reader = @import("c_text.zig");
 
 /// The most passes of one loop of a fill. A storage of more elements fails at `[unwind]`: a proof
 /// over that much memory is past what CBMC checks in reasonable time. The bound also ends a fill
@@ -37,7 +37,7 @@ pub fn unwindset(arena: Allocator, locator: *Locator, c_text: []const u8) ![]con
             }
             continue;
         }
-        const name = rewrite.function_name(line) orelse continue;
+        const name = c_reader.function_name(line) orelse continue;
         const found = try locator.of_c_name(name) orelse continue;
         if (!is_fill(found)) continue;
         function = name;

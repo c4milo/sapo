@@ -3295,3 +3295,64 @@ What the build does:
   unless the proof already sets `.paths`.
 - `examples/formatting.zig` proves a header line that `Writer.print` writes, with `.paths`, and
   finds a buffer one digit short. `zig build examples` runs it.
+
+## 56. Contracts of recursive functions (2026-12-21)
+
+**Ruled** on 2026-12-21. The owner took the proposed answer to both questions. Built on
+2026-12-21, as "What the build does" at the end of this entry says.
+
+The spike of decision 55 tried the `skip` of connect-zig's protobuf decoder, which calls itself
+through `skip_group` for each nested group. A proof of the whole recursion of any 3 bytes took 97
+to 119 s, and the solver took about 26 s of it. With 5 bytes it gave no result after 9 minutes.
+DFCC refused a contract of `skip`: it reads the recursive call as `no_recursive_call`, and sapo
+reported it as `[contract]`.
+
+A hand copy of `skip` and `skip_group`, with each inner call replaced by a stub of the contract,
+took 1.9 s for any 3 bytes, 7.1 s for 8 and 277 s for 32. It covers each tag, depth and position.
+DFCC's own `--enforce-contract-rec` replaces a recursive call with the C contract, which holds an
+assigns clause alone and none of the Zig clauses, so the result of the inner call is any value.
+
+The first question asked when an inner call takes the stub. Proposed: always, in the proof of a
+contract, with no option. The call from `check` runs the body, and each other call of the
+function, direct or through another function, takes the contract's stub. The `[contract]`
+refusal of a recursive call goes. The alternatives:
+
+- An option, `.recursion`, that turns it on. A proof of a function that does not call itself
+  sees no difference, so the option would add a name for no choice.
+- `--enforce-contract-rec`. The stub would not assume `ensures`, so most proofs would fail.
+
+The second question asked how a proof shows that the recursion ends. Proposed: an optional clause,
+`decreases`, as for a loop (decision 47). It gives an unsigned integer or a tuple of them, and the
+stub asserts at each inner call that the value is lower than at the call of `check`. A contract
+with no `decreases` proves the function for each run that ends. The alternatives:
+
+- A `decreases` that each contract of a recursive function must give. sapo cannot see from the
+  Zig that a function calls itself, so it could not require one.
+- A bound on the depth through `--unwindset`. On `skip_group` it gave no gain, and it shows
+  nothing about the end of the recursion.
+
+What it leaves out:
+
+- A replay runs the whole recursion natively, with no stub, so a failure at an inner call may not
+  repeat there.
+- A call through a pointer does not pass through the macro of the dispatcher, and DFCC refuses it
+  as `[contract]`, with a message that names that cause.
+- Contract proofs keep 12 object bits (decision 10). The contract proof of connect-zig's `skip`
+  ran out of 4,000 MiB in 40 s with 12 bits, and took 42 s and 3,400 MiB for 8 bytes with 10.
+
+What the build does:
+
+- The rewrite gives each function under a proof's contract a dispatcher under `#ifdef
+  SAPO_CONTRACT_<C name>`, and a macro that sends each call of the function to it (design §9).
+  The dispatcher runs the body on the first call, and calls the macro's value while the body
+  runs. The driver passes `-D SAPO_CONTRACT_<C name>=<stand-in>` for the proof of the contract,
+  and DFCC sees no recursive call.
+- `sapo.Contract` takes `decreases`, and `ContractCheck` gives `inner`, the stand-in of inner
+  calls, which asserts `decreases` and then does what `stub` does. The report names the check
+  `decreases`, and puts it, as `requires`, at the line of the inner call.
+- The trail leaves out `inner` and `abstraction`, which are sapo's code, and the call of the body
+  from DFCC's wrapper, `<C name>_wrapped_for_contract_checking`. Before, a trail through the body
+  of a function under a contract gave the line of the function and not the line of the call.
+- `examples/recursion.zig` proves the contract of a skip over nested groups for any 8 bytes in
+  11 s. It finds a skip with no check of the depth, a `decreases` that rises, and a call through a
+  pointer. `zig build examples` runs it.

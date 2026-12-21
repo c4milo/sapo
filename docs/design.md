@@ -599,21 +599,42 @@ that a proof has checked (decision 15).
 - The proof runs the steps of §10, and step 4 adds `--enforce-contract
   <function>/sapo_contract_<proof>`. DFCC checks each write of the function, and of each function
   that it calls, against the places that the global held when the call started.
-- The report puts a failed `requires` or `ensures` at the first call on the trail outside the file
-  of the clause. A proof with stubs prints no replay, since a native test cannot apply them.
+- In the proof of a contract, the call from `check` runs the function's body, and each other call
+  takes the stand-in of inner calls (decision 56). The proof root exports a pointer to it,
+  `sapo_contract_inner_<proof>`. The stand-in asserts `decreases` as the check `decreases`, when
+  the spec declares it, and then does what the stub does. `check` keeps the value of `decreases`
+  for its own call beside `places`.
+- The rewrite gives each function under a proof's contract a dispatcher,
+  `sapo_dispatch_<C name>`, under `#ifdef SAPO_CONTRACT_<C name>`. Before the first function of
+  the C, it declares the dispatcher and defines a macro, `#define <C name>(...)
+  sapo_dispatch_<C name>(__VA_ARGS__)`, which sends each call of the function to it. The macro
+  stops for the first line of the function's definition, and starts again after it. The
+  dispatcher follows the function, on C lines. It keeps a flag, `sapo_entered_<C name>`. When the
+  flag is clear, it sets it, calls the function by its name in parentheses, past the macro, and
+  clears it. When the flag is set, it calls the macro's value. The driver passes CBMC `-D
+  SAPO_CONTRACT_<C name>=<stand-in's C name>` for the proof of the contract. DFCC then sees one
+  call of the function, from the dispatcher, and no recursive call.
+- The report puts a failed `requires`, `ensures` or `decreases` at the first call on the trail
+  outside the file of the clause. The dispatcher is on C lines, so a clause of an inner call takes
+  the line of the call in the function. The trail leaves out the call of the body from DFCC's
+  wrapper, `<C name>_wrapped_for_contract_checking`, so the wrapper stands for the function, at
+  the line of its body's call. A proof with stubs prints no replay, since a native test cannot apply them.
 - In an automatic proof, the report puts a failed `ensures` at the line of the function under the
   contract, as it puts a rule of a type: the first function after `sapo_argument_0` that the
-  proof calls itself, other than a step of the contract. A trail leaves out `before_call` and
-  `after_call` of `sapo_contract.zig`, since they are sapo's code (decision 39).
+  proof calls itself, other than a step of the contract. A call of `sapo_dispatch_<C name>`
+  counts as a call of its function. A trail leaves out `before_call`,
+  `after_call`, `inner` and `abstraction` of `sapo_contract.zig`, since they are sapo's code
+  (decisions 39 and 56).
 - `sapo.Contract` and the proof file refuse at compile time: a spec with no clause, a public
-  declaration other than `requires`, `ensures`, `modifies` and `old`, a clause with the wrong
-  parameters or result, a place that is not a mutable pointer or slice, more than 16 places, `old`
+  declaration other than `requires`, `ensures`, `modifies`, `old` and `decreases`, a clause with
+  the wrong parameters or result, a `decreases` that gives no unsigned integer or tuple of them, a place that is not a mutable pointer or slice, more than 16 places, `old`
   without `ensures`, two stubs of one function in one proof, the stub of a contract that no proof
   of the file checks, and a function that is generic, inline or has more than 8 parameters. A stub
   takes a function of Zig's calling convention or C's, and a contract Zig's alone (decision 52). A
   contract that an automatic set checks counts as checked (decision 39).
 - The report names DFCC's checks of a function contract: `[modifies]` for a write outside the
-  places, and `[contract]` for a second call of the function in one proof, or a recursive call.
+  places, and `[contract]` for a second call of the function in one proof, or a recursive call
+  that does not pass through the macro, such as a call through a pointer.
 
 ## 10. Loop invariants
 
@@ -705,7 +726,10 @@ these checks prints no replay.
   reaches one fails at `[no-body]` (§3).
 - A clause of a contract that writes memory. The clauses run in Zig, outside the function under
   the contract, so DFCC does not check their writes (§9).
-- A recursive function under a contract: DFCC refuses its recursive call as `[contract]`.
+- A recursive call of a function under a contract through a pointer. It does not pass through the
+  macro, and DFCC refuses it as `[contract]` (§9).
+- The end of a recursion whose contract has no `decreases`. The proof holds for each run that
+  ends (§9).
 - Two calls of the function under a contract in one proof: DFCC checks one call, and refuses the
   second as `[contract]`.
 - A recursive call in `holds` to a function that the proof also calls. The inline step stops at

@@ -13,68 +13,14 @@ const lines = @import("lines.zig");
 const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
 const report_place = @import("report_place.zig");
-const rewrite_floats = @import("rewrite_floats.zig");
 const rewrite_nondet = @import("rewrite_nondet.zig");
-const rewrite_remainder = @import("rewrite_remainder.zig");
+const rewrite_prelude = @import("rewrite_prelude.zig");
+const rewrite_contract = @import("rewrite_contract.zig");
 const call_marker = report_place.call_marker;
 
-/// The bodies of the functions that sapo.zig declares `extern`, and of the builtins of zig.h and
-/// the float functions that CBMC has no body for. CBMC takes the value of a local that the code never sets as any value,
-/// so each `sapo_nondet_` function returns any value.
-pub const prelude =
-    \\
-    \\/* sapo: the bodies of the functions that sapo.zig declares extern. */
-    \\bool sapo_nondet_bool(void) { bool value; return value; }
-    \\uint8_t sapo_nondet_u8(void) { uint8_t value; return value; }
-    \\uint16_t sapo_nondet_u16(void) { uint16_t value; return value; }
-    \\uint32_t sapo_nondet_u32(void) { uint32_t value; return value; }
-    \\uint64_t sapo_nondet_u64(void) { uint64_t value; return value; }
-    \\uint16_t sapo_nondet_f16(void) { uint16_t value; return value; }
-    \\uint32_t sapo_nondet_f32(void) { uint32_t value; return value; }
-    \\uint64_t sapo_nondet_f64(void) { uint64_t value; return value; }
-    \\uint64_t sapo_nondet_f128(void) { uint64_t value; return value; }
-    \\void sapo_assume(bool condition) { __CPROVER_assume(condition); }
-    \\void sapo_unrewritten(void) {
-    \\  __CPROVER_assert(0, "unrewritten|0|a safety check failed that sapo did not turn into a property");
-    \\  __CPROVER_assume(0);
-    \\}
-++ address_builtins ++ allocator_externs ++ new_memory_extern ++ rewrite_floats.prelude ++ rewrite_remainder.prelude;
-
-/// The builtins that zig.h writes for `@returnAddress()` and `@frameAddress()`, which CBMC has no
-/// body for (design §3). Each address is 0, the value that zig.h writes for a C compiler without
-/// the builtins (decision 27).
-pub const address_builtins =
-    \\
-    \\/* sapo: the builtins of zig.h for @returnAddress() and @frameAddress() (decision 27). */
-    \\void *__builtin_return_address(unsigned int level) { (void)level; return 0; }
-    \\void *__builtin_extract_return_addr(void *address) { return address; }
-    \\void *__builtin_frame_address(unsigned int level) { (void)level; return 0; }
-    \\
-;
-
-/// The bodies of the externs of `sapo.allocator` (decision 26): CBMC's `malloc` and `free`, and
-/// the size of the object that a pointer points into. CBMC's `malloc` can return null, and a
-/// replay cannot make it fail, so `sapo_malloc` assumes that it does not.
-pub const allocator_externs =
-    \\
-    \\/* sapo: the externs of sapo.allocator (decision 26). */
-    \\void *malloc(__SIZE_TYPE__ size);
-    \\void free(void *pointer);
-    \\uint8_t *sapo_malloc(uintptr_t len) { void *memory = malloc(len); __CPROVER_assume(memory != 0); return memory; }
-    \\void sapo_free(uint8_t *memory) { free(memory); }
-    \\uintptr_t sapo_object_size(uint8_t const *memory) { return __CPROVER_OBJECT_SIZE(memory); }
-    \\
-;
-
-/// The body of the extern of `sapo.any_new_slice` (decision 32): an object of CBMC's own
-/// `__CPROVER_allocate`. CBMC's `malloc` records an object that it may report as a leak, and
-/// `__CPROVER_allocate` records none, so the check of leaks does not count this memory.
-pub const new_memory_extern =
-    \\
-    \\/* sapo: the extern of sapo.any_new_slice (decision 32). */
-    \\uint8_t *sapo_new_memory(uintptr_t len) { return __CPROVER_allocate(len, 0); }
-    \\
-;
+/// The bodies of the functions that sapo.zig declares `extern`, and of the builtins that CBMC has
+/// no body for.
+pub const prelude = rewrite_prelude.prelude;
 
 pub const Output = struct {
     text: []const u8,
@@ -89,21 +35,22 @@ pub const Output = struct {
     comparisons_rewritten: u32 = 0,
 };
 
+/// The functions whose calls the rewrite sends elsewhere under a macro.
+pub const Jumps = struct {
+    /// The originals of stubs: each gets a jump to its stub (decision 15).
+    stubbed: []const []const u8 = &.{},
+    /// The functions under a contract: each gets a dispatcher (decision 56).
+    contracted: []const rewrite_contract.Contracted = &.{},
+};
+
 /// Rewrites `c_text`, the C of a proof build. `out_path` is where the caller writes the result:
-/// the `#line` after each function names it, so CBMC reports the C line of the rest. Each
-/// function that `stubbed` names gets a jump to its stub (decision 15).
-pub fn rewrite(
-    arena: Allocator,
-    locator: *Locator,
-    c_text: []const u8,
-    out_path: []const u8,
-    stubbed: []const []const u8,
-) !Output {
+/// the `#line` after each function names it, so CBMC reports the C line of the rest.
+pub fn rewrite(arena: Allocator, locator: *Locator, c_text: []const u8, out_path: []const u8, jumps: Jumps) !Output {
     var rewriter: Rewriter = .{
         .arena = arena,
         .locator = locator,
         .out_path = out_path,
-        .stubbed = stubbed,
+        .jumps = jumps,
         .writer = .{ .arena = arena },
     };
     try checks.collect_strings(arena, c_text, &rewriter.strings);
@@ -119,12 +66,16 @@ const Rewriter = struct {
     arena: Allocator,
     locator: *Locator,
     out_path: []const u8,
-    stubbed: []const []const u8,
+    jumps: Jumps,
     strings: checks.Strings = .empty,
     writer: Writer,
     output: Output = .{ .text = "", .checks_rewritten = 0, .functions_mapped = 0, .functions_unmapped = 0 },
     mapper: lines.Mapper = .{},
     in_function: bool = false,
+    /// Whether the declarations of the dispatchers are written, before the first function.
+    dispatchers_declared: bool = false,
+    /// The function under a contract that the rewrite is in, whose dispatcher follows it.
+    contracted: ?rewrite_contract.Contracted = null,
     /// The parameters and the locals of the function whose type is a pointer.
     pointers: std.ArrayList([]const u8) = .empty,
     /// The offset in the output of the end of the line that marks the call of an automatic proof,
@@ -136,7 +87,7 @@ const Rewriter = struct {
 
     fn rewrite_line(rewriter: *Rewriter, line: []const u8) !void {
         if (!rewriter.in_function) {
-            if (function_name(line)) |name| return rewriter.begin_function(line, name);
+            if (c_reader.function_name(line)) |name| return rewriter.begin_function(line, name);
             if (between(line, "#define ", " " ++ call_marker)) |name| rewriter.marker_name = name;
             return rewriter.writer.line(line);
         }
@@ -149,6 +100,10 @@ const Rewriter = struct {
     /// Writes the first line of a function, and the jump to its stub when `stubbed` names it.
     fn begin_function(rewriter: *Rewriter, line: []const u8, name: []const u8) !void {
         rewriter.in_function = true;
+        if (!rewriter.dispatchers_declared) try rewriter.write_lines(try rewrite_contract.declarations(rewriter.arena, rewriter.jumps.contracted));
+        rewriter.dispatchers_declared = true;
+        rewriter.contracted = contracted_of(rewriter.jumps.contracted, name);
+        if (rewriter.contracted != null) try rewriter.write_lines(try rewrite_contract.before_definition(rewriter.arena, name));
         rewriter.pointers.clearRetainingCapacity();
         const parameters = try c_reader.parameters(rewriter.arena, .{ .name = name, .definition = line, .lines = &.{} });
         for (parameters) |parameter| try rewriter.add_pointer(parameter);
@@ -156,7 +111,8 @@ const Rewriter = struct {
         if (function == null) rewriter.output.functions_unmapped += 1 else rewriter.output.functions_mapped += 1;
         rewriter.mapper.begin(function);
         try rewriter.writer.mapped(rewriter.mapper.position(), line);
-        if (!contains(rewriter.stubbed, name)) return;
+        if (rewriter.contracted != null) try rewriter.write_lines(try rewrite_contract.after_definition(rewriter.arena, name));
+        if (!contains(rewriter.jumps.stubbed, name)) return;
         // The `#line` of the jump gives the function's line, so a trail through the stub names
         // the function.
         try rewriter.writer.print("#ifdef {s}{s}", .{ stubs.macro_prefix, name });
@@ -165,12 +121,19 @@ const Rewriter = struct {
         rewriter.output.stubs_jumped += 1;
     }
 
-    /// Writes the last line of a function, and a `#line` that gives the C line of the rest.
+    /// Writes the last line of a function, and a `#line` that gives the C line of the rest. The
+    /// dispatcher of a function under a contract follows, on C lines, so that the report places
+    /// a clause of an inner call at the call in the function.
     fn end_function(rewriter: *Rewriter, line: []const u8) !void {
         if (rewriter.call_mark) |mark| try rewriter.insert_reach_call(mark, "");
         try rewriter.writer.line(line);
         try rewriter.writer.print("#line {d} \"{f}\"", .{ rewriter.writer.line_number + 1, escaped(rewriter.out_path) });
+        if (rewriter.contracted) |function| try rewriter.write_lines(try rewrite_contract.dispatcher(rewriter.arena, function));
         rewriter.in_function = false;
+    }
+
+    fn write_lines(rewriter: *Rewriter, texts: []const []const u8) !void {
+        for (texts) |text| try rewriter.writer.line(text);
     }
 
     fn add_pointer(rewriter: *Rewriter, variable: c_reader.Variable) !void {
@@ -264,6 +227,13 @@ fn read_goto(mapper: *lines.Mapper, statement: []const u8) void {
     if (std.fmt.parseInt(u32, rest[0..end], 10)) |id| mapper.goto_block(id) else |_| {}
 }
 
+fn contracted_of(contracted: []const rewrite_contract.Contracted, name: []const u8) ?rewrite_contract.Contracted {
+    for (contracted) |function| {
+        if (std.mem.eql(u8, function.name, name)) return function;
+    }
+    return null;
+}
+
 fn contains(names: []const []const u8, name: []const u8) bool {
     for (names) |candidate| {
         if (std.mem.eql(u8, candidate, name)) return true;
@@ -289,21 +259,6 @@ fn called_function(statement: []const u8) ?[]const u8 {
     while (start > 0 and (std.ascii.isAlphanumeric(statement[start - 1]) or statement[start - 1] == '_')) start -= 1;
     if (start == open) return null;
     return statement[start..open];
-}
-
-/// The name of the C function that `line` starts to define, or null. The C backend writes a
-/// definition at the start of a line, and ends the line with `) {`.
-pub fn function_name(line: []const u8) ?[]const u8 {
-    if (line.len == 0 or !std.mem.endsWith(u8, line, ") {")) return null;
-    switch (line[0]) {
-        ' ', '\t', '#', '/', '}', '{' => return null,
-        else => {},
-    }
-    const open = std.mem.indexOfScalar(u8, line, '(') orelse return null;
-    var start = open;
-    while (start > 0 and (std.ascii.isAlphanumeric(line[start - 1]) or line[start - 1] == '_')) start -= 1;
-    if (start == open) return null;
-    return line[start..open];
 }
 
 const Writer = struct {
@@ -350,14 +305,6 @@ fn escaped(path: []const u8) Escaped {
 
 const testing = std.testing;
 
-test "function_name reads a definition and nothing else" {
-    try testing.expectEqualStrings("basic_twice__932", function_name("static uint32_t basic_twice__932(uint32_t const a0) {").?);
-    try testing.expectEqualStrings("lines_entry__214", function_name("uint32_t lines_entry__214(uint32_t const a0) {").?);
-    try testing.expectEqual(null, function_name("zig_extern void sapo_proof_a(void);"));
-    try testing.expectEqual(null, function_name(" if (t2) {"));
-    try testing.expectEqual(null, function_name("struct slice_u8_51 {"));
-}
-
 test "rewrite maps statements, turns checks into properties and adds the prelude" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -384,7 +331,7 @@ test "rewrite maps statements, turns checks into properties and adds the prelude
         \\}
         \\int after;
     ;
-    const output = try rewrite(arena, &locator, c_text, "out.c", &.{});
+    const output = try rewrite(arena, &locator, c_text, "out.c", .{});
     try testing.expectEqual(1, output.checks_rewritten);
     try testing.expectEqual(1, output.functions_mapped);
     const path = try std.fs.path.join(arena, &.{ root, "demo.zig" });
@@ -442,7 +389,7 @@ test "rewrite puts the reach check of an automatic proof on its mark, with the f
         \\ t5 = demo_add__5(t1, t1);
         \\}
     ;
-    const output = try rewrite(arena, &locator, c_text, "out.c", &.{});
+    const output = try rewrite(arena, &locator, c_text, "out.c", .{});
     try testing.expectEqual(3, output.checks_rewritten);
     try testing.expectEqual(1, std.mem.count(u8, output.text, "\n sapo_automatic_Marker_0_call__2(); __CPROVER_assert(0, \"reach_call|0|demo_add__5\");\n goto zig_block_2;\n"));
     try testing.expectEqual(1, std.mem.count(u8, output.text, "\n sapo_automatic_Marker_0_call__2(); __CPROVER_assert(0, \"reach_call|0|\");\n return;\n}\n"));
@@ -474,7 +421,7 @@ test "rewrite compares the addresses of the pointer parameters and locals of eac
         \\ return t3;
         \\}
     ;
-    const output = try rewrite(arena, &locator, c_text, "out.c", &.{});
+    const output = try rewrite(arena, &locator, c_text, "out.c", .{});
     try testing.expectEqual(2, output.comparisons_rewritten);
     for ([_][]const u8{
         "\n t3 = (uintptr_t)a0 < (uintptr_t)a2;\n",
@@ -484,16 +431,54 @@ test "rewrite compares the addresses of the pointer parameters and locals of eac
     }) |line| try testing.expect(std.mem.indexOf(u8, output.text, line) != null);
 }
 
-test "the prelude gives each builtin of an address, each extern of sapo.allocator and tan a body" {
-    for ([_][]const u8{
-        "__builtin_return_address(", "__builtin_extract_return_addr(", "__builtin_frame_address(",
-        "uint8_t *sapo_malloc(",     "void sapo_free(",                "uintptr_t sapo_object_size(",
-        "uint8_t *sapo_new_memory(", "zig_f64 __floatunsidf(",         "double tan(",
-    }) |name| {
-        const at = std.mem.indexOf(u8, prelude, name) orelse return error.TestUnexpectedResult;
-        const line_end = std.mem.indexOfScalarPos(u8, prelude, at, '\n').?;
-        try testing.expect(std.mem.endsWith(u8, prelude[at..line_end], "}"));
-    }
-    // Each failure of an allocation comes from sapo.any, so a replay makes the same choice.
-    try testing.expect(std.mem.indexOf(u8, prelude, "malloc(len); __CPROVER_assume(memory != 0);") != null);
+test "rewrite sends each call of a function under a contract to its dispatcher, past its definition" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var locator: Locator = try .init(arena, testing.io, &.{});
+    const c_text =
+        \\static uint32_t p_down__2(uint32_t const a0);
+        \\static uint32_t p_up__1(uint32_t const a0) {
+        \\ return p_down__2(a0);
+        \\}
+        \\static uint32_t p_down__2(uint32_t const a0) {
+        \\ return p_down__2(a0);
+        \\}
+        \\int after;
+    ;
+    const down: rewrite_contract.Contracted = .{ .name = "p_down__2", .definition = "static uint32_t p_down__2(uint32_t const a0) {" };
+    const output = try rewrite(arena, &locator, c_text, "out.c", .{ .contracted = &.{down} });
+    try testing.expectEqualStrings(
+        \\static uint32_t p_down__2(uint32_t const a0);
+        \\#ifdef SAPO_CONTRACT_p_down__2
+        \\static uint32_t sapo_dispatch_p_down__2(uint32_t const a0);
+        \\#define p_down__2(...) sapo_dispatch_p_down__2(__VA_ARGS__)
+        \\#endif
+        \\static uint32_t p_up__1(uint32_t const a0) {
+        \\ return p_down__2(a0);
+        \\}
+        \\#line 10 "out.c"
+        \\#ifdef SAPO_CONTRACT_p_down__2
+        \\#undef p_down__2
+        \\#endif
+        \\static uint32_t p_down__2(uint32_t const a0) {
+        \\#ifdef SAPO_CONTRACT_p_down__2
+        \\#define p_down__2(...) sapo_dispatch_p_down__2(__VA_ARGS__)
+        \\#endif
+        \\ return p_down__2(a0);
+        \\}
+        \\#line 20 "out.c"
+        \\#ifdef SAPO_CONTRACT_p_down__2
+        \\static bool sapo_entered_p_down__2;
+        \\static uint32_t sapo_dispatch_p_down__2(uint32_t const a0) {
+        \\ if (sapo_entered_p_down__2) return SAPO_CONTRACT_p_down__2(a0);
+        \\ sapo_entered_p_down__2 = true;
+        \\ __typeof__((p_down__2)(a0)) sapo_result = (p_down__2)(a0);
+        \\ sapo_entered_p_down__2 = false;
+        \\ return sapo_result;
+        \\}
+        \\#endif
+        \\int after;
+        \\
+    , output.text[0 .. output.text.len - prelude.len]);
 }

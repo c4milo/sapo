@@ -362,6 +362,21 @@ fn closing_parenthesis(text: []const u8, open: usize) ?usize {
     return null;
 }
 
+/// The name of the C function that `line` starts to define, or null. The C backend writes a
+/// definition at the start of a line, and ends the line with `) {`.
+pub fn function_name(line: []const u8) ?[]const u8 {
+    if (line.len == 0 or !std.mem.endsWith(u8, line, ") {")) return null;
+    switch (line[0]) {
+        ' ', '\t', '#', '/', '}', '{' => return null,
+        else => {},
+    }
+    const open = std.mem.indexOfScalar(u8, line, '(') orelse return null;
+    var start = open;
+    while (start > 0 and (std.ascii.isAlphanumeric(line[start - 1]) or line[start - 1] == '_')) start -= 1;
+    if (start == open) return null;
+    return line[start..open];
+}
+
 // Tests.
 
 const testing = std.testing;
@@ -469,4 +484,12 @@ test "the iterators give each address, each call, and each statement outside str
     try testing.expectEqualStrings(" __CPROVER_assume(0)", statements.next().?);
     try testing.expectEqualStrings("", statements.next().?);
     try testing.expectEqual(null, statements.next());
+}
+
+test "function_name reads a definition and nothing else" {
+    try testing.expectEqualStrings("basic_twice__932", function_name("static uint32_t basic_twice__932(uint32_t const a0) {").?);
+    try testing.expectEqualStrings("lines_entry__214", function_name("uint32_t lines_entry__214(uint32_t const a0) {").?);
+    try testing.expectEqual(null, function_name("zig_extern void sapo_proof_a(void);"));
+    try testing.expectEqual(null, function_name(" if (t2) {"));
+    try testing.expectEqual(null, function_name("struct slice_u8_51 {"));
 }

@@ -56,7 +56,7 @@ const named_classes = [_]struct { class: []const u8, check: []const u8, message:
     .{ .class = "assigns", .check = modifies_check, .message = "the code writes memory that modifies does not name" },
     .{ .class = "loop_assigns", .check = modifies_check, .message = "the loop may write memory that its function may not write" },
     .{ .class = "single_top_level_call", .check = contract_check, .message = "the proof calls the function under its contract more than once; check one call in each proof" },
-    .{ .class = "no_recursive_call", .check = contract_check, .message = "the function under the contract calls itself, and sapo cannot check a recursive call" },
+    .{ .class = "no_recursive_call", .check = contract_check, .message = "the function under the contract calls itself in a way that the stand-in of inner calls does not take, such as through a pointer" },
 };
 
 /// The prefix of each function of CBMC's contract library.

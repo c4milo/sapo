@@ -5,12 +5,14 @@ const sapo = @import("sapo");
 const case = @import("refused").case;
 
 comptime {
-    const holder = if (@hasDecl(cases, case)) cases else private_cases;
+    const holder = if (@hasDecl(cases, case)) cases else if (@hasDecl(spec_cases, case)) spec_cases else private_cases;
     _ = sapo.manifest(@field(holder, case));
 }
 
 /// The cases of `sapo.private` (decision 51), in a file of their own.
 const private_cases = @import("sapo_refused_test_private.zig").cases;
+/// The cases of the spec of a contract (decisions 22 and 56), in a file of their own.
+const spec_cases = @import("sapo_refused_test_spec.zig").cases;
 
 fn twice(value: u8) u8 {
     return value *% 2;
@@ -179,21 +181,6 @@ const cases = struct {
     pub const contract_unchecked = struct {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .stubs = &.{twice_contract.stub} };
-    };
-
-    pub const spec_empty = struct {
-        pub fn proof_a() void {}
-        pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.Contract(twice, struct {}).stub} };
-    };
-
-    pub const spec_other = struct {
-        const Spec = struct {
-            pub fn require(value: u8) bool {
-                return value < 100;
-            }
-        };
-        pub fn proof_a() void {}
-        pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.Contract(twice, Spec).stub} };
     };
 
     pub const stub_inline = struct {

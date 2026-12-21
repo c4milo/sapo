@@ -163,6 +163,17 @@ pub const feature_examples = [_]CheckedExample{
         "    in content_length_short at examples/formatting.zig:24\n" ++
             "    in proof_content_length_short at examples/formatting.zig:55\n",
     } },
+    // A contract of a recursive function: each inner call takes the contract's stub, and a failed
+    // clause of an inner call names the line of the call (decision 56).
+    .{ .file = "examples/recursion.zig", .proofs = 4, .failures = &.{
+        "sapo: proof_skip_contract: PROVED in ",
+        "examples/recursion.zig:74: note: [requires] the arguments meet the requires of the contract\n",
+        "    in skip_unbounded at examples/recursion.zig:74\n    in check at ",
+        "examples/recursion.zig:31: note: [decreases] the call lowers the decreases value of the contract\n",
+        "    in skip_group at examples/recursion.zig:31\n    in skip at examples/recursion.zig:22\n",
+        "examples/recursion.zig:137: note: [contract] the function under the contract calls itself in a way that " ++
+            "the stand-in of inner calls does not take, such as through a pointer\n",
+    } },
     // A proof reads the private declarations of each file of a module, through the copy that
     // `.private_imports` opens. The report names the module's own file (decision 51).
     .{ .file = "examples/private_import.zig", .module = text_module, .private_imports = &.{"text"}, .proofs = 5, .failures = &.{

@@ -7,6 +7,7 @@ const std = @import("std");
 const cbmc = @import("cbmc.zig");
 const checks = @import("checks.zig");
 const locate = @import("locate.zig");
+const rewrite_contract = @import("rewrite_contract.zig");
 const Locator = locate.Locator;
 
 /// The deepest call chain that a failure prints.
@@ -43,13 +44,14 @@ pub fn own(property: cbmc.Property) Place {
 /// (decision 31). The library names it `sapo_argument_0`.
 pub const call_marker = "sapo_argument_0";
 
-/// The file of `sapo.Contract`, and the names of the two steps of a contract that an automatic
-/// proof calls around the function under the contract (decision 39).
+/// The file of `sapo.Contract`, and the names of its steps: the two that an automatic proof calls
+/// around the function under the contract (decision 39), and the two that stand in for an inner
+/// call of the function (decision 56).
 const contract_file = "sapo_contract.zig";
-const contract_steps = [_][]const u8{ "before_call", "after_call" };
+const contract_steps = [_][]const u8{ "before_call", "after_call", "inner", "abstraction" };
 
-/// Whether `function` is a step of a contract that an automatic proof calls around its function.
-/// The report passes over it, as the rewrite does, since it is sapo's code.
+/// Whether `function` is a step of a contract around its function or in its place. The report
+/// passes over it, as the rewrite does, since it is sapo's code.
 pub fn is_contract_step(function: locate.Function) bool {
     if (!std.mem.eql(u8, std.fs.path.basename(function.path), contract_file)) return false;
     for (contract_steps) |name| {
@@ -155,7 +157,8 @@ pub fn active_calls(trace: []const cbmc.Step, buffer: *[calls_max]Call) []const 
 
 fn is_clause(property: cbmc.Property) bool {
     return std.mem.eql(u8, property.check, checks.requires_check) or
-        std.mem.eql(u8, property.check, checks.ensures_check);
+        std.mem.eql(u8, property.check, checks.ensures_check) or
+        std.mem.eql(u8, property.check, checks.decreases_check);
 }
 
 fn is_allocator(function: []const u8) bool {
@@ -201,9 +204,10 @@ fn is_inside(path: []const u8, directory: []const u8) bool {
 
 /// The line of the declaration of the proof: the first function of the trace that is a Zig
 /// function. In an automatic proof, it is the function that the proof proves: the first one after
-/// `call_marker` that the proof calls itself, other than a step of its contract. A leak fails
-/// after the proof returns, and the check of a rule or of `ensures` after the function returns,
-/// so the call of the function is not under way there.
+/// `call_marker` that the proof calls itself, other than a step of its contract. A call of a
+/// dispatcher counts as a call of its function (decision 56). A leak fails after the proof
+/// returns, and the check of a rule or of `ensures` after the function returns, so the call of
+/// the function is not under way there.
 fn proof_place(locator: *Locator, trace: []const cbmc.Step) !?Place {
     const marker = marker_step(trace) orelse return try first_function_place(locator, trace);
     var stack: CallStack = .{};
@@ -212,7 +216,7 @@ fn proof_place(locator: *Locator, trace: []const cbmc.Step) !?Place {
     for (trace[marker..]) |step| {
         defer stack.follow(step);
         if (step.kind != .call or stack.calls_len != depth) continue;
-        const function = try locator.of_c_name(step.function) orelse continue;
+        const function = try locator.of_c_name(rewrite_contract.dispatched(step.function)) orelse continue;
         if (is_contract_step(function)) continue;
         return .{ .path = function.path, .line = function.decl_line, .column = 0 };
     }
@@ -265,6 +269,8 @@ test "place_of puts a clause of a contract at the innermost call outside the con
     try expect_place(.{ .path = "/w/f.zig", .line = 39, .column = 0 }, try place_of(&locator, property));
     property.check = "ensures";
     property.path = "/w/sapo_contract.zig";
+    try expect_place(.{ .path = "/w/f.zig", .line = 39, .column = 0 }, try place_of(&locator, property));
+    property.check = "decreases";
     try expect_place(.{ .path = "/w/f.zig", .line = 39, .column = 0 }, try place_of(&locator, property));
     // With no call outside the file of the clause in a Zig file, the clause keeps its place.
     property.path = "/w/f.zig";
@@ -376,8 +382,10 @@ test "place_of puts an ensures of an automatic proof at its function, past the s
         .{ .kind = .call, .function = "spec_old__4", .path = "/w/sapo/sapo_contract.zig", .line = 121 },
         .{ .kind = .@"return", .function = "spec_old__4", .path = "/w/proofs.zig", .line = 11 },
         .{ .kind = .@"return", .function = "c_before_call__3", .path = "/w/sapo/sapo_contract.zig", .line = 122 },
-        .{ .kind = .call, .function = "buffers_last__5", .path = "/w/sapo_automatic_contract.zig", .line = 45 },
+        .{ .kind = .call, .function = "sapo_dispatch_buffers_last__5", .path = "/w/sapo_automatic_contract.zig", .line = 45 },
+        .{ .kind = .call, .function = "buffers_last__5", .path = "out.c", .line = 30 },
         .{ .kind = .@"return", .function = "buffers_last__5", .path = "/w/buffers.zig", .line = 19 },
+        .{ .kind = .@"return", .function = "sapo_dispatch_buffers_last__5", .path = "out.c", .line = 31 },
         .{ .kind = .call, .function = "c_after_call__6", .path = "/w/sapo_automatic_contract.zig", .line = 46 },
         .{ .kind = .failure, .function = "c_after_call__6", .path = "/w/sapo/sapo_contract.zig", .line = 125 },
     };
@@ -388,6 +396,11 @@ test "place_of puts an ensures of an automatic proof at its function, past the s
     var other = functions[0][1];
     other.name = "check";
     try testing.expect(!is_contract_step(other) and !is_contract_step(functions[1][1]));
+    // The stand-in of an inner call is sapo's code too (decision 56).
+    for ([_][]const u8{ "inner", "abstraction" }) |name| {
+        other.name = name;
+        try testing.expect(is_contract_step(other));
+    }
     other = functions[3][1];
     other.path = "/w/contract.zig";
     try testing.expect(!is_contract_step(other));

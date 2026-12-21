@@ -15,17 +15,22 @@ const sapo_check = @import("sapo_check.zig");
 const sapo_contract_stub = @import("sapo_contract_stub.zig");
 const Stub = sapo_contract_stub.Stub;
 const check_function = sapo_contract_stub.check_function;
+const sapo_contract_spec = @import("sapo_contract_spec.zig");
+const check_spec = sapo_contract_spec.check_spec;
+const result_of = sapo_contract_spec.result_of;
 
 /// The message of a failed `requires`: the report names the check `requires`.
 pub const requires_message = "the arguments meet the requires of the contract";
 /// The message of a failed `ensures`: the report names the check `ensures`.
 pub const ensures_message = "the result meets the ensures of the contract";
+/// The message of a failed `decreases`: the report names the check `decreases`.
+pub const decreases_message = "the call lowers the decreases value of the contract";
 
 /// The most parameters that a function under a contract takes: the most that a stub replaces.
 pub const parameters_max = sapo_contract_stub.parameters_max;
 
 /// The most places that the `modifies` of a contract gives.
-pub const places_max = 16;
+pub const places_max = sapo_contract_spec.places_max;
 
 /// One place that a function under a contract may write: `bytes` bytes from `ptr`. The C contract
 /// that CBMC checks the function against reads the places (design §9).
@@ -50,6 +55,10 @@ pub const ContractCheck = struct {
     after_call: *const anyopaque,
     /// The function under the contract.
     function: *const anyopaque,
+    /// The stand-in of each call that the function makes of itself while `check` runs it: a
+    /// function with the parameters of `function` (decision 56). It checks `decreases`, then
+    /// stands in for `function` as `stub` does.
+    inner: *const anyopaque,
     /// The places that `check` writes before it calls the function: a `[places_len]Place`.
     places: *const anyopaque,
     /// The count of the places: 0 when the spec declares no `modifies`.
@@ -64,11 +73,15 @@ pub const ContractCheck = struct {
 /// - `old` takes the arguments before the call and gives a value of any type.
 /// - `ensures` takes the result, then the value of `old` when the spec declares it, then the
 ///   arguments, and gives a `bool`. A missing one holds.
+/// - `decreases` takes the arguments and gives an unsigned integer or a tuple of them. Each call
+///   that the function makes of itself must give a lower value than the call that `check`
+///   makes. A tuple is lower when its first field that differs is lower (decision 56).
 ///
 /// `check(arguments)` proves the contract for each argument that meets `requires`. The proof that
 /// calls it names the contract in its options: `.contract = <contract>.checked`. `stub` stands in
 /// for `function` in another proof. It asserts `requires`, gives each place of `modifies` any
-/// value, and then gives any result that meets `ensures`.
+/// value, and then gives any result that meets `ensures`. While `check` runs `function`, each
+/// call of `function` takes the stub, after it checks `decreases` (decision 56).
 pub fn Contract(comptime function: anytype, comptime Spec: type) type {
     const Function = @TypeOf(function);
     comptime check_function(Function, .contract);
@@ -84,6 +97,8 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
         pub var places: [targets_len]Place = undefined;
         /// The value of `old` that `before_call` kept for `after_call`.
         var kept: Old = undefined;
+        /// The value of `decreases` for the call that `check` makes, which each inner call lowers.
+        var measure: Measure(Spec) = undefined;
 
         /// Proves the contract for `arguments`: when they meet `requires`, `function` writes only
         /// the places of `modifies`, and its result meets `ensures`.
@@ -101,6 +116,7 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
             .before_call = @ptrCast(&before_call),
             .after_call = @ptrCast(&after_call),
             .function = @ptrCast(&function),
+            .inner = @ptrCast(&stand_in_of(Function, inner)),
             .places = @ptrCast(&places),
             .places_len = targets_len,
         };
@@ -120,16 +136,24 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
             finish(result, kept, arguments);
         }
 
-        /// The value of `old`, after it keeps the places of `modifies` for CBMC. It is inline, as
-        /// `finish` is, so that a trace of `check` holds no call of sapo's own.
+        /// The value of `old`, after it keeps the places of `modifies` and the value of
+        /// `decreases` for CBMC. It is inline, as `finish` is, so that a trace of `check` holds no
+        /// call of sapo's own.
         inline fn start(arguments: Arguments) Old {
             const before = old(arguments);
             places = places_of(targets_len, modifies(arguments));
+            measure = measure_of(Spec, arguments);
             return before;
         }
 
         inline fn finish(result: Result, before: Old, arguments: Arguments) void {
             clause(sapo_check.ensures_prefix, ensures(result, before, arguments), ensures_message);
+        }
+
+        /// Stands in for a call that `function` makes of itself while `check` runs it.
+        fn inner(arguments: Arguments) Result {
+            check_decreases(Spec, arguments, measure);
+            return abstraction(arguments);
         }
 
         fn abstraction(arguments: Arguments) Result {
@@ -164,9 +188,32 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
     };
 }
 
-/// The result type of the function `clause`.
-fn result_of(comptime clause_function: anytype) type {
-    return @typeInfo(@TypeOf(clause_function)).@"fn".return_type.?;
+/// The type of the value of the `decreases` of `Spec`: void when it declares none.
+fn Measure(comptime Spec: type) type {
+    return if (@hasDecl(Spec, "decreases")) result_of(Spec.decreases) else void;
+}
+
+/// The value of the `decreases` of `Spec` for `arguments`.
+inline fn measure_of(comptime Spec: type, arguments: anytype) Measure(Spec) {
+    if (!@hasDecl(Spec, "decreases")) return {};
+    return @call(.auto, Spec.decreases, arguments);
+}
+
+/// Checks that an inner call with `arguments` gives a lower value of the `decreases` of `Spec`
+/// than `bound`, the value of the call that `check` makes.
+inline fn check_decreases(comptime Spec: type, arguments: anytype, bound: Measure(Spec)) void {
+    if (!@hasDecl(Spec, "decreases")) return;
+    clause(sapo_check.decreases_prefix, is_lower(measure_of(Spec, arguments), bound), decreases_message);
+}
+
+/// Whether `value` is lower than `bound`: an unsigned integer, or a tuple of them whose first field
+/// that differs is lower.
+fn is_lower(value: anytype, bound: @TypeOf(value)) bool {
+    if (@typeInfo(@TypeOf(value)) == .int) return value < bound;
+    inline for (value, bound) |field, bound_field| {
+        if (field != bound_field) return field < bound_field;
+    }
+    return false;
 }
 
 /// The place of each pointer and slice of `targets`, the tuple that `modifies` gave.
@@ -271,86 +318,6 @@ fn stand_in_of(
     };
 }
 
-/// The clauses that a spec declares.
-const clause_names = [_][]const u8{ "requires", "ensures", "modifies", "old" };
-
-/// Refuses a spec with no clause, a public declaration with another name, and a clause of the
-/// wrong shape. sapo cannot see a declaration that is not `pub`, so a `requires` without `pub`
-/// would hold for each value.
-fn check_spec(comptime Function: type, comptime Spec: type) void {
-    const decls = @typeInfo(Spec).@"struct".decls;
-    if (decls.len == 0) @compileError("sapo.Contract: the spec declares no clause; declare pub fn requires, ensures, modifies or old");
-    for (decls) |decl| {
-        if (!is_clause_name(decl.name)) {
-            @compileError("sapo.Contract: the spec declares " ++ decl.name ++ "; a spec declares only requires, ensures, modifies and old");
-        }
-    }
-    const parameters_len = @typeInfo(Function).@"fn".params.len;
-    if (@hasDecl(Spec, "requires")) check_clause("requires", Spec.requires, parameters_len, bool);
-    if (@hasDecl(Spec, "modifies")) {
-        check_clause("modifies", Spec.modifies, parameters_len, null);
-        check_targets(result_of(Spec.modifies));
-    }
-    if (@hasDecl(Spec, "old")) {
-        if (!@hasDecl(Spec, "ensures")) @compileError("sapo.Contract: old gives a value to ensures, and the spec declares no ensures");
-        check_clause("old", Spec.old, parameters_len, null);
-        const ensures_parameters = @typeInfo(@TypeOf(Spec.ensures)).@"fn".params;
-        if (ensures_parameters.len > 1 and ensures_parameters[1].type != result_of(Spec.old)) {
-            @compileError("sapo.Contract: ensures takes the value of old after the result, a " ++ @typeName(result_of(Spec.old)));
-        }
-    }
-    if (@hasDecl(Spec, "ensures")) {
-        const values_len = parameters_len + 1 + @intFromBool(@hasDecl(Spec, "old"));
-        check_clause("ensures", Spec.ensures, values_len, bool);
-    }
-}
-
-fn is_clause_name(name: []const u8) bool {
-    for (clause_names) |clause_name| {
-        if (std.mem.eql(u8, name, clause_name)) return true;
-    }
-    return false;
-}
-
-/// Refuses a clause that is not a function of `len` parameters, or whose result is not `Result`.
-fn check_clause(comptime name: []const u8, comptime clause_function: anytype, comptime len: usize, comptime Result: ?type) void {
-    const info = switch (@typeInfo(@TypeOf(clause_function))) {
-        .@"fn" => |known| known,
-        else => @compileError("sapo.Contract: " ++ name ++ " of the spec is a function, not a " ++ @typeName(@TypeOf(clause_function))),
-    };
-    if (info.is_generic or info.is_var_args) @compileError("sapo.Contract: " ++ name ++ " of the spec cannot be generic");
-    if (info.params.len != len) {
-        @compileError(std.fmt.comptimePrint("sapo.Contract: {s} of the spec has {d} parameters, and must have {d}", .{ name, info.params.len, len }));
-    }
-    if (Result) |Expected| {
-        if (info.return_type != Expected) @compileError("sapo.Contract: " ++ name ++ " of the spec gives a " ++ @typeName(Expected));
-    }
-}
-
-/// Refuses a result of `modifies` that is not a tuple of mutable pointers and slices, or that
-/// holds more than `places_max` of them.
-fn check_targets(comptime Targets: type) void {
-    const info = @typeInfo(Targets);
-    if (info != .@"struct" or !info.@"struct".is_tuple) {
-        @compileError("sapo.Contract: modifies gives a tuple of pointers and slices, not a " ++ @typeName(Targets));
-    }
-    if (info.@"struct".fields.len > places_max) {
-        @compileError(std.fmt.comptimePrint("sapo.Contract: modifies gives more than {d} places", .{places_max}));
-    }
-    for (info.@"struct".fields) |field| {
-        const pointer = switch (@typeInfo(field.type)) {
-            .pointer => |known| known,
-            else => @compileError("sapo.Contract: a place of modifies is a mutable pointer or slice, not a " ++ @typeName(field.type)),
-        };
-        const sized = pointer.size == .one or pointer.size == .slice;
-        if (!sized or pointer.is_const) {
-            @compileError("sapo.Contract: a place of modifies is a mutable pointer or slice, not a " ++ @typeName(field.type));
-        }
-    }
-}
-
-/// Refuses a function that sapo cannot stub: a generic one, one with more than `parameters_max`
-/// parameters, and one with a calling convention other than Zig's own.
 // Tests.
 
 fn midpoint(low: u32, high: u32) u32 {
@@ -365,6 +332,22 @@ const midpoint_contract = Contract(midpoint, struct {
         return low <= result and result <= high;
     }
 });
+
+test "is_lower orders an unsigned integer, and a tuple by its first field that differs" {
+    try std.testing.expect(is_lower(@as(u8, 2), 3));
+    try std.testing.expect(!is_lower(@as(u8, 3), 3));
+    const Pair = struct { u8, u8 };
+    try std.testing.expect(is_lower(Pair{ 1, 9 }, Pair{ 2, 0 }));
+    try std.testing.expect(is_lower(Pair{ 2, 0 }, Pair{ 2, 1 }));
+    try std.testing.expect(!is_lower(Pair{ 2, 1 }, Pair{ 2, 1 }));
+    try std.testing.expect(!is_lower(Pair{ 3, 0 }, Pair{ 2, 9 }));
+}
+
+test "the stand-in of inner calls takes the parameters of its function, apart from the stub" {
+    const inner: *const fn (u32, u32) u32 = @ptrCast(@alignCast(midpoint_contract.checked.inner));
+    try std.testing.expect(@intFromPtr(inner) != @intFromPtr(midpoint_contract.stub.replacement));
+    try std.testing.expect(@intFromPtr(inner) != @intFromPtr(&midpoint));
+}
 
 test "a contract's stub takes the parameters of its function" {
     const replacement: *const fn (u32, u32) u32 = @ptrCast(@alignCast(midpoint_contract.stub.replacement));

@@ -28,6 +28,9 @@ pub const invariant_decreases_prefix = "sapo_invariant_decreases_";
 pub const contract_function_prefix = "sapo_contract_function_";
 /// The prefix of the C name of the exported pointer to the places of that contract.
 pub const contract_places_prefix = "sapo_contract_places_";
+/// The prefix of the C name of the exported pointer to the stand-in of the inner calls of the
+/// function under that contract (decision 56).
+pub const contract_inner_prefix = "sapo_contract_inner_";
 
 /// Zig's quota of comptime branches for each declaration of the proof file, and for each stub of
 /// its proofs, in the code that reads its proofs. The line of a proof in the manifest took 1500 to
@@ -275,8 +278,10 @@ pub fn export_contract(comptime name: []const u8, comptime contract: sapo.Contra
         const export_suffix = name;
         const function: *const anyopaque = contract.function;
         const places: *const anyopaque = contract.places;
+        const inner: *const anyopaque = contract.inner;
     };
     @export(&Pointers.function, .{ .name = contract_function_prefix ++ Pointers.export_suffix });
+    @export(&Pointers.inner, .{ .name = contract_inner_prefix ++ Pointers.export_suffix });
     if (contract.places_len > 0) @export(&Pointers.places, .{ .name = contract_places_prefix ++ Pointers.export_suffix });
 }
 

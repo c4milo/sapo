@@ -17,7 +17,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const stubs = @import("stubs.zig");
-const rewrite = @import("rewrite.zig");
+const c_reader = @import("c_text.zig");
 
 /// The definitions of each function of `originals` that `c_text` declares and does not define.
 /// Each one goes at the end of the C, after the declaration of each replacement.
@@ -26,7 +26,7 @@ pub fn definitions(arena: Allocator, c_text: []const u8, originals: []const []co
     var declared: std.StringHashMapUnmanaged([]const u8) = .empty;
     var lines = std.mem.splitScalar(u8, c_text, '\n');
     while (lines.next()) |line| {
-        if (rewrite.function_name(line)) |name| {
+        if (c_reader.function_name(line)) |name| {
             try defined.put(arena, name, {});
         } else if (declared_name(line)) |name| {
             try declared.put(arena, name, line);

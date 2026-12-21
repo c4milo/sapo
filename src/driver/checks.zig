@@ -58,6 +58,9 @@ pub const cover_check = "cover";
 pub const requires_check = "requires";
 /// The check name of a contract's `ensures`, which its `check` asserts.
 pub const ensures_check = "ensures";
+/// The check name of a contract's `decreases`, which the stand-in of an inner call asserts
+/// (decision 56).
+pub const decreases_check = "decreases";
 /// The check name of a loop invariant that does not hold (decision 21).
 pub const loop_invariant_check = "loop_invariant";
 /// The check name of a loop's `.decreases` that does not fall on a pass (decision 47).
@@ -83,6 +86,7 @@ const asserted = [_]struct { prefix: []const u8, check: []const u8, reach: bool 
     .{ .prefix = "sapo_library_assert_", .check = assert_check },
     .{ .prefix = "sapo_requires_", .check = requires_check },
     .{ .prefix = "sapo_ensures_", .check = ensures_check },
+    .{ .prefix = "sapo_decreases_", .check = decreases_check },
     .{ .prefix = "sapo_invariant_", .check = type_invariant_check },
 };
 
@@ -283,6 +287,10 @@ test "a clause of a contract asserts its condition under its own check name" {
     try testing.expectEqualStrings(
         "__CPROVER_assert(t2, \"ensures|5|hi\"); __CPROVER_assume(t2);",
         (try rewrite_for_test(&arena_state, "sapo_ensures_6869(t2);", 5)).?,
+    );
+    try testing.expectEqualStrings(
+        "__CPROVER_assert(t3, \"decreases|2|hi\"); __CPROVER_assume(t3);",
+        (try rewrite_for_test(&arena_state, "sapo_decreases_6869(t3);", 2)).?,
     );
 }
 

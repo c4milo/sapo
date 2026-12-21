@@ -136,7 +136,7 @@ The report names each check that fails:
   line of the proof. It puts each other check that fails inside `sapo.allocator`, such as a
   double free, at the innermost call outside sapo and Zig's standard library. Each input `bool`
   of the allocator is at that line too, and it is `TRUE` where the allocation fails.
-- `requires`, `ensures`, `modifies` and `contract` come from a contract.
+- `requires`, `ensures`, `modifies`, `decreases` and `contract` come from a contract.
 - `loop_invariant` and `loop_decreases` come from a loop invariant, and `type_invariant` from the
   rule of a type that a call breaks in an automatic proof.
 - `reach` is a `sapo.assert`, or the call of an automatic proof, that no input reaches. It makes
@@ -1068,9 +1068,81 @@ pub const proof_search_with_midpoint_contract_options: sapo.Options = .{
 - A failed clause prints `[requires]` at the line of the function under contract, or `[ensures]`
   at the call of `check`.
 - A proof calls the contract's `check` once. A second call fails as `[contract]`.
-- sapo cannot check a contract of a recursive function.
+- A contract can state a recursive function, as [Recursive functions](#recursive-functions)
+  shows.
 - The clauses run in Zig and must not write memory. sapo does not check that.
 - An automatic set can check a contract too, as [Contracts in a set](#contracts-in-a-set) shows.
+
+### Recursive functions
+
+A contract can state a recursive function. While `check` runs the function, each call of the
+function takes the contract's stub, directly or through another function. The stub asserts
+`requires`, and gives any result that meets `ensures`. So CBMC checks one level of the recursion
+for each input, and the contract covers each depth
+([`examples/recursion.zig`](../examples/recursion.zig)):
+
+```zig
+/// The end of the value that starts at `position` in `bytes`, or null when the bytes end inside it,
+/// when a group is deeper than `depth_max`, or at a byte that is no value.
+fn skip(bytes: []const u8, position: usize, depth: u8) ?usize {
+    if (position >= bytes.len) return null;
+    const tag = bytes[position];
+    if (tag < group_open) return position + 1;
+    if (tag != group_open) return null;
+    return skip_group(bytes, position + 1, depth);
+}
+
+/// The end of the group whose values start at `start`, after its close.
+fn skip_group(bytes: []const u8, start: usize, depth: u8) ?usize {
+    if (depth == depth_max) return null;
+    var at = start;
+    while (at < bytes.len) {
+        if (bytes[at] == group_close) return at + 1;
+        at = skip(bytes, at, depth + 1) orelse return null;
+    }
+    return null;
+}
+```
+
+`decreases` takes the arguments and gives an unsigned integer or a tuple of them. At each inner
+call, the stub asserts that this value is lower than at the call of `check`. A tuple is lower when
+its first field that differs is lower. An unsigned value cannot fall forever, so the recursion
+ends:
+
+```zig
+/// The groups left above `depth`. Each inner call enters one more group, so the value falls.
+fn groups_left(bytes: []const u8, position: usize, depth: u8) u8 {
+    _ = bytes;
+    _ = position;
+    return depth_max -| depth;
+}
+
+const skip_contract = sapo.Contract(skip, struct {
+    pub fn requires(bytes: []const u8, position: usize, depth: u8) bool {
+        return position <= bytes.len and depth <= depth_max;
+    }
+    pub fn ensures(result: ?usize, bytes: []const u8, position: usize, depth: u8) bool {
+        _ = depth;
+        const end = result orelse return true;
+        return position < end and end <= bytes.len;
+    }
+    pub const decreases = groups_left;
+});
+```
+
+- A clause that fails at an inner call prints `[requires]` or `[decreases]` at the line of the
+  call.
+- A contract with no `decreases` proves the function for each run that ends. It shows nothing
+  about a run that does not end.
+- The proof of `skip` takes any 8 bytes, at any position and depth, in 11 s. The `skip` of a
+  protobuf decoder took 42 s for 8 bytes under its contract. A proof of its whole recursion gave
+  no result for 5 bytes after 9 minutes.
+- A contract proof holds 4,096 objects by default (decision 10), and DFCC's checks hold arrays of
+  that size. The contract proof of the protobuf `skip` ran out of 4,000 MiB in 40 s. With
+  `.object_bits = 10`, it took 42 s and 3,400 MiB.
+- A call through a pointer does not take the stub, and fails as `[contract]`.
+- A replay runs the whole recursion, with no stub. A failure at an inner call may not repeat
+  there.
 
 ### Stubs of private functions
 
@@ -1567,7 +1639,7 @@ record the rulings.
 | `sapo.stub(original, replacement)` | Makes a proof call `replacement` in place of `original`, a Zig function or an `extern` one. See [Stubs of extern functions](#stubs-of-extern-functions). |
 | `sapo.stub_private(path, replacement)` | Makes a proof call `replacement` in place of the private function of another file that `path` names. See [Stubs of private functions](#stubs-of-private-functions). |
 | `sapo.private(module, path)` | The declaration of `module` that `path` names, private or public. The module must be one of `.private_imports`. See [Private declarations of a module](#private-declarations-of-a-module). |
-| `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old` and `ensures`. It gives `check`, `checked` and `stub`. |
+| `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old`, `ensures` and `decreases`. It gives `check`, `checked` and `stub`. |
 | `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values`, `.modifies` and `.decreases`. |
 | `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, and of each type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |
 | `sapo.AutomaticOptions` | The options of a set of automatic proofs. |
