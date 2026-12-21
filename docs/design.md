@@ -412,9 +412,15 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   a `.i` file with no preprocessor of its own. The
   solver is the proof's `.solver`, else `--solver`, else MiniSat (decision 13). For Kissat, the
   driver passes `--external-sat-solver <kissat>` in place of `--sat-solver`. The bits are the
-  proof's `.object_bits`, else `--object-bits`, else 16, or 12 for a proof with loop invariants
-  (decision 10). A proof with loop invariants runs the steps of §10. `<arch>` is `x86_64` or
-  `arm64`, from the architecture that the C names in `sapo_architecture` (decision 7).
+  proof's `.object_bits`, else `--object-bits`, else 16, or 10 for a proof with loop invariants
+  or a contract (decisions 10 and 57). A proof with loop invariants runs the steps of §10. `<arch>`
+  is `x86_64` or `arm64`, from the architecture that the C names in `sapo_architecture`
+  (decision 7).
+- CBMC 6.11.0 reports a proof that holds more objects than its bits number as an error of its
+  JSON: "too many addressed objects: maximum number of objects is set to 2^n=1024 (with n=10)". A
+  proof with loop invariants or a contract whose bits nothing sets then runs again at 12 bits, and
+  then at 16 (`main_prove.zig`, decision 57). The runs share the proof's time limit. Its line in
+  the report ends with `, at <bits> object bits` when the run it gives is not the first.
 - `add_proofs` names CBMC and Kissat to the driver: `.cbmc` and `.kissat` of its options, else
   `cbmc` on PATH. When PATH holds no `cbmc`, the build fetches the bundle that `build.zig.zon`
   pins for the host, and passes its `bin/cbmc` and `bin/kissat` (decision 23). The driver finds
@@ -519,7 +525,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   level 1 (`cache_record.zig`). The numbers are the lengths of the two outputs, the run's peak,
   whether it exited with status 0, and its nanoseconds. The outputs hold a NUL byte in place of
   each path of the work directory, and a read writes the current path back. The driver keeps a run
-  whose JSON holds a result, and no run that a limit stopped.
+  whose JSON holds a result, or that ran out of objects (decision 57), and no run that a limit
+  stopped.
 - A proof whose result is in the cache reads the stored outputs as the outputs of a run. Its line
   in the report ends with `, from the cache`, and gives the seconds and the peak of the stored run.
 - The build gives the tables of §2 a copy at a path that their bytes decide (`build/tables.zig`).

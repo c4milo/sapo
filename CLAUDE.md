@@ -105,7 +105,8 @@ does not compile counts as neither.
 - `src/driver/`: the driver. `main.zig` runs the steps of a verify, `main_arguments.zig` reads the
   arguments and gives each run its options, `main_programs.zig` checks that each program the
   proofs need starts, `main_runs.zig` keeps up to `--jobs` runs of CBMC going at once within
-  `--memory-total`, `main_rewrite.zig` runs the steps that write the C that CBMC reads, and
+  `--memory-total`, `main_prove.zig` runs CBMC on one proof at each object bits that it needs, then
+  its coverage, `main_rewrite.zig` runs the steps that write the C that CBMC reads, and
   stops at a refusal, `manifest.zig` reads the proofs from the C, `manifest_bytes.zig` reads the
   bytes of its text, `names.zig` says which proofs the names of the command line select and
   runs `sapo names`, which checks them, `refusals.zig` runs `sapo refusals`, which writes the
@@ -177,7 +178,8 @@ does not compile counts as neither.
   `examples/extern_stub.zig` shows a stub of an extern C function, `examples/vector.zig` shows a
   scan on `@Vector` of 128 bytes with an `.unwind` of 17, `examples/formatting.zig` shows a
   line that `std.Io.Writer` formats, with `.paths`, and `examples/recursion.zig` shows the contract
-  of a recursive function, with `decreases`.
+  of a recursive function, with `decreases`, and `examples/object_bits.zig` shows a proof that runs
+  again at more object bits.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,

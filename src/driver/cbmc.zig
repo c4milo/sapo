@@ -43,6 +43,9 @@ pub const Options = struct {
     unwind: ?u32 = null,
     /// The bits of a pointer that CBMC gives to the object number.
     object_bits: u32 = object_bits_default,
+    /// Whether the driver runs the proof again at the next object bits when CBMC runs out of
+    /// objects (decision 57).
+    object_bits_retry: bool = false,
     /// The seconds CBMC may run on the proof before the driver stops it; 0 for no limit.
     timeout_seconds: u32 = timeout_seconds_default,
     /// The MiB of memory CBMC may hold on the proof before the driver stops it (decision 19).
@@ -98,7 +101,11 @@ pub const RunError = cbmc_process.Error || Io.Dir.WriteFileError;
 
 pub const object_bits_default = limits.object_bits_default;
 pub const object_bits_contracts_default = limits.object_bits_contracts_default;
+pub const object_bits_contracts_steps = limits.object_bits_contracts_steps;
 pub const object_bits_of = limits.object_bits_of;
+pub const retries_object_bits = limits.retries_object_bits;
+pub const next_object_bits = limits.next_object_bits;
+pub const ran_out_of_objects = limits.ran_out_of_objects;
 pub const timeout_seconds_default = limits.timeout_seconds_default;
 pub const timeout_message = limits.timeout_message;
 pub const memory_mib_default = limits.memory_mib_default;
@@ -179,6 +186,9 @@ pub const Outcome = struct {
     program_path: []const u8 = "",
     /// The seconds of the stored run, when the result came from the cache (decision 36).
     cached_seconds: ?f64 = null,
+    /// The object bits of the run, when the driver ran the proof again because the bits of its
+    /// first run held too few objects (decision 57).
+    object_bits: ?u32 = null,
 };
 
 /// Runs the preprocessor and then CBMC, and reads CBMC's report. A proof with loop contracts runs
@@ -190,11 +200,17 @@ pub fn run(arena: Allocator, io: Io, options: Options) RunError!Outcome {
     preprocessed.c_path = try preprocess.write(&steps, "") orelse return steps.failed();
     const result = try steps.run_last(try argv(arena, preprocessed), preprocessed.c_path) orelse return steps.failed();
     var outcome = try outcome_of(arena, result, options);
-    try steps.keep(result, outcome.complete);
+    try steps.keep(result, is_kept(outcome));
     outcome.peak_bytes = steps.peak_bytes;
     outcome.program_path = preprocessed.c_path;
     outcome.cached_seconds = steps.cached_seconds;
     return outcome;
+}
+
+/// Whether the cache keeps the run of `outcome`: a run that gave a result, or one that ran out of
+/// objects, which the same C and arguments give again (decisions 36 and 57).
+pub fn is_kept(outcome: Outcome) bool {
+    return outcome.complete or ran_out_of_objects(outcome.errors);
 }
 
 /// The outcome of a run of CBMC: its report, or why it gave none.

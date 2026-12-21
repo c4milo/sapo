@@ -142,6 +142,10 @@ The owner chose 12 over 8, CBMC's own default, which is faster but holds 256 obj
 
 A proof that checks a contract runs through DFCC too, so it takes 12 bits by default (decision 22).
 
+Amended 2026-12-21 by decision 57. A proof with loop invariants or a contract whose bits nothing
+sets starts at 10 bits. The driver runs it again at 12 bits, then at 16, when CBMC runs out of
+objects.
+
 ## 11. No default bound on loops, and a time limit on each proof (2026-12-17)
 
 A proof with no `.unwind` lets CBMC unroll each loop until its condition is false, as Kani does.
@@ -3339,6 +3343,7 @@ What it leaves out:
   as `[contract]`, with a message that names that cause.
 - Contract proofs keep 12 object bits (decision 10). The contract proof of connect-zig's `skip`
   ran out of 4,000 MiB in 40 s with 12 bits, and took 42 s and 3,400 MiB for 8 bytes with 10.
+  Decision 57 starts them at 10 bits.
 
 What the build does:
 
@@ -3356,3 +3361,65 @@ What the build does:
 - `examples/recursion.zig` proves the contract of a skip over nested groups for any 8 bytes in
   11 s. It finds a skip with no check of the depth, a `decreases` that rises, and a call through a
   pointer. `zig build examples` runs it.
+
+## 57. Object bits by retry (2026-12-21)
+
+**Ruled** on 2026-12-21. The owner chose the retry, and took the proposed answer to each of its
+three questions. Built on 2026-12-21, as "What the build does" at the end of this entry says.
+
+Decision 10 gives a proof with loop invariants or a contract 12 object bits. At 12 bits, the
+contract proof of connect-zig's protobuf `skip` ran out of 4,000 MiB in 40 s. At 10 bits, it
+proved 8 bytes in 42 s and 3,400 MiB. At 8 bits, CBMC stopped after 6 to 11 s with "too many
+addressed objects", so the proof holds more than 256 objects.
+
+No proof of `examples/` with loop invariants or a contract ran out of objects at 8 bits. Each bit
+costs time and memory. One run of each file, one file after another, on 4 x86-64 cores:
+
+| proof | 8 bits | 10 bits | 12 bits | 16 bits |
+|---|---|---|---|---|
+| `proof_skip_contract` | 4.0 s, 275 MiB | 6.1 s, 447 MiB | 16.1 s, 1139 MiB | over 4000 MiB at 49 s |
+| `proof_count_cells` | 2.8 s, 101 MiB | 3.3 s, 125 MiB | 6.0 s, 256 MiB | 61.8 s, 2891 MiB |
+| `proof_lower_bound_ends` | 2.7 s, 73 MiB | 2.5 s, 97 MiB | 4.7 s, 221 MiB | 40.4 s, 2181 MiB |
+| `automatic_copy` | 1.8 s, 100 MiB | 1.9 s, 108 MiB | 2.0 s, 143 MiB | 6.9 s, 841 MiB |
+
+The question asked how sapo picks the bits. Ruled: a proof with loop invariants or a contract
+whose bits nothing sets starts at 10 bits, 1024 objects. When CBMC stops with "too many addressed
+objects", the driver runs the proof again at 12 bits, then at 16. The alternatives:
+
+- A default of 10 bits, with a hint when CBMC runs out of objects. A proof that needs more objects
+  then stops until its author sets the bits.
+- Bits from a count of the objects of the goto program. CBMC numbers each object as it runs the
+  program, so no count before the run is exact.
+- A start at 8 bits. The `skip` of connect-zig holds more than 256 objects, so its first run
+  fails, and a failed run costs time.
+
+Three more questions, each ruled as proposed:
+
+- The time limit. Each run takes the time that the runs before it left, since decision 11 sets one
+  limit for a proof. A limit for each run was refused: a proof could take three times its limit.
+- The report. A proof's line ends with `, at 12 object bits` when the run that the line gives is
+  not the first. The mark names the bits to set, so that a later build runs the proof once. A note line of its own, and no
+  mark, were refused.
+- The cache. It keeps a run that ran out of objects, since the same C and arguments give the same
+  run. A later build reads it, and goes on to the next bits. A cache of results alone, as decision
+  36 rules, was refused: each build would run the attempt at 10 bits again.
+
+What it leaves out:
+
+- A proof with no contract and no loop invariants keeps 16 bits and runs once. Its run holds no
+  arrays of 2^bits elements.
+- A proof whose bits its options, `add_proofs` or `--object-bits` set runs once, at those bits.
+- A run that a limit of time or memory stops runs no more. More bits cost more memory, so a run
+  that passes its memory limit at 10 bits gains nothing at 12.
+
+What the build does:
+
+- `cbmc_limits.zig` holds the steps, 10, 12 and 16, and the start of CBMC 6.11.0's error.
+  `main_prove.zig` runs a proof again at the next step while CBMC's errors hold that text, with
+  the time that the runs before it left. The run of coverage takes the bits of the last run.
+- `cbmc.Outcome.object_bits` names the bits of a run after the first. The report ends the proof's
+  line with `, at <bits> object bits`, which changes the report.
+- The cache keeps a run that ran out of objects (`cbmc.is_kept`).
+- `examples/object_bits.zig` proves the contract of a read from a table of 1100 pointers, each to
+  a constant of its own. The run at 10 bits stops at "too many addressed objects" after 5 s, and
+  the run at 12 bits proves the contract in 7 s. `zig build examples` runs it, and checks the mark.

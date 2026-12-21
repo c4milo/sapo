@@ -174,6 +174,13 @@ pub const feature_examples = [_]CheckedExample{
         "examples/recursion.zig:137: note: [contract] the function under the contract calls itself in a way that " ++
             "the stand-in of inner calls does not take, such as through a pointer\n",
     } },
+    // A proof with a contract that runs out of objects at 10 bits runs again at 12, and its line
+    // names the bits. A proof that sets them runs once (decision 57).
+    .{ .file = "examples/object_bits.zig", .proofs = 2, .failures = &.{
+        "sapo: proof_cell_contract: PROVED in ",
+        " MiB, at 12 object bits",
+        "sapo: proof_cell_contract_at_12_bits: PROVED in ",
+    } },
     // A proof reads the private declarations of each file of a module, through the copy that
     // `.private_imports` opens. The report names the module's own file (decision 51).
     .{ .file = "examples/private_import.zig", .module = text_module, .private_imports = &.{"text"}, .proofs = 5, .failures = &.{

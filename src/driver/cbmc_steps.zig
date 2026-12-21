@@ -84,12 +84,13 @@ pub const Steps = struct {
         return steps.run(argv, false);
     }
 
-    /// Keeps the result of the last step, which `run_last` ran, when its report holds a result:
-    /// `complete`. A step that a limit stopped gives no result to keep.
-    pub fn keep(steps: *Steps, result: cbmc_process.Result, complete: bool) Allocator.Error!void {
+    /// Keeps the result of the last step, which `run_last` ran, when `kept`: its report holds a
+    /// result, or CBMC ran out of objects (decision 57). A step that a limit stopped gives no
+    /// result to keep.
+    pub fn keep(steps: *Steps, result: cbmc_process.Result, kept: bool) Allocator.Error!void {
         const results = steps.options.cache orelse return;
         const found = steps.key orelse return;
-        if (!complete) return;
+        if (!kept) return;
         std.debug.assert(result.ending == .exited);
         const elapsed: u64 = @intCast(steps.started.untilNow(steps.io, .awake).nanoseconds);
         try cache.write(steps.arena, steps.io, results, found, .{

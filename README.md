@@ -217,7 +217,9 @@ Each proof gives one line with its verdict, its time, the count of checks that t
 and the most memory that CBMC held. Each failed check follows it, as
 `path:line:column: error: [check] message`, with the inputs and the calls that reach the check. A
 proof with `.should_fail` prints `note` in place of `error`. A line ends with `, from the cache`
-when CBMC did not run, and the [cache](docs/guide.md#the-cache-of-results) gave the result.
+when CBMC did not run, and the [cache](docs/guide.md#the-cache-of-results) gave the result. A line
+ends with `, at 12 object bits` when the proof ran out of
+[objects](docs/guide.md#object-bits) at 10 bits and sapo ran it again.
 
 | Verdict | Meaning |
 | --- | --- |
@@ -271,6 +273,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Vectors](docs/guide.md#vectors) | Runs each fill of an input in full, so `.unwind` bounds only the loops of the code: a scan of 128 bytes on `@Vector` proves in about 2 s. | main |
 | [Text that a writer formats](docs/guide.md#text-that-a-writer-formats) | Checks each path of a proof apart with `.paths`, so a proof of `Writer.print` fits in memory. | main |
 | [Recursive functions](docs/guide.md#recursive-functions) | Proves the contract of a recursive function at one level: each inner call takes the contract's stub, and `decreases` proves that the recursion ends. | main |
+| [Object bits](docs/guide.md#object-bits) | Starts a proof with a contract or loop invariants at 10 object bits, and runs it again at 12 and then 16 when it runs out of objects. | main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.

@@ -216,6 +216,7 @@ pub fn cbmc_options(
     c_path: []const u8,
     proof: manifest.Proof,
 ) Allocator.Error!cbmc.Options {
+    const has_contracts = proof.contracts.len > 0 or proof.function_contract != null;
     return .{
         .program = arguments.cbmc_program,
         .preprocessor = arguments.preprocessor,
@@ -225,7 +226,8 @@ pub fn cbmc_options(
         .architecture = arguments.architecture,
         .entry = try std.mem.concat(arena, u8, &.{ "sapo_", proof.name }),
         .unwind = proof.unwind,
-        .object_bits = cbmc.object_bits_of(proof.object_bits, arguments.object_bits, proof.contracts.len > 0 or proof.function_contract != null),
+        .object_bits = cbmc.object_bits_of(proof.object_bits, arguments.object_bits, has_contracts),
+        .object_bits_retry = cbmc.retries_object_bits(proof.object_bits, arguments.object_bits, has_contracts),
         .timeout_seconds = arguments.timeout_seconds,
         .memory_mib = proof.memory_mib orelse arguments.memory_mib orelse cbmc.memory_mib_default,
         .solver = proof.solver orelse arguments.solver,
@@ -333,14 +335,20 @@ test "cbmc_options takes the memory limit of the proof first, then of the argume
     try testing.expectEqual(cbmc.memory_mib_default, (try cbmc_options(arena, no_flag, .{}, "p.sapo.c", own_none)).memory_mib);
 }
 
-test "cbmc_options gives a proof that checks a contract the object bits of a proof with contracts" {
+test "cbmc_options gives a proof that checks a contract the object bits of a proof with contracts, and its retry" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const given: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib" };
     const contract: contract_check.FunctionContract = .{ .function = "f", .contract = "c", .declaration = "", .places_len = 1 };
     const checked: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false, .function_contract = contract };
-    try testing.expectEqual(cbmc.object_bits_contracts_default, (try cbmc_options(arena, given, .{}, "p.sapo.c", checked)).object_bits);
+    const options = try cbmc_options(arena, given, .{}, "p.sapo.c", checked);
+    try testing.expectEqual(cbmc.object_bits_contracts_default, options.object_bits);
+    try testing.expect(options.object_bits_retry);
     const plain: manifest.Proof = .{ .name = "proof_b", .unwind = null, .should_fail = false };
     try testing.expectEqual(cbmc.object_bits_default, (try cbmc_options(arena, given, .{}, "p.sapo.c", plain)).object_bits);
+    try testing.expect(!(try cbmc_options(arena, given, .{}, "p.sapo.c", plain)).object_bits_retry);
+    // Bits that a proof or the driver sets are the bits of each run.
+    const set: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib", .object_bits = 12 };
+    try testing.expect(!(try cbmc_options(arena, set, .{}, "p.sapo.c", checked)).object_bits_retry);
 }

@@ -6,7 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
-const coverage = @import("coverage.zig");
+const main_prove = @import("main_prove.zig");
 const main = @import("main.zig");
 const manifest = @import("manifest.zig");
 const memory = @import("memory.zig");
@@ -27,17 +27,12 @@ pub const memory_wait_tries_max = memory_wait_seconds_max * std.time.ms_per_s / 
 /// The tries of a wait in a test: a test that waits longer has lost a slot.
 const test_wait_tries_max = 50;
 
-/// What one run of CBMC gave, and the seconds it took. A proof whose options ask for coverage
-/// also has the lines that a second run gave (decision 30).
-pub const Proved = struct {
-    outcome: cbmc.Outcome,
-    seconds: f64,
-    coverage: ?coverage.Coverage = null,
-};
+/// What one run of the driver gave: its outcome, its seconds, and its coverage.
+pub const Proved = main_prove.Proved;
 
 /// The runs of CBMC, at most `jobs` at once (decision 12), which the report reads in the order of
 /// the proofs.
-pub const Runs = RunsOf(cbmc.Options, cbmc.RunError!Proved, prove);
+pub const Runs = RunsOf(cbmc.Options, cbmc.RunError!Proved, main_prove.prove);
 
 /// The slots of memory that the runs of one driver hold, a list for each run (decisions 19 and
 /// 20).
@@ -168,18 +163,6 @@ pub fn RunsOf(comptime Task: type, comptime Done: type, comptime work: fn (*std.
     };
 }
 
-fn prove(arena_state: *std.heap.ArenaAllocator, io: Io, options: cbmc.Options) cbmc.RunError!Proved {
-    const started = Io.Timestamp.now(io, .awake);
-    const outcome = try cbmc.run(arena_state.allocator(), io, options);
-    const elapsed = started.durationTo(Io.Timestamp.now(io, .awake));
-    // A result from the cache reports the seconds of the run that the cache keeps (decision 36).
-    const seconds = outcome.cached_seconds orelse @as(f64, @floatFromInt(elapsed.nanoseconds)) / std.time.ns_per_s;
-    // The run of coverage holds the same slots, so the runs keep their total of memory.
-    if (!options.coverage or outcome.program_path.len == 0) return .{ .outcome = outcome, .seconds = seconds };
-    const lines = try coverage.run(arena_state.allocator(), io, options, outcome.program_path);
-    return .{ .outcome = outcome, .seconds = seconds, .coverage = lines };
-}
-
 /// Starts the runs that may go on beside run `index`: at most `jobs` from `index` on, while the
 /// slots of their memory limits are free (decision 20). Each run before `index` was released. So
 /// when run `index` has not started, the slots it waits for belong to other drivers.
@@ -245,7 +228,6 @@ pub fn half_of_machine() ?u32 {
 
 const testing = std.testing;
 const preprocess = @import("preprocess.zig");
-const cache = @import("cache.zig");
 
 test "memory_limits lowers the default limit to the total, and refuses a limit over the total" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -437,36 +419,4 @@ test "Runs runs up to jobs programs at once, and gives each result by its index"
     const elapsed = started.durationTo(Io.Timestamp.now(testing.io, .awake));
     // One run after another takes 4 s.
     try testing.expect(elapsed.nanoseconds < 3 * std.time.ns_per_s);
-}
-
-test "prove gives a result from the cache the seconds of the run that the cache keeps" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    // /bin/sh runs the preprocessed C as a script, which writes a report that holds a result.
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proofs.c", .data = "sleep 0.1; echo '[{\"result\": []}]'\n" });
-    const results: cache.Cache = .{ .directory = try std.fs.path.join(arena, &.{ root, "results" }), .identity = @splat(1), .kissat_program = "kissat", .features = .{} };
-    const options: cbmc.Options = .{
-        .program = "/bin/sh",
-        .preprocessor = try preprocess.write_test_program(arena, testing.io, root),
-        .c_path = try std.fs.path.join(arena, &.{ root, "proofs.c" }),
-        .zig_lib = root,
-        .entry = "sapo_proof_a",
-        .features = .{},
-        .cache = &results,
-    };
-    var first_arena: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer first_arena.deinit();
-    const ran = try prove(&first_arena, testing.io, options);
-    try testing.expect(ran.outcome.complete);
-    try testing.expectEqual(null, ran.outcome.cached_seconds);
-    var second_arena: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer second_arena.deinit();
-    const stored = try prove(&second_arena, testing.io, options);
-    try testing.expect(stored.outcome.complete);
-    try testing.expectEqual(stored.outcome.cached_seconds.?, stored.seconds);
-    try testing.expect(stored.seconds >= 0.1);
 }

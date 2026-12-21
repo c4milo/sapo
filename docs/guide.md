@@ -1134,12 +1134,12 @@ const skip_contract = sapo.Contract(skip, struct {
   call.
 - A contract with no `decreases` proves the function for each run that ends. It shows nothing
   about a run that does not end.
-- The proof of `skip` takes any 8 bytes, at any position and depth, in 11 s. The `skip` of a
+- The proof of `skip` takes any 8 bytes, at any position and depth, in 6 s. The `skip` of a
   protobuf decoder took 42 s for 8 bytes under its contract. A proof of its whole recursion gave
   no result for 5 bytes after 9 minutes.
-- A contract proof holds 4,096 objects by default (decision 10), and DFCC's checks hold arrays of
-  that size. The contract proof of the protobuf `skip` ran out of 4,000 MiB in 40 s. With
-  `.object_bits = 10`, it took 42 s and 3,400 MiB.
+- A contract proof starts at 10 object bits, 1024 objects ([Object bits](#object-bits)), and
+  CBMC's checks of `modifies` hold arrays of that size. At 10 bits, the contract proof of the
+  protobuf `skip` took 42 s and 3,400 MiB. At 12 bits, it ran out of 4,000 MiB in 40 s.
 - A call through a pointer does not take the stub, and fails as `[contract]`.
 - A replay runs the whole recursion, with no stub. A failure at an inner call may not repeat
   there.
@@ -1311,8 +1311,9 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
 - A loop inside a loop with an invariant needs an invariant of its own.
 
 A failed invariant prints `[loop_invariant]` at the line of the loop. A proof with loop invariants or a
-contract takes 12 object bits by default, because CBMC's checks of `modifies` cost about twice as
-much with each bit. Set `.object_bits` when a proof needs more than 4096 objects.
+contract starts at 10 object bits, because CBMC's checks of `modifies` cost about twice as much
+with each bit. sapo runs it again at 12 and 16 bits when it needs more objects
+([Object bits](#object-bits)).
 
 ### Loop termination
 
@@ -1520,8 +1521,8 @@ sapo: proof_midpoint_stays_between: PROVED in 0.28 s, 4 checks, 40 MiB, from the
   can change that C, and each proof of the file then runs again. The C holds the options of each
   proof, so a change to the options of one proof runs each proof of the file again too.
 - The cache keeps each run that CBMC completed: PROVED, FAILED, or NOT DECIDED by CBMC's own
-  checks. It keeps no run that a limit of time or memory stopped, so such a proof runs again in
-  each build.
+  checks. It also keeps a run that ran out of objects ([Object bits](#object-bits)). It keeps no
+  run that a limit of time or memory stopped, so such a proof runs again in each build.
 - When Zig compiles a proof file again, it can give the functions of the C other names, with no
   change to the source. The proofs of the file then run again.
 - `.cache = false` in the options of `add_proofs` turns the cache off. The driver run by hand keeps
@@ -1531,6 +1532,54 @@ sapo: proof_midpoint_stays_between: PROVED in 0.28 s, 4 checks, 40 MiB, from the
 
 On 4 x86-64 cores, a warm `zig build examples` took 21.6 s with the cache, and 1 min 37 s without
 it ([decision 36](decisions.md#36-a-cache-of-proof-results-2026-12-19)).
+
+## Object bits
+
+CBMC gives each object of a proof a number in the high bits of a pointer. A proof with 10 object
+bits holds 1024 objects. A proof with no contract and no loop invariants takes 16 bits, 65,536
+objects. A proof with a contract or loop invariants starts at 10 bits, because CBMC's checks of
+`modifies` hold arrays of 2^bits elements, and each bit costs about twice the time and memory.
+
+When CBMC stops with "too many addressed objects", sapo runs the proof again at 12 bits, then at
+16. The table of `examples/object_bits.zig` points at 1100 constants, each an object of its own:
+
+```zig
+const cells: [cells_len]*const u32 = blk: {
+    @setEvalBranchQuota(4 * cells_len);
+    var pointers: [cells_len]*const u32 = undefined;
+    for (&pointers, 0..) |*pointer, index| {
+        const value: u32 = index;
+        pointer.* = &value;
+    }
+    break :blk pointers;
+};
+
+fn cell_at(index: usize) u32 {
+    return cells[index].*;
+}
+```
+
+The proof of `cell_at`'s contract runs out of objects at 10 bits, and proves the contract at 12.
+The report ends its line with the bits of the run that it gives:
+
+```text
+sapo: proof_cell_contract: PROVED in 11.78 s, 14 checks, 84 MiB, at 12 object bits
+sapo: proof_cell_contract_at_12_bits: PROVED in 7.26 s, 14 checks, 84 MiB
+```
+
+- The run at 10 bits took 5 s. Set `.object_bits = 12`, as the mark names, and the proof runs
+  once.
+- A proof's `.object_bits`, the `.object_bits` of `add_proofs` and `--object-bits` set the bits of
+  each run, and sapo runs the proof once.
+- The runs share the proof's time limit. Each run keeps the proof's memory limit.
+- The cache keeps a run that ran out of objects. A later build reads it, and goes on to the run
+  at the next bits.
+- At 16 bits, a proof that runs out of objects is NOT DECIDED, with CBMC's message.
+
+At 10 bits, the contracts of `examples/` took 38% to 95% of the time and 39% to 76% of the memory
+that they took at 12. The contract proof of a protobuf decoder's `skip` held more than 256 objects,
+and ran out of memory in 40 s at 12 bits
+([decision 57](decisions.md#57-object-bits-by-retry-2026-12-21)).
 
 ## Proofs by name
 
@@ -1678,7 +1727,7 @@ the type that holds it.
 | `.stubs` | none | The functions that the proof replaces. |
 | `.contract` | none | The contract that the proof checks, as `<contract>.checked`. |
 | `.loop_invariants` | none | The invariants of the loops that the proof reaches, at most 16. |
-| `.object_bits` | the `.object_bits` of `add_proofs`, else 16, or 12 for a proof with loop invariants or a contract | The bits of a pointer that CBMC gives to the object number. A proof may hold 2^object_bits objects. |
+| `.object_bits` | the `.object_bits` of `add_proofs`, else 16, or 10, 12 and then 16 for a proof with loop invariants or a contract | The bits of a pointer that CBMC gives to the object number. A proof may hold 2^object_bits objects. With no bits set, a proof with loop invariants or a contract runs again at the next bits when it runs out of objects ([Object bits](#object-bits)). |
 
 ### Options of `add_proofs` and `add_replays`
 
@@ -1692,7 +1741,7 @@ the type that holds it.
 | `.cbmc` | `cbmc` on `PATH`, else the bundle | The CBMC program: a name on `PATH`, or a path. With none, the build takes `cbmc` from `PATH`, or fetches the bundle of the host when `PATH` holds none. |
 | `.kissat` | the bundle's, else `kissat` on `PATH` | The Kissat program, which CBMC runs for each proof whose solver is Kissat. With none, the build takes it from the bundle when it takes CBMC from there, and else from `PATH`. |
 | `.solver` | MiniSat | The solver of each proof whose options choose none. |
-| `.object_bits` | 16, or 12 for a proof with loop invariants or a contract | The object bits of each proof whose options set none. |
+| `.object_bits` | 16, or 10, 12 and then 16 for a proof with loop invariants or a contract | The object bits of each proof whose options set none. A proof takes these bits for each run. |
 | `.timeout_seconds` | 600 | The seconds that CBMC may run on one proof. 0 sets no limit. |
 | `.jobs` | the count of CPUs | The proofs that CBMC proves at once. |
 | `.memory_mib` | 4096 | The MiB that one run of CBMC may hold, for each proof whose options set none. |

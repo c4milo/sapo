@@ -347,6 +347,7 @@ test {
     _ = @import("locate.zig");
     _ = @import("loops.zig");
     _ = @import("main_runs.zig");
+    _ = @import("main_prove.zig");
     _ = main_arguments;
     _ = main_programs;
     _ = @import("pointer_order.zig");

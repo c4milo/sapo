@@ -43,7 +43,7 @@ pub fn write_proof(
     seconds: f64,
 ) !Verdict {
     const verdict = verdict_of(proof, outcome);
-    try write_header(out, proof.name, verdict, seconds, zig_checks(outcome), outcome.peak_bytes, outcome.cached_seconds != null);
+    try write_header(out, proof.name, verdict, seconds, zig_checks(outcome), outcome.peak_bytes, .{ .object_bits = outcome.object_bits, .cached = outcome.cached_seconds != null });
     for (outcome.errors) |text| try out.print("sapo: cbmc: {s}\n", .{std.mem.trimEnd(u8, text, "\n")});
     // One replay for the proof: a native run stops at its first failure. A test cannot apply the
     // stubs of a proof, so a proof with stubs gets none (decision 15).
@@ -155,19 +155,31 @@ pub fn write_place(out: *Io.Writer, cwd: []const u8, place: Place) !void {
     if (place.column != 0) try out.print(":{d}", .{place.column});
 }
 
-/// Writes the line of a proof's verdict, its time, the count of its checks and the peak memory of
-/// its run of CBMC, in MiB rounded up (decision 19).
-/// The first line of a proof's report. A result from the cache ends it with `cached_mark`
-/// (decision 36).
-fn write_header(out: *Io.Writer, name: []const u8, verdict: Verdict, seconds: f64, count: usize, peak_bytes: u64, cached: bool) !void {
+/// The marks at the end of the first line of a proof's report.
+const Marks = struct {
+    /// The object bits of a run after the first ran out of objects (decision 57).
+    object_bits: ?u32 = null,
+    /// Whether the result came from the cache (decision 36).
+    cached: bool = false,
+};
+
+/// Writes the first line of a proof's report: its verdict, its time, the count of its checks and
+/// the peak memory of its run of CBMC, in MiB rounded up (decision 19), then `object_bits_mark`
+/// and `cached_mark` where `marks` holds them.
+fn write_header(out: *Io.Writer, name: []const u8, verdict: Verdict, seconds: f64, count: usize, peak_bytes: u64, marks: Marks) !void {
     const peak_mib = std.math.divCeil(u64, peak_bytes, memory.mib_bytes) catch unreachable;
-    try out.print("sapo: {s}: {s} in {d:.2} s, {d} {s}, {d} MiB{s}\n", .{
-        name, verdict.text(), seconds, count, if (count == 1) "check" else "checks", peak_mib, if (cached) cached_mark else "",
+    try out.print("sapo: {s}: {s} in {d:.2} s, {d} {s}, {d} MiB", .{
+        name, verdict.text(), seconds, count, if (count == 1) "check" else "checks", peak_mib,
     });
+    if (marks.object_bits) |bits| try out.print(object_bits_mark, .{bits});
+    try out.print("{s}\n", .{if (marks.cached) cached_mark else ""});
 }
 
 /// The end of the first line of a proof whose result came from the cache (decision 36).
 pub const cached_mark = ", from the cache";
+/// The mark of a proof that ran again at more object bits, with the bits of the run that the
+/// report gives (decision 57).
+pub const object_bits_mark = ", at {d} object bits";
 
 /// The calls that led to the failure, the innermost first, for each function that maps to Zig.
 fn write_calls(out: *Io.Writer, locator: *Locator, cwd: []const u8, property: cbmc.Property) !void {
@@ -357,16 +369,20 @@ test "write_proof counts no reach check, and writes no failure of a reach check 
     try testing.expectEqual(0, std.mem.count(u8, text, "reach"));
 }
 
-test "write_header names one check and more as checks, gives the peak in MiB rounded up, and marks a result from the cache" {
-    var buffer: [256]u8 = undefined;
+test "write_header names one check and more as checks, gives the peak in MiB rounded up, and marks the bits of a run again and a result from the cache" {
+    var buffer: [512]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);
-    try write_header(&out, "proof_a", .proved, 0.5, 1, 412 * memory.mib_bytes, false);
-    try write_header(&out, "proof_b", .failed, 2, 3, 412 * memory.mib_bytes + 1, false);
-    try write_header(&out, "proof_c", .proved, 0.26, 4, 37 * memory.mib_bytes, true);
+    try write_header(&out, "proof_a", .proved, 0.5, 1, 412 * memory.mib_bytes, .{});
+    try write_header(&out, "proof_b", .failed, 2, 3, 412 * memory.mib_bytes + 1, .{});
+    try write_header(&out, "proof_c", .proved, 0.26, 4, 37 * memory.mib_bytes, .{ .cached = true });
+    try write_header(&out, "proof_d", .proved, 3.1, 4, 37 * memory.mib_bytes, .{ .object_bits = 12 });
+    try write_header(&out, "proof_e", .failed, 0.1, 2, 37 * memory.mib_bytes, .{ .object_bits = 16, .cached = true });
     try testing.expectEqualStrings(
         \\sapo: proof_a: PROVED in 0.50 s, 1 check, 412 MiB
         \\sapo: proof_b: FAILED in 2.00 s, 3 checks, 413 MiB
         \\sapo: proof_c: PROVED in 0.26 s, 4 checks, 37 MiB, from the cache
+        \\sapo: proof_d: PROVED in 3.10 s, 4 checks, 37 MiB, at 12 object bits
+        \\sapo: proof_e: FAILED in 0.10 s, 2 checks, 37 MiB, at 16 object bits, from the cache
         \\
     , out.buffered());
 }
