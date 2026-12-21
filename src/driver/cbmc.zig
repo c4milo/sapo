@@ -14,6 +14,7 @@ const contract_check = @import("contract_check.zig");
 const rewrite_remainder = @import("rewrite_remainder.zig");
 const preprocess = @import("preprocess.zig");
 const cache = @import("cache.zig");
+const limits = @import("cbmc_limits.zig");
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
 /// The most bytes of CBMC's output the driver reads. A trace of a large proof is long.
@@ -21,29 +22,8 @@ pub const output_len_max = 1024 * 1024 * 1024;
 /// The operating system CBMC models.
 pub const operating_system = "linux";
 
-/// The architectures that a proof build targets, by their Zig names. CBMC models the same one
-/// (decision 7).
-pub const Architecture = enum {
-    x86_64,
-    aarch64,
-
-    /// The name that CBMC's `--arch` takes.
-    pub fn cbmc_name(architecture: Architecture) []const u8 {
-        return switch (architecture) {
-            .x86_64 => "x86_64",
-            .aarch64 => "arm64",
-        };
-    }
-
-    /// The `--target` of goto-cc, which gives the goto program the same architecture. Without it,
-    /// goto-cc takes the host's.
-    pub fn goto_cc_target(architecture: Architecture) []const u8 {
-        return switch (architecture) {
-            .x86_64 => "--target=x86_64-linux-gnu",
-            .aarch64 => "--target=aarch64-linux-gnu",
-        };
-    }
-};
+/// The architectures that a proof build targets, by their Zig names (decision 7).
+pub const Architecture = @import("cbmc_architecture.zig").Architecture;
 
 pub const Options = struct {
     /// The CBMC program, a name on PATH or a path.
@@ -93,6 +73,8 @@ pub const Options = struct {
     cache: ?*const cache.Cache = null,
     /// The CBMC names of the loops of sapo's fills, each with its bound (decision 53).
     fill_loops: []const []const u8 = &.{},
+    /// Whether CBMC checks each path apart, with `--paths lifo` (decision 55).
+    paths: bool = false,
 };
 
 /// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC 6.11.0 links
@@ -114,33 +96,17 @@ fn solver_arguments(options: Options) [2][]const u8 {
 pub const solver_default: Solver = .minisat;
 pub const RunError = cbmc_process.Error || Io.Dir.WriteFileError;
 
-/// The object bits of a proof that sets none, when the driver has no `--object-bits`: 16, as
-/// Kani's. CBMC's own, 8, allows 256 objects, and a proof over a slice of 31 bytes already needs
-/// more (decision 10).
-pub const object_bits_default = 16;
-/// The object bits of a proof with loop invariants or a contract that sets none, when the driver
-/// has no `--object-bits`. DFCC's write sets hold arrays of 2^object_bits elements, so 16 bits
-/// cost ten times the time and memory of 12 (decision 10).
-pub const object_bits_contracts_default = 12;
+pub const object_bits_default = limits.object_bits_default;
+pub const object_bits_contracts_default = limits.object_bits_contracts_default;
+pub const object_bits_of = limits.object_bits_of;
+pub const timeout_seconds_default = limits.timeout_seconds_default;
+pub const timeout_message = limits.timeout_message;
+pub const memory_mib_default = limits.memory_mib_default;
 
-/// The object bits of a proof's run: its own, else the driver's, else the default for its kind.
-pub fn object_bits_of(own: ?u32, given: ?u32, has_contracts: bool) u32 {
-    return own orelse given orelse if (has_contracts) object_bits_contracts_default else object_bits_default;
+/// The error of a proof of `options` whose run of CBMC passed its memory limit.
+pub fn memory_text(arena: Allocator, options: Options) Allocator.Error![]const u8 {
+    return limits.memory_text(arena, options.memory_mib, options.paths);
 }
-
-/// The default of `--timeout`: 600 s. A loop whose count depends on an input, in a proof with no
-/// `.unwind`, keeps CBMC running with no end (decision 11).
-pub const timeout_seconds_default = 600;
-
-/// The error of a proof that CBMC did not decide in its time.
-pub const timeout_message = "no result before the time limit: give .unwind to each loop whose count depends on an input, or pass a larger --timeout";
-
-/// The default of `--memory`: 4096 MiB for each run of CBMC (decision 19).
-pub const memory_mib_default = 4096;
-
-/// The error of a proof whose run of CBMC passed its memory limit. Its argument is the limit in
-/// MiB.
-pub const memory_message = "stopped at the memory limit of {d} MiB: give each loop a smaller .unwind, or set a larger .memory_mib or --memory";
 
 /// The command that runs CBMC on one proof: on the preprocessed C of `c_path`, or on the goto
 /// program of `goto_path`.
@@ -162,6 +128,7 @@ pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const 
     }
     if (try cbmc_contracts.unwindset(arena, options)) |set| try arguments.appendSlice(arena, &.{ "--unwindset", set });
     if (options.unwind != null or options.goto_path != null) try arguments.append(arena, "--unwinding-assertions");
+    if (options.paths) try arguments.appendSlice(arena, &.{ "--paths", "lifo" });
     try arguments.appendSlice(arena, &.{ "--object-bits", try std.fmt.allocPrint(arena, "{d}", .{options.object_bits}) });
     try arguments.appendSlice(arena, &solver_arguments(options));
     return arguments.items;
@@ -235,7 +202,7 @@ pub fn outcome_of(arena: Allocator, result: cbmc_process.Result, options: Option
     const stopped: []const u8 = switch (result.ending) {
         .exited => "",
         .timed_out => timeout_message,
-        .memory_passed => try std.fmt.allocPrint(arena, memory_message, .{options.memory_mib}),
+        .memory_passed => try memory_text(arena, options),
     };
     if (stopped.len > 0) {
         return .{ .properties = &.{}, .errors = try arena.dupe([]const u8, &.{stopped}), .complete = false, .peak_bytes = result.peak_bytes };
@@ -395,6 +362,16 @@ test "argv names the architecture of the C as CBMC's --arch takes it" {
     try testing.expect(std.mem.indexOf(u8, joined, " --arch arm64 --os linux ") != null);
 }
 
+test "argv checks each path apart for a proof with .paths alone" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const merged = try std.mem.join(arena, " ", try argv(arena, .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .features = .{} }));
+    try testing.expect(std.mem.indexOf(u8, merged, "--paths") == null);
+    const apart = try std.mem.join(arena, " ", try argv(arena, .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .paths = true, .features = .{} }));
+    try testing.expect(std.mem.indexOf(u8, apart, " --paths lifo ") != null);
+}
+
 test "argv names the solver as CBMC's --sat-solver takes it" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -458,13 +435,6 @@ test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {
     const dereference = outcome.properties[1];
     try testing.expectEqualStrings("pointer_dereference", dereference.check);
     try testing.expectEqualStrings("dereference failure: pointer NULL in *res", dereference.message);
-}
-
-test "object_bits_of takes the proof's bits, then the driver's, then the default of its kind" {
-    try testing.expectEqual(10, object_bits_of(10, 14, true));
-    try testing.expectEqual(14, object_bits_of(null, 14, true));
-    try testing.expectEqual(object_bits_contracts_default, object_bits_of(null, null, true));
-    try testing.expectEqual(object_bits_default, object_bits_of(null, null, false));
 }
 
 test "class_of reads the class of a property id" {

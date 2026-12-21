@@ -53,12 +53,13 @@
 - `src/root.zig` sets `sapo.panic` as the panic handler of the build. Each safety check then calls
   one function of that handler, which the driver finds by name.
 - `src/root.zig` exports a manifest, `sapo_manifest`: one line for each proof, as `<name>
-  unwind=<n|null> should_fail=<true|false> reach_checks=<true|false> solver=<name|null>
-  memory_mib=<n|null> object_bits=<n|null> stubs=<n> stub_paths=<index>:<path>,...
-  invariants=<loop>/<values>/<modifies>;... contract=<n|null> namespace=<proofs|>`. `stub_paths`
-  gives the index and the path of each stub of a private function (§9, decision 49). `contract`
-  gives the count of the places of the contract that the proof checks (§9), also for an automatic
-  proof (decision 39). `reach_checks` is the option of decision 38.
+  unwind=<n|null> should_fail=<true|false> reach_checks=<true|false> paths=<true|false>
+  solver=<name|null> memory_mib=<n|null> object_bits=<n|null> stubs=<n>
+  stub_paths=<index>:<path>,... invariants=<loop>/<values>/<modifies>;... contract=<n|null>
+  namespace=<proofs|>`. `stub_paths` gives the index and the path of each stub of a private
+  function (§9, decision 49). `contract` gives the count of the places of the contract that the
+  proof checks (§9), also for an automatic proof (decision 39). `reach_checks` is the option of
+  decision 38, and `paths` the option of decision 55.
   `sapo.manifest` writes it at compile time. `namespace` is empty for a proof of the file itself.
 - Each function of `src/sapo_proofs.zig` that reads the proofs of the file sets Zig's quota of
   comptime branches. The quota grows with the public declarations of the file and of its
@@ -432,6 +433,12 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   gives each loop of a C function of `fill`, in `sapo_composite.zig`, a bound of 4,097. CBMC
   numbers the loops of a function from 0, so `fills.zig` names them `<function>.<index>`. Each fill
   of sapo's then runs up to 4,096 passes, whatever `n` is (decision 53).
+- A proof with `.paths` adds `--paths lifo`, so CBMC checks each path apart, in place of one
+  formula of every path (decision 55). Its JSON has the keys of the other mode, and a failure has
+  its trace. A reach check of an assert that an input reaches fails in this mode too. The
+  argument goes into the key of the cache (below).
+- A run past its memory limit adds `, or set .paths = true to check each path apart` to its
+  error, unless the proof sets `.paths`.
 - A proof with no `.unwind` lets CBMC unroll each loop until its condition is false. A loop whose
   bound depends on an input then never ends. The driver stops CBMC after `--timeout` seconds,
   600 by default, and the verdict is NOT DECIDED (decision 11).
@@ -486,8 +493,10 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   change.
 - With `--coverage=<file>`, the driver runs CBMC a second time after each proof, on the `.i`
   file, or for a proof with contracts or loop invariants on `<base>.contracts.goto` (decision 30).
-  The command is the proof's, without `--trace`, `--memory-leak-check` and
-  `--unwinding-assertions`, and with `--cover location --no-assertions`. CBMC 6.11.0 refuses
+  The command is the proof's, without `--trace`, `--memory-leak-check`,
+  `--unwinding-assertions` and `--paths lifo`, and with `--cover location --no-assertions`.
+  With `--paths lifo`, CBMC 6.11.0 gave 8 of 336 locations of a proof in under 1 s, where every
+  path at once gives more (decision 55). CBMC 6.11.0 refuses
   `--unwinding-assertions` in this mode: it exits 1 and its JSON does not parse.
 - In that mode, CBMC 6.11.0 turns each assertion into an assumption, and gives a goal to each
   basic block. Its JSON holds `goals`, and each goal holds `status`, `satisfied` or `failed`, and

@@ -44,6 +44,9 @@ pub const AutomaticOptions = struct {
     /// Whether each proof fails as vacuous when no input reaches the call of its function, as
     /// `sapo.Options.reach_checks` sets it (decision 38).
     reach_checks: bool = true,
+    /// Whether CBMC checks each path of each proof apart, as `sapo.Options.paths` sets it
+    /// (decision 55).
+    paths: bool = false,
     /// The types that each `comptime` type parameter and each `anytype` parameter of a generic
     /// function takes, one instance for each choice (decision 34).
     types: []const type = &.{u8},

@@ -336,6 +336,7 @@ test {
     _ = @import("c_text.zig");
     _ = @import("cbmc_json.zig");
     _ = @import("cbmc_contracts.zig");
+    _ = @import("cbmc_limits.zig");
     _ = @import("checks.zig");
     _ = @import("invariants.zig");
     _ = @import("invariants_json.zig");

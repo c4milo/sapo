@@ -7,6 +7,8 @@ const std = @import("std");
 /// The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one.
 pub const refused_cases = @import("checks_refused.zig").refused_cases;
 
+const excerpts = @import("checks_excerpts.zig");
+
 /// An example file: the count of its proofs, and the line that the report writes for each failure
 /// that a proof with `.should_fail` expects, so that a proof that fails at another check fails the
 /// step.
@@ -151,6 +153,15 @@ pub const feature_examples = [_]CheckedExample{
         "    in line_len_slip at examples/vector.zig:38\n",
         "examples/vector.zig:21: note: [unwind] a loop here can run more times than the proof's .unwind allows\n",
         "    in line_len at examples/vector.zig:21\n",
+    } },
+    // A line that `std.Io.Writer` formats: each proof checks each path apart (decision 55). The
+    // solver picks the length, so the check holds its type alone.
+    .{ .file = "examples/formatting.zig", .proofs = 2, .failures = &.{
+        "sapo: proof_content_length: PROVED in ",
+        "examples/formatting.zig:24:59: note: [unwrap_error] attempt to unwrap error\n" ++
+            "    input u16 = ",
+        "    in content_length_short at examples/formatting.zig:24\n" ++
+            "    in proof_content_length_short at examples/formatting.zig:55\n",
     } },
     // A proof reads the private declarations of each file of a module, through the copy that
     // `.private_imports` opens. The report names the module's own file (decision 51).
@@ -426,14 +437,14 @@ pub const feature_examples = [_]CheckedExample{
     },
 };
 
-/// The replay tests that `zig build examples` runs. Each replay must stop at the failure that its
-/// proof found. A test runs with no build protocol, so its panic reaches stderr.
 /// The stem of the file of the replay check `replay`, a dot and the name of its proof. Each check
 /// takes its test through `names.replay_filters`, as `add_replays` takes a part (decision 54).
 pub fn replay_part(allocator: std.mem.Allocator, replay: anytype) []const u8 {
     return std.fmt.allocPrint(allocator, "{s}.{s}", .{ std.fs.path.stem(replay.file), replay.test_name["replay ".len..] }) catch @panic("OOM");
 }
 
+/// The replay tests that `zig build examples` runs. Each replay must stop at the failure that its
+/// proof found. A test runs with no build protocol, so its panic reaches stderr.
 pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: []const u8, module: ?ExampleModule = null, private_imports: []const []const u8 = &.{} }{
     .{ .file = "examples/replay.zig", .test_name = "replay proof_midpoint_naive_overflows", .panic = "panic: integer overflow" },
     .{ .file = "examples/replay.zig", .test_name = "replay proof_value_is_not_seven", .panic = "panic: sapo.assert: the value is not 7" },
@@ -451,47 +462,13 @@ pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: 
     .{ .file = "examples/aliases.zig", .test_name = "replay automatic_midpoint_u8", .panic = "panic: integer overflow" },
     .{ .file = "examples/floats.zig", .test_name = "replay proof_percent_byte", .panic = "panic: integer part of floating point value out of bounds" },
     .{ .file = "examples/remainder.zig", .test_name = "replay proof_wrap_degrees_below_turn", .panic = "panic: sapo.assert: the wrapped angle is less than 360" },
+    .{ .file = "examples/formatting.zig", .test_name = "replay proof_content_length_short", .panic = "panic: attempt to unwrap error" },
     .{ .file = "examples/composite.zig", .test_name = "replay proof_put_up_to_the_largest_body_runs", .panic = "panic: sapo.assert: a put of up to size_max bytes runs" },
     // The replay builds the module for the host, in Debug, so the overflow panics (decision 48).
     .{ .file = "examples/module_target.zig", .test_name = "replay proof_bytes_of_words_overflows", .panic = "panic: integer overflow", .module = machine_module },
 };
 
 /// The documents whose Zig blocks `tools/document_excerpts.zig` holds to the files they quote.
-pub const excerpt_documents = [_][]const u8{ "README.md", "docs/guide.md" };
-
-/// The files that the Zig blocks of `excerpt_documents` quote. A block must quote one of them as
-/// it is, and each one must be quoted by a block.
-pub const excerpt_sources = [_][]const u8{
-    "examples/basic.zig",
-    "examples/replay.zig",
-    "examples/bounds.zig",
-    "examples/ring_buffer.zig",
-    "examples/private.zig",
-    "examples/private_import.zig",
-    "examples/automatic.zig",
-    "examples/automatic_bytes.zig",
-    "examples/automatic_contracts.zig",
-    "examples/sentinel.zig",
-    "examples/sentinel_strings.zig",
-    "examples/floats.zig",
-    "examples/inputs.zig",
-    "examples/remainder.zig",
-    "examples/composite.zig",
-    "examples/type_values_ranges.zig",
-    "examples/type_methods.zig",
-    "examples/type_methods_counters.zig",
-    "examples/generic.zig",
-    "examples/generic_items.zig",
-    "examples/aliases_names.zig",
-    "examples/contract.zig",
-    "examples/loop_invariant.zig",
-    "examples/loop_termination.zig",
-    "examples/module_target.zig",
-    "examples/private_stub.zig",
-    "examples/extern_stub.zig",
-    "examples/vector.zig",
-    "examples/coverage.zig",
-    "examples/vacuous.zig",
-    // The step of the README's Install, in a project that depends on sapo (decision 23).
-    "tools/bundle_check/build.zig",
-};
+pub const excerpt_documents = excerpts.excerpt_documents;
+/// The files that the Zig blocks of `excerpt_documents` quote.
+pub const excerpt_sources = excerpts.excerpt_sources;

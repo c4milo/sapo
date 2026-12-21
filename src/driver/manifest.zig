@@ -13,6 +13,8 @@ pub const Proof = struct {
     should_fail: bool,
     /// Whether a reach check that no input reaches makes the proof vacuous (decision 38).
     reach_checks: bool = true,
+    /// Whether CBMC checks each path of the proof apart (decision 55).
+    paths: bool = false,
     /// The solver the proof chose, or null for the driver's.
     solver: ?Solver = null,
     /// The MiB of memory the proof's run of CBMC may hold, or null for the driver's `--memory`.
@@ -151,6 +153,8 @@ fn parse_field(arena: Allocator, proof: *Proof, field: []const u8) Error!void {
         proof.should_fail = std.mem.eql(u8, value, "true");
     } else if (value_of(field, "reach_checks=")) |value| {
         proof.reach_checks = std.mem.eql(u8, value, "true");
+    } else if (value_of(field, "paths=")) |value| {
+        proof.paths = std.mem.eql(u8, value, "true");
     } else if (value_of(field, "namespace=")) |value| {
         proof.namespace = value;
     } else if (value_of(field, "stubs=")) |value| {
@@ -296,7 +300,7 @@ test "parse reads each proof and its options" {
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
         \\zig_extern struct arr_71_u8_5596 const sapo_manifest;
-        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false reach_checks=false solver=cadical memory_mib=512 object_bits=10 stubs=2 contract=3 namespace=\nproof_b unwind=null should_fail=true solver=null memory_mib=null stubs=0 contract=null namespace=proofs\n"};
+        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false reach_checks=false paths=true solver=cadical memory_mib=512 object_bits=10 stubs=2 contract=3 namespace=\nproof_b unwind=null should_fail=true solver=null memory_mib=null stubs=0 contract=null namespace=proofs\n"};
     ;
     const proofs = try parse(arena_state.allocator(), c_text);
     try testing.expectEqual(2, proofs.len);
@@ -307,6 +311,8 @@ test "parse reads each proof and its options" {
     try testing.expect(proofs[1].should_fail);
     try testing.expect(!proofs[0].reach_checks);
     try testing.expect(proofs[1].reach_checks);
+    try testing.expect(proofs[0].paths);
+    try testing.expect(!proofs[1].paths);
     try testing.expectEqual(.cadical, proofs[0].solver.?);
     try testing.expectEqual(null, proofs[1].solver);
     try testing.expectEqual(512, proofs[0].memory_mib.?);

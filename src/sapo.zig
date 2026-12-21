@@ -36,6 +36,11 @@ pub const Options = struct {
     /// (decision 38). Set it to false for an assert that no input of this proof reaches on
     /// purpose, such as one in a helper that several proofs share.
     reach_checks: bool = true,
+    /// Whether CBMC checks each path of the proof apart, with `--paths lifo`, in place of one
+    /// formula of every path (decision 55). A proof whose formula runs out of memory can fit,
+    /// such as one that formats a number through `std.Io.Writer`. A proof with many paths takes
+    /// much longer, so leave it off unless a run stops at the memory limit.
+    paths: bool = false,
     /// The SAT solver CBMC runs on the proof. Null takes the driver's `--solver`, MiniSat by
     /// default. One solver can be much faster than another on one proof, so try each on a slow
     /// proof.

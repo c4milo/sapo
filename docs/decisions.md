@@ -3230,3 +3230,68 @@ What the build does:
   prove 3 of 3 proofs, and `examples/architecture.zig` with it, which must run no CBMC. Each
   replay check of `zig build examples` takes its test through the same rewrite, with the part
   `<stem>.<proof>`, and must stop with its panic.
+
+## 55. Each path apart (2026-12-21)
+
+**Ruled** on 2026-12-21. The owner took the proposed answer to the first question. On the second,
+the owner first took the model, then left it out once an A/B showed that it saved almost no time.
+Built on 2026-12-21, as "What the build does" at the end of this entry says.
+
+On 2026-12-21 a spike ran sapo on connect-zig's protobuf and connect modules. Proofs of the wire
+format took about 1 s each. A proof of a line that `std.Io.Writer` formats stopped at the memory
+limit of 4096 MiB in 13 to 17 s. This happened with `bufPrint`, `Writer.printInt` and connect-zig's
+gRPC timeout, even for the digits of a `u8`.
+
+The spike found the cause, with CBMC 6.11.0 on x86-64:
+
+- `printInt` writes the digits into a `[65]u8` at places that depend on the number. Then
+  `alignBufferOptions` calls `writeAll` on the slice of digits.
+- `writeAll` loops over `write` and `drain`. Its second pass slices at the count that the first
+  `write` gave, so CBMC models two copies of a length that depends on an input.
+- The digit loop alone took 0.9 s, and `writeAll` alone about 2 s. The digits and then
+  `writeAll` ran out of memory as one formula. CBMC's other array encodings and Z3 did not help.
+- With `--paths lifo`, CBMC checks each path apart. On one path the count of digits is a
+  constant. The digits and then `writeAll` took 1 s, and `bufPrint` of a `u8` 100 s.
+- Path mode costs a proof with many paths much more: the varint round trip of connect-zig went
+  from 1 s to more than 120 s, and the envelope round trip from 2 s to 18 s.
+
+The first question asked how a proof asks for path mode. Proposed: an option, `.paths = true`, of
+a proof and of an automatic set, off by default. A run that stops at the memory limit names it in
+its error. The alternatives:
+
+- Path mode for each proof. Each proof with many paths would take a hundred times longer.
+- A second run in path mode after a run stops at the memory limit. Each proof that does not fit
+  either way would take its time twice, and the time of a proof would depend on its memory limit.
+
+The second question asked about a stub of `writeAll` that copies once for a fixed writer. The
+spike had timed `printInt` of a `u8` with it in 6 s, against `bufPrint` without it in 100 s. The
+owner took `sapo.models.write_all`, a stub that sapo would export, with a unit test that holds it
+to std. Then an A/B timed the same proof with the stub and without it, each with `.paths`:
+
+| Proof | With the stub | Without it |
+| --- | --- | --- |
+| `printInt` of any `u8` | 6.7 s | 7.2 s |
+| The header line of `examples/formatting.zig`, of any `u16` | 23.4 s | 26.1 s |
+| `bufPrint` of any `u64` | 352.8 s | 352.9 s |
+
+On one path the second pass already slices at a constant, so the stub has little left to save.
+Without `.paths`, `printInt` of a `u8` with the stub still stopped at a limit of 2000 MiB, after
+102 s. The spike's two times came from two different calls. So the owner left the stub out: it
+would add a public name, a stub in place of code that the program runs, and a check at each Zig
+update, for at most a tenth of the time.
+
+What it leaves out:
+
+- Line coverage runs CBMC on every path at once. With `--paths lifo`, `--cover location` gave 8
+  of 336 locations of a proof in under 1 s.
+- A model of a function of std. A new model takes a decision of its own, with an A/B.
+
+What the build does:
+
+- `sapo.Options` and `sapo.AutomaticOptions` take `.paths`. The manifest carries it as `paths=`,
+  and the driver passes `--paths lifo` to CBMC for such a proof. The argument goes into the key of
+  the cache, so a result of one mode does not stand for the other.
+- A run past its memory limit adds `, or set .paths = true to check each path apart` to its error,
+  unless the proof already sets `.paths`.
+- `examples/formatting.zig` proves a header line that `Writer.print` writes, with `.paths`, and
+  finds a buffer one digit short. `zig build examples` runs it.

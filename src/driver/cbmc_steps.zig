@@ -51,7 +51,7 @@ pub const Steps = struct {
         switch (result.ending) {
             .exited => {},
             .timed_out => steps.failure = cbmc.timeout_message,
-            .memory_passed => steps.failure = try std.fmt.allocPrint(steps.arena, cbmc.memory_message, .{steps.options.memory_mib}),
+            .memory_passed => steps.failure = try cbmc.memory_text(steps.arena, steps.options),
         }
         if (result.ending != .exited) return null;
         if (must_succeed and !result.succeeded) {
@@ -157,6 +157,29 @@ test "a step that fails gives the end of its output as the error" {
     try testing.expectEqual(null, try steps.run(&.{ "/bin/sh", "-c", "echo first; echo second; echo third >&2; exit 6" }, true));
     try testing.expectEqualStrings("/bin/sh failed:\nfirst\nsecond\nthird\n", steps.failure);
     try testing.expect((try steps.run(&.{ "/bin/sh", "-c", "exit 10" }, false)) != null);
+}
+
+test "a step past its memory limit names .paths, unless the proof sets it" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // The shell holds 64 MiB of text in a variable, then waits far past the test.
+    const script = "x=$(head -c 67108864 /dev/zero | tr '\\000' a); sleep 30";
+    for ([_]bool{ false, true }) |paths| {
+        var steps: Steps = .start(arena, testing.io, .{
+            .c_path = "p.c",
+            .zig_lib = "/lib",
+            .entry = "sapo_proof_a",
+            .timeout_seconds = 20,
+            .memory_mib = 32,
+            .paths = paths,
+            .features = undefined,
+        });
+        try testing.expectEqual(null, try steps.run(&.{ "/bin/sh", "-c", script }, false));
+        const hint = std.mem.endsWith(u8, steps.failure, ", or set .paths = true to check each path apart");
+        try testing.expectEqual(!paths, hint);
+        try testing.expect(std.mem.startsWith(u8, steps.failure, "stopped at the memory limit of 32 MiB"));
+    }
 }
 
 test "a step runs in the environment of the options" {

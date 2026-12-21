@@ -24,8 +24,9 @@ pub const range_lines_max = 65536;
 
 /// The arguments of a proof's run that a run of coverage leaves out. CBMC refuses
 /// `--unwinding-assertions` with `--cover`, and a run of coverage writes no trace and finds no
-/// leak.
-const left_out = [_][]const u8{ "--trace", "--memory-leak-check", "--unwinding-assertions" };
+/// leak. It checks every path in one formula: in path mode, CBMC 6.11.0 gave 8 of 336 locations
+/// of a proof that runs a loop and std's `writeAll`, in less than a second (decision 55).
+const left_out = [_][]const u8{ "--trace", "--memory-leak-check", "--unwinding-assertions", "--paths", "lifo" };
 
 /// The arguments that a run of coverage adds.
 const added = [_][]const u8{ "--cover", "location", "--no-assertions" };
@@ -247,6 +248,17 @@ test "argv runs the proof's command in the mode of coverage, with no trace and n
     try testing.expectEqualStrings("cbmc w/p.sapo.c.sapo_proof_a.i --function sapo_proof_a --arch x86_64 --os linux --json-ui " ++
         "--drop-unused-functions --unwind 3 --unwindset " ++ rewrite_remainder.unwindset ++
         " --object-bits 16 --sat-solver minisat2 --cover location --no-assertions", joined);
+}
+
+test "argv runs every path at once for a proof that checks each path apart" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const options: cbmc.Options = .{ .c_path = "w/p.sapo.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .paths = true, .coverage = true, .features = undefined };
+    const arguments = try argv(arena, options, "w/p.sapo.c.sapo_proof_a.i");
+    try testing.expect(!contains(arguments, "--paths"));
+    try testing.expect(!contains(arguments, "lifo"));
+    try testing.expect(contains(arguments, "--cover"));
 }
 
 test "argv reads the goto program of a proof with contracts" {

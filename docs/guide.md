@@ -18,6 +18,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Pointers with a sentinel](#pointers-with-a-sentinel)
 - [Floats](#floats)
 - [Vectors](#vectors)
+- [Text that a writer formats](#text-that-a-writer-formats)
 - [Stubs and contracts](#stubs-and-contracts)
 - [Contracts in a set](#contracts-in-a-set)
 - [Loop invariants](#loop-invariants)
@@ -426,6 +427,7 @@ The options of `sapo.automatic`:
 | `.types_of` | none | The path of a generic function and its types, in place of `.types`, such as `.{ "last", &.{u8} }`. |
 | `.solver`, `.memory_mib`, `.object_bits` | as for a proof | The options of each proof of the set, as [Options of a proof](#options-of-a-proof) gives them. |
 | `.reach_checks` | `true` | Whether a call or a `sapo.assert` that no input reaches makes a proof of the set fail as `VACUOUS`. |
+| `.paths` | `false` | Whether CBMC checks each path of each proof of the set apart. See [Text that a writer formats](#text-that-a-writer-formats). |
 
 A set of a module of the standard library is one line:
 `pub const ascii = sapo.automatic(std.ascii, .{});`. For Zig 0.16.0's `std.ascii`, it gave 29
@@ -922,6 +924,65 @@ pub const proof_line_len_finds_the_first_end_options: sapo.Options = .{ .unwind 
   any place, `sapo.any(usize)` with an `assume` that it is before the index, covers each place
   with no loop.
 - A fill of more than 4,096 elements fails at `[unwind]`.
+
+## Text that a writer formats
+
+`std.Io.Writer` writes the digits of a number into a buffer, at places that depend on the number.
+Then `writeAll` copies them, in a loop of `write` and `drain`. So CBMC models two copies of a
+length that depends on an input. As one formula of every path, these copies can run CBMC out of
+memory, even for the digits of a `u8`. A proof of `bufPrint` or `Writer.print` then stops at the
+memory limit, and the error names `.paths`.
+
+`.paths = true` in the options of a proof, or of an automatic set, makes CBMC check each path
+apart, with its option `--paths lifo` (decision 55). On one path the count of digits is a
+constant, so each copy has a known length. A header line that `Writer.print` writes into a fixed
+buffer ([`examples/formatting.zig`](../examples/formatting.zig)):
+
+```zig
+/// Writes the header line of a body of `len` bytes into `buffer`.
+fn content_length(buffer: *[line_len_max]u8, len: u16) []const u8 {
+    var writer: std.Io.Writer = .fixed(buffer);
+    writer.print(name ++ "{d}" ++ line_end, .{len}) catch unreachable;
+    return writer.buffered();
+}
+```
+
+```zig
+pub const proof_content_length_options: sapo.Options = .{
+    .unwind = 7,
+    .paths = true,
+};
+pub fn proof_content_length() void {
+    var buffer: [line_len_max]u8 = undefined;
+    const len = sapo.any(u16);
+    const line = content_length(&buffer, len);
+    sapo.assert(line.len > name.len + line_end.len, "the line holds a digit");
+    sapo.assert(std.mem.eql(u8, line[0..name.len], name), "the line starts with its name");
+    sapo.assert(std.mem.eql(u8, line[line.len - line_end.len ..], line_end), "the line ends with CRLF");
+    // The digits give the length. A check of each digit adds no path, where a branch would.
+    var value: u32 = 0;
+    for (line[name.len .. line.len - line_end.len]) |digit| {
+        sapo.assert(digit -% '0' < 10, "each byte between is a digit");
+        value = value * 10 + (digit -% '0');
+    }
+    sapo.assert(value == len, "the digits give the length");
+}
+```
+
+- The proof takes 26 s. With no `.paths`, it stops at the memory limit of 4,096 MiB in 20 s.
+- The file's other proof has a buffer of four digits. It fails at `[unwrap_error]` for a length of
+  10000 or more.
+- Each branch on an input doubles the paths that CBMC checks. So the proof checks each byte with
+  an assert, which adds no path, and not with an `if` or `std.fmt.parseInt`. The same proof with
+  `parseInt` had no result after 600 s.
+- The time grows with the digits. `bufPrint` of any `u64` takes 353 s. The proof above, of a
+  `u32` length, had no result after 1,500 s.
+- A proof with many paths takes much longer with `.paths`: a varint round trip went from 1 s to
+  more than 120 s. Leave the option off unless a run stops at the memory limit.
+- [Line coverage](#line-coverage) runs CBMC on every path at once for each proof, since its
+  coverage of each path apart was not complete.
+
+The times were measured on a machine of 4 x86-64 cores, with CBMC 6.11.0 and MiniSat.
 
 ## Stubs and contracts
 
@@ -1539,6 +1600,7 @@ the type that holds it.
 | `.unwind` | none: CBMC unrolls each loop until it ends | The most passes of each loop of the code under proof. A loop that can run more fails at `[unwind]`. sapo's fills run each pass (see [Vectors](#vectors)). |
 | `.should_fail` | `false` | The proof must fail. It then prints `note` in place of `error`. |
 | `.reach_checks` | `true` | Whether a `sapo.assert` that no input reaches makes the proof fail as `VACUOUS`. |
+| `.paths` | `false` | Whether CBMC checks each path apart, with `--paths lifo`. See [Text that a writer formats](#text-that-a-writer-formats). |
 | `.solver` | the `.solver` of `add_proofs`, else MiniSat | The SAT solver. CBMC links MiniSat and CaDiCaL, and runs Kissat as a program of its own. |
 | `.memory_mib` | the `.memory_mib` of `add_proofs`, else 4096 | The MiB of memory that CBMC may hold on the proof. |
 | `.stubs` | none | The functions that the proof replaces. |
@@ -1580,7 +1642,7 @@ the type that holds it.
 - By default, a run of CBMC holds at most 4096 MiB. The runs of all of sapo's builds of one user
   hold at most half of the machine's memory, in slots of 1 GiB that they share. sapo stops a run
   past its limit and reports NOT DECIDED. Each result line ends with the proof's peak, so set
-  `.memory_mib` from it.
+  `.memory_mib` from it. A proof whose formula does not fit can fit with `.paths`.
 - A proof file holds any count of proofs. Its compile takes longer for each proof: a file of 550
   proofs took 11 s to compile to C, on a machine of 4 x86-64 cores. Zig refused one declaration of
   options that held 1000 stubs, and took 500.

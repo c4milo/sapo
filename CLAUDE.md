@@ -130,9 +130,11 @@ does not compile counts as neither.
   `preprocess.zig` writes the `gcc` that runs `zig cc` and reads the C of a proof with it,
   `literals.zig` writes each digit after an octal escape as an escape, which CBMC misreads,
   `cbmc_steps.zig` runs the steps of a proof within its limits, `cbmc.zig` runs CBMC and reads its
-  JSON from the tree that `cbmc_json.zig` builds and reads, `cache.zig` keeps the result of each
-  run of CBMC under its key, `cache_record.zig` writes and reads a kept result, `cbmc_trace.zig`
-  reads the trace of a failure, `cbmc_contracts.zig` runs the steps of a proof with contracts,
+  JSON from the tree that `cbmc_json.zig` builds and reads, `cbmc_limits.zig` holds the limits of
+  a run and the errors of a run past one, `cbmc_architecture.zig` names each architecture to
+  CBMC, `cache.zig` keeps the result of each run of CBMC under its key, `cache_record.zig` writes
+  and reads a kept result, `cbmc_trace.zig` reads the trace of a failure, `cbmc_contracts.zig`
+  runs the steps of a proof with contracts,
   `cbmc_process.zig` stops a run at its time and memory limits, `memory.zig` reads the memory of
   a run, `memory_slots.zig` locks the slots of memory that every driver shares, `coverage.zig`
   runs CBMC's mode of coverage on a proof, `report_coverage.zig` writes the lines that a proof
@@ -171,8 +173,9 @@ does not compile counts as neither.
   shows a failure in `examples/module_graph/digits.zig`, a module that its import
   `examples/module_graph_checksum.zig` imports, `examples/private_import.zig` reads the
   private declarations of the module `examples/private_import/` with `sapo.private`, and
-  `examples/extern_stub.zig` shows a stub of an extern C function, and `examples/vector.zig` shows a
-  scan on `@Vector` of 128 bytes with an `.unwind` of 17.
+  `examples/extern_stub.zig` shows a stub of an extern C function, `examples/vector.zig` shows a
+  scan on `@Vector` of 128 bytes with an `.unwind` of 17, and `examples/formatting.zig` shows a
+  line that `std.Io.Writer` formats, with `.paths`.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
@@ -188,7 +191,7 @@ does not compile counts as neither.
 - `build/checks.zig`: the tables of sapo's own checks, which only sapo's own build reads: the
   report lines of each example, the panic of each replay test, and the documents and the files
   that their Zig blocks quote. `build/checks_refused.zig` holds the error of each refused proof
-  file.
+  file, and `build/checks_excerpts.zig` the documents and the files that their Zig blocks quote.
 - `build/open.zig`: the step `sapo open` of each import of `.private_imports`, and the root file
   of the opened copy, which the copy of `build/imports.zig` takes (decision 51).
 - `build/tables.zig`: the steps that write the tables of the automatic sets, which sapo's module

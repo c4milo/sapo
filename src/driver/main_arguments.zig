@@ -239,6 +239,7 @@ pub fn cbmc_options(
         .coverage = arguments.coverage_path != null,
         .cache = arguments.cache,
         .fill_loops = arguments.fill_loops,
+        .paths = proof.paths,
     };
 }
 
@@ -308,6 +309,15 @@ test "cbmc_options takes the solver of the proof first, then the solver of the a
     var with_cache = arguments;
     with_cache.cache = &results;
     try testing.expectEqual(&results, (try cbmc_options(arena, with_cache, .{}, "p.sapo.c", .{ .name = "proof_c", .unwind = null, .should_fail = false })).cache.?);
+}
+
+test "cbmc_options checks each path apart for a proof with .paths alone" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const arguments: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib" };
+    try testing.expect((try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_a", .unwind = null, .should_fail = false, .paths = true })).paths);
+    try testing.expect(!(try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false })).paths);
 }
 
 test "cbmc_options takes the memory limit of the proof first, then of the arguments, then the default" {
