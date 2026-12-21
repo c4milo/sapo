@@ -3498,3 +3498,57 @@ Measured on 4 x86-64 cores, with CBMC 6.11.0:
   prelude just before the last one.
 - `zig build examples` with the option on for each proof kept each verdict, for both architectures.
   The run took 13 min 22 s, beside other runs on the same cores.
+
+## 59. Quantifiers (2026-12-21)
+
+**owner**: this entry is a proposal. Nothing of it is built.
+
+A proof often states a fact about each item of a slice, or about some item. Today a proof writes a
+loop for such a fact, or picks one free index. `sapo.forall` and `sapo.exists` would give the fact a
+name, and a loop count of its own.
+
+What CBMC 6.11.0 does, tried by hand on C:
+
+- `__CPROVER_forall` and `__CPROVER_exists` need a range with constant ends, as `0 <= i && i < 64`,
+  under a SAT solver. With an end that the proof sets, CBMC prints `warning: ignoring forall` and
+  drops the fact. A true assertion then fails.
+- A quantifier holds one expression. CBMC stops at a function call in it, and at a statement in it.
+  The C backend writes a Zig predicate as a function of many statements. In Debug, each index in it
+  is a branch and a call of the panic handler.
+
+Measured on 4 x86-64 cores. The loop invariant of a function that fills a slice says that each item
+before `index` has the value. "By hand" is C that a person wrote, with no Zig checks:
+
+| the fact in the invariant | 16 items | 256 items | 1024 items | 4096 items |
+|---|---|---|---|---|
+| a loop in `holds` | 1.7 s | 22.9 s | not run | not run |
+| one free index | 1.6 s | 2.3 s | not run | 62.3 s, 2131 MiB |
+| `__CPROVER_forall`, by hand | not run | 0.8 s | 10.2 s | over 90 s |
+| no invariant, the loop unwound | 0.5 s | 49.8 s | not run | not run |
+
+The free index needs nothing new. The proof sets a global to `sapo.any(usize)`, `holds` states the
+fact at that index alone, and the proof asserts the fact at that index. CBMC checks each index, so
+the proof holds for each item. It cannot prove a fact whose next pass needs the fact at two indexes.
+
+The questions:
+
+- How sapo checks the fact. Proposed: a loop in sapo's library, which calls the predicate at each
+  index. It is exact in an assertion, in an assumption, in `holds` and in a contract, and a replay
+  runs it as it is. It takes any predicate. The alternatives:
+  - CBMC's quantifier. The driver would write the C of the predicate as one expression, and refuse a
+    predicate that holds a branch or a call. That refuses each predicate that indexes a slice in
+    Debug. It is faster at 256 items, and it too passes 90 s at 4096.
+  - One free index in place of the loop. In an assumption it would keep the fact at one index only,
+    so a true proof could fail, and the name `forall` would say more than it does.
+- The form. Proposed: `sapo.forall(len_max, len, context, predicate)`, and the same for `exists`.
+  Each gives a `bool`. `predicate` is a function of `context` and an index, since Zig has no
+  closures. `len_max` is known at compile time, and the driver gives the loop its count from it, as
+  it does for sapo's fills (decision 53). So the proof needs no `.unwind` for it. A `len` above
+  `len_max` fails the proof. The alternative takes a slice and a predicate of one item. It is
+  shorter, and it cannot state a fact about two slices or about the order of items.
+- The free index. Proposed: a section of the guide and an example, with no new function, because it
+  is three lines of a proof. The guide would name it as the first choice above about 100 items. The
+  alternative is a function `sapo.assert_each`, which picks the index and names it in the report.
+
+What it would leave out: a range with no bound at compile time. That needs an SMT solver, which is
+the next proposal. The answer here may change when CBMC's quantifiers run under one.
