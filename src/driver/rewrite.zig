@@ -16,6 +16,7 @@ const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
 const report_place = @import("report_place.zig");
 const rewrite_nondet = @import("rewrite_nondet.zig");
+const rewrite_memset = @import("rewrite_memset.zig");
 const rewrite_prelude = @import("rewrite_prelude.zig");
 const rewrite_contract = @import("rewrite_contract.zig");
 const call_marker = report_place.call_marker;
@@ -201,7 +202,7 @@ const Rewriter = struct {
         const column = if (position) |known| known.column else 0;
         const replacement = try checks.rewrite(rewriter.arena, statement, column, &rewriter.strings) orelse
             try assembly.rewrite(rewriter.arena, statement, column) orelse
-            return rewriter.write_replacement(line, statement, statement);
+            return rewriter.write_replacement(line, statement, try rewrite_memset.guarded(rewriter.arena, statement));
         rewriter.output.checks_rewritten += 1;
         try rewriter.write_replacement(line, statement, replacement);
     }

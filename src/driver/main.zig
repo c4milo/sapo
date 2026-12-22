@@ -317,6 +317,7 @@ test {
     _ = main_programs;
     _ = @import("pointer_order.zig");
     _ = @import("rewrite_floats.zig");
+    _ = @import("rewrite_memset.zig");
     _ = @import("rewrite_prelude.zig");
     _ = @import("rewrite_contract.zig");
     _ = @import("purity.zig");
