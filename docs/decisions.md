@@ -498,6 +498,7 @@ it. CBMC has no release for macOS, and its releases for Linux are Debian package
 proof took more steps than `zig fetch`.
 
 Decision 60 adds Z3 to each bundle, and its version to the name of the bundle and of the release.
+Decision 64 gives CBMC a change, and adds `sapo1` to the name.
 
 The owner made four rulings, through the question prompt:
 
@@ -3998,7 +3999,7 @@ since its path is new.
 
 ## 64. A change to CBMC in sapo's bundles (2026-12-22)
 
-**owner**: this entry is a proposal. Nothing of it is built.
+**Ruled** on 2026-12-22: the owner took each proposed answer below.
 
 CBMC 6.11.0 can stop with an invariant violation when it reads an array back from Z3 for its
 report. Decision 60 named one such proof. The verdict is then NOT DECIDED. It is never a false
@@ -4021,16 +4022,16 @@ A trial compared CBMC 6.11.0 with the same version and this change, on x86-64 Li
 - One of the 3 proofs has no fault. Each `sapo.assert` has a reach check that must fail (decision
   38), so CBMC writes a trace for a correct proof too.
 - The other 10 of the 13 gave the same verdict with both. Two of them, over `u32`, fail at a read of
-  memory that `@memset` did set. That is a fault of sapo with each solver, and no part of this
-  decision.
+  memory that `@memset` did set. That was a fault of sapo with each solver, which decision 58 names
+  and which is corrected.
 - The proof of decision 60 stopped in each of 5 runs before, and in none with the change.
 - CBMC ran alone on the C of 194 proofs of the examples, with 12 s for each. No check that both
   builds decided changed its result.
 
 The questions:
 
-1. What sapo does about it. Proposed: each bundle holds CBMC 6.11.0 with this one change. The
-   alternatives:
+1. What sapo does about it. Proposed, and ruled: each bundle holds CBMC 6.11.0 with this one
+   change. The alternatives:
    - Wait for a release of CBMC with the fix. It costs nothing, and no verdict is false. But the
      last three releases came 2 to 5 months apart, and the change is not merged.
    - Run the proof again when CBMC stops, with the report as plain text, which does not stop. This
@@ -4038,18 +4039,18 @@ The questions:
      failure has no inputs.
    - Pin a commit of CBMC's development version. It does not hold this change, and it brings each
      other change since August.
-2. How the script applies it. Proposed: `tools/cbmc_9161.patch` holds the change to
+2. How the script applies it. Proposed, and ruled: `tools/cbmc_9161.patch` holds the change to
    `src/solvers/smt2/smt2_conv.cpp`, and names its author and its commit, `fcc347cc`. The script
    checks CBMC's commit as today, then runs `git apply`, and stops when that fails. So the patch
    cannot stay by accident once a release has the change. Before it writes the archive, the script
    gives CBMC a short C file that stops 6.11.0, and requires its trace. The README of the
    bundle names the patch. The alternative is a fork of CBMC, which sapo would have to keep.
-3. The name. Proposed: `cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0`, for the archive and the release.
-   The alternative keeps the archive's name and changes the tag alone. Two different programs then
-   have one name.
-4. When. Proposed: now. The build of the three bundles took 52 minutes last time. Each user of a
-   bundle then downloads 13 MB to 16 MB again, and proves again what the cache holds, since a key
-   reads the bytes of `cbmc`. The alternative waits for the next change of a bundle.
+3. The name. Proposed, and ruled: `cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0`, for the archive and
+   the release. The alternative keeps the archive's name and changes the tag alone. Two different
+   programs then have one name.
+4. When. Proposed, and ruled: now. The build of the three bundles took 52 minutes last time. Each
+   user of a bundle then downloads 13 MB to 16 MB again, and proves again what the cache holds,
+   since a key reads the bytes of `cbmc`. The alternative waits for the next change of a bundle.
 
 What it leaves out:
 
