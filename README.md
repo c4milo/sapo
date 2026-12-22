@@ -7,10 +7,10 @@ inputs at once. It compiles a proof to C with Zig's C backend, and
 [CBMC](https://github.com/diffblue/cbmc), the C Bounded Model Checker, turns the C into a formula
 for a SAT solver. When a check can fail, sapo prints the Zig line and the inputs that make it fail.
 
-Each Zig safety check that a proof reaches is a property: a statement that CBMC proves for every
-input, or refutes with one input. An integer overflow, an index out of bounds, a null unwrap, an
-`unreachable` and a `std.debug.assert` are each a property, and so is each `sapo.assert`. A proof
-needs no assertion to find a crash.
+Each Zig safety check that a proof reaches, but [two](#what-a-proof-does-not-cover), is a property:
+a statement that CBMC proves for every input, or refutes with one input. An integer overflow, an
+index out of bounds, a null unwrap, an `unreachable` and a `std.debug.assert` are each a property,
+and so is each `sapo.assert`. A proof needs no assertion to find a crash.
 
 The latest release is [v0.1.0](https://github.com/c4milo/sapo/releases/tag/v0.1.0). This README
 describes main, which holds features that came after it. sapo needs Zig 0.16.0 and CBMC, and was
@@ -294,6 +294,10 @@ particular:
   each one. [`examples/architecture.zig`](examples/architecture.zig) holds a proof whose result
   depends on it: a `c_char` is signed on x86-64 and unsigned on aarch64.
 - Code under `@setRuntimeSafety(false)` has no checks, so it has no properties.
+- Two of Zig's safety checks are missing, because Zig 0.16.0's C backend leaves them out: a number
+  with no name that `@enumFromInt` or `@tagName` takes, and an error outside the set of
+  `@errorCast`. A proof can pass where the program panics there. The guide tells when
+  ([Check names](docs/guide.md#check-names)), and decision 63 proposes the checks.
 - A read of memory that the code set to `undefined` is a failure only with `.undefined_reads`, and
   the guide lists the reads that it does not check
   ([Reads of undefined memory](docs/guide.md#reads-of-undefined-memory)).
