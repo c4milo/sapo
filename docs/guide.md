@@ -131,12 +131,9 @@ The report names each check that fails:
   `cast_to_null`, `incorrect_alignment`, `invalid_error_code`, `exact_division_remainder`,
   `corrupt_switch`, `invalid_enum_value`, `for_len_mismatch`, `copy_len_mismatch`,
   `memcpy_alias`, `noreturn_returned`, and `panic` for a call of `@panic`.
-- **sapo misses two of these checks**, because Zig 0.16.0's C backend leaves them out. A proof
-  passes where the program panics (decision 63). `invalid_enum_value` fails when the number does not
-  fit the bits of the tag, or is not in the enum at a `switch`, as `corrupt_switch`. It does not fail
-  for any other number with no name: `@enumFromInt(8)` for an `enum(u8)` of 1 to 7, or `@tagName` of
-  such a value. `@errorCast` to a set that does not hold the error does not fail at all. Until sapo
-  checks both, assert the range before the conversion.
+- `invalid_enum_value`, `corrupt_switch` and `invalid_error_code` are checks that Zig's C leaves out
+  in part, and sapo puts them back. `missing_checks` is a function whose checks sapo cannot read.
+  See [Values with no name](#values-with-no-name).
 - `assert` is a failed `std.debug.assert` or `sapo.assert`, and `cover` is a `sapo.cover`.
 - `undefined` is a read of a byte that `undefined` wrote, in a proof that sets `.undefined_reads`.
   See [Reads of undefined memory](#reads-of-undefined-memory).
@@ -1753,6 +1750,69 @@ At 10 bits, the contracts of `examples/` took 38% to 95% of the time and 39% to 
 that they took at 12. The contract proof of a protobuf decoder's `skip` held more than 256 objects,
 and ran out of memory in 40 s at 12 bits
 ([decision 57](decisions.md#57-object-bits-by-retry-2026-12-21)).
+
+## Values with no name
+
+An enum has a name for some numbers of its tag, and an error set holds some errors. Zig checks a
+value against them at four places, and panics when no name fits:
+
+- `@enumFromInt`, as `[invalid_enum_value]`.
+- `@tagName`, as `[invalid_enum_value]`.
+- A `switch` on an enum or a tagged union, as `[corrupt_switch]`.
+- `@errorCast`, as `[invalid_error_code]`.
+
+A byte that comes from outside the program is a common source of such a value.
+`examples/enum_values.zig` holds a slip at each place. Here no kind has the number 3:
+
+```zig
+/// The kinds of a record, as its format numbers them. No kind has the number 3.
+const Kind = enum(u8) { data = 1, ack = 2, reset = 4 };
+```
+
+```zig
+/// The slip: 0 and 3 pass the test, and no kind has them.
+fn kind_of_slip(byte: u8) ?Kind {
+    if (byte > @intFromEnum(Kind.reset)) return null;
+    return @enumFromInt(byte);
+}
+```
+
+```text
+sapo: proof_kind_of_slip_makes_no_kind: FAILED, as should_fail expects in 0.32 s, 1 check, 36 MiB
+examples/enum_values.zig:19:12: note: [invalid_enum_value] invalid enum value
+    input u8 = 0 (0x0) at examples/enum_values.zig:28
+    in kind_of_slip at examples/enum_values.zig:19
+    in proof_kind_of_slip_makes_no_kind at examples/enum_values.zig:28
+```
+
+`std.enums.fromInt` tests each number, and gives null for one with no name:
+
+```zig
+/// The kind that a byte of a record gives, or null for a byte that no kind has.
+fn kind_of(byte: u8) ?Kind {
+    return std.enums.fromInt(Kind, byte);
+}
+```
+
+A `@ptrCast` or a `@bitCast` that makes an enum of any byte takes no check in Zig, and none in sapo.
+The check comes at the first `@tagName` or `switch` that reads the value.
+
+Zig 0.16.0's C backend leaves out most of these checks, so the C alone would give PROVED for code
+that panics. The build compiles each proof file a second time, to LLVM IR, where Zig writes each
+check. sapo puts them in the C (decision 63).
+
+Both compiles hold the same code. `builtin.zig_backend` is `.stage2_c` in each one, so a proof takes
+the branch of Zig's C backend, as `examples/backend.zig` shows. Only `builtin.object_format`
+differs: it is `.c` in the C alone. sapo misses these checks in a branch that only that format
+takes.
+
+When sapo cannot put a check in the C, the proof fails, and the message starts with `sapo cannot`.
+Two cases are known:
+
+- An enum whose tag has more than 64 bits fails at each of these places.
+- A copy of a `u16` at the place of an `@errorCast` is checked as an error, because C keeps both in
+  one type. The place of a call holds the arguments and the fields that the same expression copies.
+  Give the `@errorCast` a statement of its own.
 
 ## Reads of undefined memory
 

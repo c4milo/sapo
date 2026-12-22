@@ -40,6 +40,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/formatting.zig",
     "examples/recursion.zig",
     "examples/object_bits.zig",
+    "examples/enum_values.zig",
     "examples/undefined.zig",
     "examples/coverage.zig",
     "examples/vacuous.zig",

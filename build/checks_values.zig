@@ -1,0 +1,21 @@
+//! The lines that the report writes for the examples of values that no type holds: reads of
+//! undefined memory (decision 58), and values that an enum or an error set does not name (decision
+//! 63). `checks.zig` reads them.
+
+pub const undefined_reads = [_][]const u8{
+    "examples/undefined.zig:36:40: note: [undefined] a read of undefined memory\n",
+    "examples/undefined.zig:62:18: note: [undefined] a read of undefined memory\n",
+    "examples/undefined.zig:125:21: note: [undefined] a read of undefined memory\n",
+};
+
+pub const enum_values = [_][]const u8{
+    "examples/enum_values.zig:19:12: note: [invalid_enum_value] invalid enum value\n    input u8 = ",
+    "examples/enum_values.zig:43:20: note: [corrupt_switch] switch on corrupt value\n",
+    "examples/enum_values.zig:58:18: note: [invalid_enum_value] invalid enum value\n",
+    "examples/enum_values.zig:86:27: note: [invalid_error_code] invalid error code\n    input u8 = 1 (0x1) at ",
+};
+
+pub const backend_branches = [_][]const u8{
+    "examples/backend.zig:23:12: note: [invalid_enum_value] invalid enum value\n    input u8 = ",
+    "examples/backend.zig:36:28: note: [invalid_enum_value] invalid enum value\n    input u8 = ",
+};

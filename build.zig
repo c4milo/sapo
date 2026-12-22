@@ -19,6 +19,7 @@ const std = @import("std");
 const checks = @import("build/checks.zig");
 const tables = @import("build/tables.zig");
 const names = @import("build/names.zig");
+const objects = @import("build/objects.zig");
 const programs = @import("build/programs.zig");
 const settings = @import("build/settings.zig");
 const many_proofs = @import("build/many_proofs.zig");
@@ -159,28 +160,22 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
         .x86_64 => .x86_64,
         .aarch64 => .aarch64,
     };
-    const c_target = b.resolveTargetQuery(.{ .cpu_arch = cpu_arch, .os_tag = .freestanding, .abi = .none, .ofmt = .c });
     const proofs = b.createModule(.{
         .root_source_file = options.root_source_file,
         .imports = with_sapo(b, copies, parts.module),
     });
     tables.add_refusals(b, parts.module, proofs, @tagName(options.architecture));
-    const root = b.createModule(.{
-        .root_source_file = parts.proof_root,
-        .target = c_target,
-        .optimize = .Debug,
-        .imports = &.{
-            .{ .name = "sapo", .module = parts.module },
-            .{ .name = "proofs", .module = proofs },
-        },
+    const outputs = objects.add(b, parts.driver, parts.proof_root, cpu_arch, &.{
+        .{ .name = "sapo", .module = parts.module },
+        .{ .name = "proofs", .module = proofs },
     });
-    const object = b.addObject(.{ .name = "proofs", .root_module = root });
 
     const run = b.addRunArtifact(parts.driver);
     run.setName("sapo verify");
     run.has_side_effects = true;
     run.addArg("verify");
-    run.addPrefixedFileArg("--c=", object.getEmittedBin());
+    run.addPrefixedFileArg("--c=", outputs.c);
+    run.addPrefixedFileArg("--ir=", outputs.ir);
     run.addPrefixedDirectoryArg("--zig-lib=", .{ .cwd_relative = b.graph.zig_lib_directory.path orelse "." });
     // The driver's gcc runs this zig's zig cc on the C (decision 25).
     run.addArg(b.fmt("--zig={s}", .{b.graph.zig_exe}));
@@ -190,7 +185,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     if (parts.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);
     for (roots) |path| run.addPrefixedFileArg("--module=", path);
     for (options.proofs) |name| run.addArg(b.fmt("--proof={s}", .{name}));
-    if (parts.names) |given| names.add_run(b, given, object.getEmittedBin(), options.root_source_file, options.proofs, run);
+    if (parts.names) |given| names.add_run(b, given, outputs.c, options.root_source_file, options.proofs, run);
     programs.add(b, parts.owner, run, .{ .cbmc = options.cbmc, .kissat = options.kissat, .z3 = options.z3 });
     settings.add(b, run, options);
     _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo");

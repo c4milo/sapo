@@ -10,6 +10,8 @@ const c_reader = @import("c_text.zig");
 const pointer_order = @import("pointer_order.zig");
 const assembly = @import("assembly.zig");
 const lines = @import("lines.zig");
+const marks = @import("marks.zig");
+const missing_checks = @import("missing_checks.zig");
 const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
 const report_place = @import("report_place.zig");
@@ -49,6 +51,8 @@ pub const Options = struct {
     /// Whether a proof checks reads of undefined memory: each statement then gets the marks of
     /// its bytes (decision 58).
     undefined_reads: bool = false,
+    /// The safety checks that the C leaves out (decision 63).
+    missing: missing_checks.Placement = .empty,
 };
 
 /// Rewrites `c_text`, the C of a proof build. `out_path` is where the caller writes the result:
@@ -64,7 +68,7 @@ pub fn rewrite(arena: Allocator, locator: *Locator, c_text: []const u8, out_path
     if (options.undefined_reads) rewriter.undefined = try undefined_program.read(arena, c_text);
     try checks.collect_strings(arena, c_text, &rewriter.strings);
     var input = std.mem.splitScalar(u8, c_text, '\n');
-    while (input.next()) |line| try rewriter.rewrite_line(line);
+    while (input.next()) |line| : (rewriter.line_index += 1) try rewriter.rewrite_line(line);
     if (rewriter.undefined) |*program| try rewriter.writer.text.appendSlice(arena, try undefined_program.bodies(arena, program));
     try rewriter.writer.text.appendSlice(arena, try std.mem.concat(arena, u8, &.{ prelude, try rewrite_nondet.bodies(arena, c_text, prelude) }));
     rewriter.output.text = rewriter.writer.text.items;
@@ -82,6 +86,8 @@ const Rewriter = struct {
     output: Output = .{ .text = "", .checks_rewritten = 0, .functions_mapped = 0, .functions_unmapped = 0 },
     mapper: lines.Mapper = .{},
     in_function: bool = false,
+    /// The index of the line of the C that the rewrite reads, counted from 0.
+    line_index: usize = 0,
     /// Whether the declarations of the dispatchers are written, before the first function.
     dispatchers_declared: bool = false,
     /// The function under a contract that the rewrite is in, whose dispatcher follows it.
@@ -104,12 +110,15 @@ const Rewriter = struct {
     fn rewrite_line(rewriter: *Rewriter, line: []const u8) !void {
         if (!rewriter.in_function) {
             if (c_reader.function_name(line)) |name| return rewriter.begin_function(line, name);
-            if (between(line, "#define ", " " ++ call_marker)) |name| rewriter.marker_name = name;
+            if (marks.between(line, "#define ", " " ++ call_marker)) |name| rewriter.marker_name = name;
             return rewriter.writer.line(line);
         }
         if (std.mem.eql(u8, line, "}")) return rewriter.end_function(line);
         const statement = std.mem.trimStart(u8, line, " ");
-        if (try read_marker(rewriter.locator, &rewriter.mapper, statement)) return rewriter.writer.line(line);
+        if (try read_marker(rewriter.locator, &rewriter.mapper, statement)) {
+            try rewriter.writer.line(line);
+            return rewriter.write_unplaced();
+        }
         try rewriter.rewrite_statement(line, statement);
     }
 
@@ -127,6 +136,7 @@ const Rewriter = struct {
         if (function == null) rewriter.output.functions_unmapped += 1 else rewriter.output.functions_mapped += 1;
         rewriter.mapper.begin(function);
         try rewriter.writer.mapped(rewriter.mapper.position(), line);
+        try rewriter.write_unplaced();
         if (rewriter.undefined) |*program| {
             rewriter.undefined_function, const first = try undefined_statement.Function.begin(rewriter.arena, program, name, line);
             if (first.len > 0) try rewriter.writer.mapped(rewriter.mapper.position(), try std.mem.concat(rewriter.arena, u8, &.{ " ", std.mem.trimEnd(u8, first, " ") }));
@@ -176,6 +186,7 @@ const Rewriter = struct {
             return rewriter.writer.mapped(rewriter.mapper.position(), line);
         }
         rewriter.marks = try rewriter.undefined_marks(statement);
+        try rewriter.add_missing();
         try rewriter.follow_call_mark(statement);
         if (is_call_of(statement, rewriter.marker_name)) {
             try rewriter.writer.mapped(rewriter.mapper.position(), line);
@@ -221,11 +232,28 @@ const Rewriter = struct {
     /// of undefined bytes of the statement.
     fn write_replacement(rewriter: *Rewriter, line: []const u8, statement: []const u8, replacement: []const u8) !void {
         const indent = line[0 .. line.len - statement.len];
-        const marks = rewriter.marks;
+        const added = rewriter.marks;
         rewriter.marks = .{};
-        if (marks.before.len == 0 and marks.after.len == 0 and replacement.ptr == statement.ptr) return rewriter.writer.mapped(rewriter.mapper.position(), line);
-        const after_space: []const u8 = if (marks.after.len > 0) " " else "";
-        try rewriter.writer.mapped(rewriter.mapper.position(), try std.mem.concat(rewriter.arena, u8, &.{ indent, marks.before, replacement, after_space, std.mem.trimEnd(u8, marks.after, " ") }));
+        if (added.before.len == 0 and added.after.len == 0 and replacement.ptr == statement.ptr) return rewriter.writer.mapped(rewriter.mapper.position(), line);
+        const after_space: []const u8 = if (added.after.len > 0) " " else "";
+        try rewriter.writer.mapped(rewriter.mapper.position(), try std.mem.concat(rewriter.arena, u8, &.{ indent, added.before, replacement, after_space, std.mem.trimEnd(u8, added.after, " ") }));
+    }
+
+    /// Adds the checks that the C leaves out at this line to those of undefined bytes.
+    fn add_missing(rewriter: *Rewriter) !void {
+        const placed = rewriter.options.missing.get(rewriter.line_index) orelse return;
+        const column = if (rewriter.mapper.position()) |known| known.column else 0;
+        const arena = rewriter.arena;
+        rewriter.marks.before = try std.mem.concat(arena, u8, &.{ rewriter.marks.before, try missing_checks.properties(arena, placed.before, column) });
+        rewriter.marks.after = try std.mem.concat(arena, u8, &.{ rewriter.marks.after, try missing_checks.properties(arena, placed.after, column) });
+        rewriter.output.checks_rewritten += @intCast(placed.before.len + placed.after.len);
+    }
+
+    /// Writes the checks with no statement that follow a comment or the start of a function.
+    fn write_unplaced(rewriter: *Rewriter) !void {
+        rewriter.marks = .{};
+        try rewriter.add_missing();
+        if (rewriter.marks.after.len > 0) try rewriter.write_replacement("", "", "");
     }
 
     /// The marks of undefined bytes of `statement`, when a proof checks them.
@@ -239,37 +267,17 @@ const Rewriter = struct {
 /// Reads a comment or a block label that moves the mapper, and returns whether `statement` is
 /// one. A `goto` moves the mapper too, but its line is code, so it returns false.
 fn read_marker(locator: *Locator, mapper: *lines.Mapper, statement: []const u8) !bool {
-    if (between(statement, "/* file:", " */")) |place| {
-        read_place(mapper, place);
-        return true;
+    const mark = marks.read(statement) orelse {
+        if (marks.goto_id(statement)) |id| mapper.goto_block(id);
+        return false;
+    };
+    switch (mark) {
+        .place => |place| mapper.statement(place.line, place.column),
+        .inline_block => |fqn| mapper.inline_block(try locator.of_fqn(fqn), lines.is_transparent(fqn)),
+        .label => |id| mapper.label(id),
+        .malformed => {},
     }
-    if (between(statement, "/* inline:", " */")) |fqn| {
-        mapper.inline_block(try locator.of_fqn(fqn), lines.is_transparent(fqn));
-        return true;
-    }
-    if (between(statement, "zig_block_", ":;")) |digits| {
-        if (std.fmt.parseInt(u32, digits, 10)) |id| mapper.label(id) else |_| {}
-        return true;
-    }
-    read_goto(mapper, statement);
-    return false;
-}
-
-/// Moves the mapper to the place of a `/* file:<line>:<column> */` comment. A place that is not
-/// two numbers leaves the mapper where it is.
-fn read_place(mapper: *lines.Mapper, place: []const u8) void {
-    const colon = std.mem.indexOfScalar(u8, place, ':') orelse return;
-    const line = std.fmt.parseInt(u32, place[0..colon], 10) catch return;
-    const column = std.fmt.parseInt(u32, place[colon + 1 ..], 10) catch return;
-    mapper.statement(line, column);
-}
-
-/// Moves the mapper to the block of a `goto zig_block_<id>;` in `statement`, if it holds one.
-fn read_goto(mapper: *lines.Mapper, statement: []const u8) void {
-    const at = std.mem.indexOf(u8, statement, "goto zig_block_") orelse return;
-    const rest = statement[at + "goto zig_block_".len ..];
-    const end = std.mem.indexOfScalar(u8, rest, ';') orelse rest.len;
-    if (std.fmt.parseInt(u32, rest[0..end], 10)) |id| mapper.goto_block(id) else |_| {}
+    return true;
 }
 
 fn contracted_of(contracted: []const rewrite_contract.Contracted, name: []const u8) ?rewrite_contract.Contracted {
@@ -286,18 +294,12 @@ fn contains(names: []const []const u8, name: []const u8) bool {
     return false;
 }
 
-fn between(text: []const u8, prefix: []const u8, suffix: []const u8) ?[]const u8 {
-    if (!std.mem.startsWith(u8, text, prefix) or !std.mem.endsWith(u8, text, suffix)) return null;
-    if (text.len < prefix.len + suffix.len) return null;
-    return text[prefix.len .. text.len - suffix.len];
-}
-
-/// The function that `statement` calls first: the C identifier before its first `(`, or null.
 /// Whether `statement` is a call of `function` with no arguments.
 fn is_call_of(statement: []const u8, function: []const u8) bool {
     return std.mem.startsWith(u8, statement, function) and std.mem.eql(u8, statement[function.len..], "();");
 }
 
+/// The function that `statement` calls first: the C identifier before its first `(`, or null.
 fn called_function(statement: []const u8) ?[]const u8 {
     const open = std.mem.indexOfScalar(u8, statement, '(') orelse return null;
     var start = open;

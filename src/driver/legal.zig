@@ -47,9 +47,14 @@ fn parse_value(text: []const u8) Error!i128 {
 /// The C condition that `c_name` holds a value of `ranges`, after ` && `, or nothing for no range.
 pub fn clause(arena: Allocator, c_name: []const u8, ranges: []const Range) Allocator.Error![]const u8 {
     if (ranges.len == 0) return "";
+    return std.mem.concat(arena, u8, &.{ " && ", try condition(arena, c_name, ranges) });
+}
+
+/// The C condition, in parentheses, that `c_name` holds a value of `ranges`, which is not empty.
+pub fn condition(arena: Allocator, c_name: []const u8, ranges: []const Range) Allocator.Error![]const u8 {
     var text: std.ArrayList(u8) = .empty;
     for (ranges, 0..) |range, index| {
-        try text.appendSlice(arena, if (index == 0) " && (" else " || ");
+        try text.appendSlice(arena, if (index == 0) "(" else " || ");
         try text.print(arena, "({s} >= {s} && {s} <= {s})", .{ c_name, try literal(arena, range.low), c_name, try literal(arena, range.high) });
     }
     try text.append(arena, ')');
