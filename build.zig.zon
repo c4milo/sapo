@@ -10,17 +10,17 @@
             .lazy = true,
         },
         // CBMC 6.11.0, Kissat 4.0.4 and Z3 5.5.0 for x86_64-linux, which tools/cbmc_bundle.sh
-        // built (decisions 23 and 60).
+        // built with one change to CBMC (decisions 23, 60 and 64).
         .cbmc_x86_64_linux = .{
-            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-kissat-4.0.4-z3-5.5.0-x86_64-linux.tar.xz",
-            .hash = "N-V-__8AAMIpLAOtfFcxZ7LsKVPYhxwTCFRw_DzIaobXRpzo",
+            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0-x86_64-linux.tar.xz",
+            .hash = "N-V-__8AAEUsLANCR2yQgvTFb-iQdHDR14KzXX_EIeEmwHFP",
             .lazy = true,
         },
         // CBMC 6.11.0, Kissat 4.0.4 and Z3 5.5.0 for aarch64-linux, which tools/cbmc_bundle.sh
-        // built (decisions 23 and 60).
+        // built with one change to CBMC (decisions 23, 60 and 64).
         .cbmc_aarch64_linux = .{
-            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-kissat-4.0.4-z3-5.5.0-aarch64-linux.tar.xz",
-            .hash = "N-V-__8AABMIBQPpUNuHXXui3C7zXSaN87U5tdmFgmIiPiYS",
+            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0-aarch64-linux.tar.xz",
+            .hash = "N-V-__8AALYKBQNRNVN7Y9BXzuGRpyvz-CN50dSk-oAoI2Yf",
             .lazy = true,
         },
         // CBMC 6.11.0, Kissat 4.0.4 and Z3 5.5.0 for aarch64-macos, which tools/cbmc_bundle.sh
