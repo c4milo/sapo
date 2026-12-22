@@ -522,7 +522,8 @@ How the script builds a bundle:
 - On Linux it compiles with `zig cc` for glibc 2.28, and links libc++ into each program. So a
   program needs glibc 2.28 or newer, and no C++ library of the host. A check refuses a program
   that needs more.
-- On macOS it compiles with Xcode's clang for macOS 11, the first macOS for arm64.
+- On macOS it compiles with Xcode's clang for macOS 11, the first macOS for arm64. Since Z3 joined
+  the bundle, it compiles for macOS 13.3 (decision 60).
 - Each compiler adds `-Wno-error` last. CBMC sets `-Werror`, and a newer compiler than its own
   CI's gives new warnings.
 - Before it writes the archive, the script runs each program with `--version`, and CBMC proves a
@@ -3661,6 +3662,10 @@ What the build does:
   hash, and Kissat's take 1 ms.
 - `tools/cbmc_bundle.sh` builds Z3 5.5.0 from its source, with its library in the program, for the
   same hosts as CBMC. Before it writes the archive, CBMC proves a small claim with Z3 too.
+- The macOS programs need macOS 13.3, and needed macOS 11 before. Z3 writes text with
+  `std::format`, whose numbers need a function that the C++ library of macOS holds since 13.3. The
+  owner ruled it on the same day, after a build for macOS 11 failed. Zig 0.16 itself needs macOS
+  13.0.
 - `examples/solvers.zig` runs `+`, `-` and `*` on five pairs for each of six integer types, under
   each solver. A free index picks the pair, so CBMC cannot compute a result itself. With CBMC's
   wrong formula for Bitwuzla in place of Z3's, `proof_z3_overflow` failed and

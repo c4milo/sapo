@@ -10,7 +10,7 @@
 # writes <output-dir>/cbmc-<version>-kissat-<version>-z3-<version>-<machine>.tar.xz, where the
 # machine is x86_64-linux, aarch64-linux or aarch64-macos. On Linux it compiles with zig cc for
 # glibc 2.28 and links libc++ into each program, so that the programs run on an older distribution
-# too. On macOS it compiles with Xcode's clang for macOS 11. It needs bash, git, cmake, ninja,
+# too. On macOS it compiles with Xcode's clang for macOS 13.3. It needs bash, git, cmake, ninja,
 # make, patch, flex, bison 3, python3 and xz, and zig on Linux.
 
 set -euo pipefail
@@ -23,9 +23,9 @@ readonly z3_version="5.5.0"
 readonly z3_commit="a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c"
 # The oldest glibc that the Linux programs need.
 readonly glibc_version="2.28"
-# The oldest macOS that the macOS programs run on: 11.0, the first for arm64. CBMC's build asks for
-# 10.15, which the linker raises to 11.0.
-readonly macos_version="11.0"
+# The oldest macOS that the macOS programs run on: the first whose C++ library has the
+# std::to_chars of a floating-point number, which Z3's std::format needs.
+readonly macos_version="13.3"
 
 if [[ $# -ne 2 ]]; then
   echo "usage: cbmc_bundle.sh <work-dir> <output-dir>" >&2

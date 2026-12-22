@@ -101,7 +101,7 @@ fails at the `std.debug.assert`.
 
    - On x86-64 Linux, arm64 Linux and arm64 macOS, sapo's build fetches CBMC 6.11.0, Kissat
      4.0.4 and Z3 5.5.0 the first time that it proves, when `PATH` holds no `cbmc`. The Linux
-     programs need glibc 2.28 or newer.
+     programs need glibc 2.28 or newer, and the macOS programs need macOS 13.3 or newer.
    - On another machine, install CBMC from [its releases](https://github.com/diffblue/cbmc/releases)
      or from your package manager, and put `cbmc` on `PATH`. A proof that chooses
      `.solver = .kissat` also needs [Kissat](https://github.com/arminbiere/kissat) on `PATH`, and
