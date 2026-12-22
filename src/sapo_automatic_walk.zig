@@ -1,5 +1,6 @@
-//! The walk of an automatic set (decisions 31 and 33): each public function of a module, and of
-//! each type that the module declares and that states a rule, with its path from the module.
+//! The walk of an automatic set (decisions 31, 33 and 62): each public function of a module, of each
+//! enum that the module declares, and of each other type of it that states a rule, with its path
+//! from the module.
 
 const std = @import("std");
 const sapo_automatic = @import("sapo_automatic.zig");
@@ -13,10 +14,11 @@ const Tables = sapo_automatic.Tables;
 /// depth 2 (decision 33, ruling 2).
 pub const types_depth_max = 4;
 
-/// A public function of a set's module, and why it takes no proof, or null.
+/// A public function of a set's module, and why it takes no proof, or null. A type whose functions
+/// take no proof is one entry, with its reason (decision 62, question 4).
 pub const Function = struct {
     /// The path of the function from the module, such as `add`, `Counter.add` or, for an instance
-    /// of a generic function, `last(u8)`.
+    /// of a generic function, `last(u8)`. For a type, the path of the type.
     path: []const u8,
     /// The path with `_` for each run of other characters than letters, digits and `_`, as the
     /// name of the proof holds it: `Counter_add` and `last_u8`.
@@ -41,8 +43,8 @@ pub fn symbol(comptime path: []const u8) []const u8 {
     }
 }
 
-/// Each public function of `Module` that `options` does not exclude, once, and each of each type
-/// that the module declares and that states a rule. A name that holds the function of an earlier
+/// Each public function of `Module` that `options` does not exclude, once, and each of each enum
+/// that the module declares, and of each other type that states a rule. A name that holds the function of an earlier
 /// name, such as a deprecated alias, is left out, and so is each alias of an excluded name. A
 /// generic function gives an instance for each choice of its types, from the parameters that
 /// `tables.shapes` holds for it (decision 34). An instance that `tables.refusals` holds takes no
@@ -80,10 +82,11 @@ pub const Walked = struct {
 
 /// The functions of `Container`, whose path from the module is `prefix`, at `depth`. `proved`
 /// says whether the functions of `Container` take proofs: those of the module do, and those of a
-/// type do when it states a rule (decision 33, ruling 1).
+/// type do when `takes_proofs` holds for it. When they take none, one entry names the type.
 fn walk(comptime Container: type, comptime prefix: []const u8, comptime depth: usize, comptime proved: bool, comptime set: Walked) []const Function {
     var found: []const Function = &.{};
     var walked: []const []const u8 = &.{};
+    var left_out: usize = 0;
     for (declarations(Container)) |decl| {
         // A name that `sapo open` adds to a copy takes no proof (decision 51).
         if (sapo_private.is_added(decl.name)) continue;
@@ -93,20 +96,43 @@ fn walk(comptime Container: type, comptime prefix: []const u8, comptime depth: u
             found = found ++ inner(Container, decl.name, prefix, depth, set);
             continue;
         }
-        if (!proved or @typeInfo(Declared) != .@"fn" or is_rule_declaration(decl.name)) continue;
-        const value = @field(Container, decl.name);
-        if (is_alias(Container, walked, value)) continue;
+        if (@typeInfo(Declared) != .@"fn" or is_rule_declaration(decl.name)) continue;
+        if (is_alias(Container, walked, @field(Container, decl.name))) continue;
         walked = walked ++ .{decl.name};
         if (excluded(prefix ++ decl.name, set.options)) continue;
-        const path = prefix ++ decl.name;
-        const refused = sapo_automatic.refusal(@TypeOf(value));
-        if (refused != null and std.mem.eql(u8, refused.?, sapo_automatic.generic_reason)) {
-            found = found ++ sapo_automatic_generic.instances(Container, decl.name, path, set);
-            continue;
-        }
-        found = found ++ .{Function{ .path = path, .name = symbol(path), .refused = refused }};
+        if (proved) found = found ++ entries(Container, decl.name, prefix ++ decl.name, set) else left_out += 1;
     }
-    return found;
+    return type_entry(prefix, left_out) ++ found;
+}
+
+/// The entry of the type whose functions have the paths that start with `prefix`, when `left_out`
+/// of them take no proof, and none when each one does (decision 62, question 4).
+fn type_entry(comptime prefix: []const u8, comptime left_out: usize) []const Function {
+    if (left_out == 0) return &.{};
+    const path = prefix[0 .. prefix.len - 1];
+    return &.{.{ .path = path, .name = symbol(path), .refused = no_rule_reason(left_out) }};
+}
+
+/// The entry of the function `name` of `Container`, or one for each instance when it is generic.
+fn entries(comptime Container: type, comptime name: []const u8, comptime path: []const u8, comptime set: Walked) []const Function {
+    const refused = sapo_automatic.refusal(@TypeOf(@field(Container, name)));
+    if (refused != null and std.mem.eql(u8, refused.?, sapo_automatic.generic_reason)) {
+        return sapo_automatic_generic.instances(Container, name, path, set);
+    }
+    return &.{.{ .path = path, .name = symbol(path), .refused = refused }};
+}
+
+/// Why the `count` functions of a type with no rule take no proof (decision 33).
+fn no_rule_reason(comptime count: usize) []const u8 {
+    const functions_text = if (count == 1) "its function takes" else std.fmt.comptimePrint("its {d} functions take", .{count});
+    return "the type declares no " ++ sapo_type.invariant_name ++ " and no " ++ sapo_type.any_name ++ ", so " ++ functions_text ++ " no proof";
+}
+
+/// Whether the functions of the type `T` take proofs. Those of an enum do, since each value that
+/// `sapo.any` gives it is legal (decision 62, question 3). Those of a struct or a union do when the
+/// type states a rule, since each field gets any value with none (decision 33, ruling 1).
+fn takes_proofs(comptime T: type) bool {
+    return @typeInfo(T) == .@"enum" or sapo_type.has_invariant(T) or sapo_type.has_any(T);
 }
 
 /// The functions of the type `name` of `Container`, when `Container` declares it, and the walk
@@ -115,8 +141,7 @@ fn inner(comptime Container: type, comptime name: []const u8, comptime prefix: [
     const Inner = @field(Container, name);
     if (depth == types_depth_max or !declares(Container, name, Inner)) return &.{};
     if (excluded(prefix ++ name, set.options)) return &.{};
-    const proved = sapo_type.has_invariant(Inner) or sapo_type.has_any(Inner);
-    return walk(Inner, prefix ++ name ++ ".", depth + 1, proved, set);
+    return walk(Inner, prefix ++ name ++ ".", depth + 1, takes_proofs(Inner), set);
 }
 
 /// The declarations of a struct, an enum or a union, and none of any other type.
@@ -236,6 +261,16 @@ const Typed = struct {
             return plain.x;
         }
 
+        /// An enum with no rule, whose functions take proofs.
+        pub const Side = enum {
+            left,
+            right,
+
+            pub fn other(side: Side) Side {
+                return if (side == .left) .right else .left;
+            }
+        };
+
         pub const Inside = enum(u8) {
             low,
             high,
@@ -262,16 +297,24 @@ fn expect_paths(comptime expected: []const []const u8, comptime found: []const F
     }
 }
 
-test "functions walks each type that the module declares, and proves the types with a rule" {
+test "functions walks each type that the module declares, and proves the enums and the types with a rule" {
     const found = comptime functions(Typed, .{}, .{});
-    try expect_paths(&.{ "top", "Counter.add", "Counter.Step.grow", "Plain.Inside.flip" }, found);
+    try expect_paths(&.{ "top", "Counter.add", "Counter.Step.grow", "Plain", "Plain.Side.other", "Plain.Inside.flip" }, found);
     try testing.expectEqualStrings("Counter_Step_grow", found[2].name);
     try testing.expectEqual(null, found[1].refused);
+    try testing.expectEqualStrings("the type declares no sapo_invariant and no sapo_any, so its function takes no proof", found[3].refused.?);
+    try testing.expectEqual(null, found[4].refused);
+}
+
+test "no_rule_reason counts the functions of the type" {
+    try testing.expectEqualStrings("the type declares no sapo_invariant and no sapo_any, so its 9 functions take no proof", comptime no_rule_reason(9));
+    // An excluded function is no function that the type leaves out.
+    try expect_paths(&.{ "Plain.Side.other", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{ "top", "Counter", "Plain.sum" } }, .{}));
 }
 
 test "functions excludes a function by its path, and a type with each function inside it" {
-    try expect_paths(&.{ "top", "Counter.Step.grow", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter.add"} }, .{}));
-    try expect_paths(&.{ "top", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter"} }, .{}));
+    try expect_paths(&.{ "top", "Counter.Step.grow", "Plain", "Plain.Side.other", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter.add"} }, .{}));
+    try expect_paths(&.{ "top", "Plain", "Plain.Side.other", "Plain.Inside.flip" }, comptime functions(Typed, .{ .exclude = &.{"Counter"} }, .{}));
     try testing.expect(comptime has_path(Typed, "Plain.Inside.flip"));
     try testing.expect(comptime !has_path(Typed, "Plain.Inside.flop"));
     try testing.expect(comptime !has_path(Typed, "top.x"));
@@ -338,7 +381,7 @@ test "functions enters types to a depth of types_depth_max, and no instance of a
     try expect_paths(&.{ "One.get", "One.Two.get", "One.Two.Three.get", "One.Two.Three.Four.get" }, comptime functions(Deep, .{}, .{}));
     // A set over the instance proves its functions, as a set over a type proves each of its own.
     try expect_paths(&.{"get"}, comptime functions(Generic(u8), .{}, .{}));
-    try expect_paths(&.{ "sum", "Inside.flip" }, comptime functions(Typed.Plain, .{}, .{}));
+    try expect_paths(&.{ "sum", "Side.other", "Inside.flip" }, comptime functions(Typed.Plain, .{}, .{}));
 }
 
 /// A module that the build opened (decision 51): its own function, and the names that the copy

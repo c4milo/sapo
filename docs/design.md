@@ -127,11 +127,14 @@
   has `_` for each dot, as `Counter_add` (decision 33).
 - `src/sapo_automatic_walk.zig` walks the declarations of the set's module. It enters each type
   whose name is the module's name, a dot, and the name of the declaration, to a depth of 4,
-  `types_depth_max`. It proves the functions of a type that declares `sapo_invariant` or
-  `sapo_any`, and no function of either name.
-- `src/root.zig` exports `sapo_skipped`: one line for each function that a set skips, as
+  `types_depth_max`. It proves the functions of an enum, and of a type that declares
+  `sapo_invariant` or `sapo_any`, and no function of either name. Each other type with a function
+  gives one entry with a reason, before the entries of the types inside it (decision 62).
+- `src/root.zig` exports `sapo_skipped`: one line for each function or type that a set skips, as
   `automatic_<function>`, a tab, and the reason. The C defines no array of no bytes, so a file
-  with no skip has no definition of it, and the driver reads no skip.
+  with no skip has no definition of it, and the driver reads no skip. A file with no proof has no
+  `sapo_manifest` the same way. The driver then reads `sapo_architecture`, which each proof root
+  exports, and writes that the file declares no proof.
 - A generic function of a set's module gives an instance for each choice of its types (decision
   34). `src/sapo_automatic_instance.zig` reads the kinds of its parameters from the import
   `sapo_shapes`, and takes the first list of kinds that fits `@typeInfo` of the function. Zig

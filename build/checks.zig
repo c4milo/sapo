@@ -408,8 +408,8 @@ pub const feature_examples = [_]CheckedExample{
     // proof after the path of its function (decision 33).
     .{
         .file = "examples/type_methods.zig",
-        .proofs = 6,
-        .failed = 2,
+        .proofs = 8,
+        .failed = 3,
         .failures = &.{
             "sapo: automatic_Counter_init: PROVED in ",
             "examples/type_methods_counters.zig:20: error: [type_invariant] Counter.add breaks the invariant of argument 1\n",
@@ -421,6 +421,10 @@ pub const feature_examples = [_]CheckedExample{
             "sapo: automatic_Window_first: PROVED in ",
             "examples/type_methods_counters.zig:55: error: [type_invariant] Window.drop breaks the invariant of argument 1\n",
             "    input type_methods_counters.Window = sapo_any(\"",
+            // An enum needs no rule, and a type with none gets one line (decision 62).
+            "sapo: automatic_Weekday_is_weekend: PROVED in ",
+            "examples/type_methods_counters.zig:77:47: error: [integer_overflow] integer overflow\n",
+            "sapo: automatic_Rectangle: skipped, since the type declares no sapo_invariant and no sapo_any, so its 2 functions take no proof\n",
         },
     },
     // The report names the line that an assume keeps each input from, and the body that a

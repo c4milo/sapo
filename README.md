@@ -256,7 +256,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Line coverage](docs/guide.md#line-coverage) | Reports each line that no input reaches. | main |
 | [Alerts on GitHub](docs/guide.md#alerts-on-github) | Writes what fails the build to a SARIF file, which GitHub shows as alerts. | main |
 | [Types that state their values](docs/guide.md#types-that-state-their-values) | Lets a type state the rule of its values, and make them, for `sapo.any` and for automatic proofs. | main |
-| [Methods of a type](docs/guide.md#methods-of-a-type) | Proves each method of each type of a module that states a rule, from the set of the module. | main |
+| [Methods of a type](docs/guide.md#methods-of-a-type) | Proves each method of each enum of a module, and of each other type that states a rule, from the set of the module. | main |
 | [Generic functions](docs/guide.md#generic-functions) | Proves each generic function of a module for each type of a list, and skips each instance that Zig refuses. | main |
 | [Functions named through declarations](docs/guide.md#functions-named-through-declarations) | Proves a generic function that a module names with `pub const`, from its own file or from another. | main |
 | [The cache of results](docs/guide.md#the-cache-of-results) | Gives a proof the result of its last run of CBMC, while its C and CBMC's arguments do not change. | main |

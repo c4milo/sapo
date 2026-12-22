@@ -133,7 +133,7 @@ fn read_proofs(context: *const Context, arguments: Arguments, c_text: []const u8
         return null;
     };
     if (proofs.len == 0) {
-        try context.errors.print("sapo: the proof file declares no proof: a public fn () void whose name starts with proof_, in the file or in its pub const proofs\n", .{});
+        try context.errors.print("sapo: the proof file declares no proof: a public fn () void whose name starts with proof_, or a set of sapo.automatic that proves a function, in the file or in its pub const proofs\n", .{});
         return null;
     }
     for (arguments.proofs) |wanted| {

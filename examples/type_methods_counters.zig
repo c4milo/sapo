@@ -1,5 +1,5 @@
-//! A module of two types that state their rules (decision 33). `sapo.automatic` over the module
-//! proves each method of both types. Two methods have a slip.
+//! A module of types whose methods `sapo.automatic` proves (decisions 33 and 62): two types that
+//! state their rules, and an enum. Three methods have a slip. A last type states no rule.
 
 const sapo = @import("sapo");
 
@@ -54,5 +54,40 @@ pub const Window = struct {
     /// The slip: the start can pass the end.
     pub fn drop(window: *Window, count: usize) void {
         window.start +|= count;
+    }
+};
+
+/// An enum needs no rule: each value that `sapo.any` gives it has a name.
+pub const Weekday = enum(u8) {
+    monday = 1,
+    tuesday,
+    wednesday,
+    thursday,
+    friday,
+    saturday,
+    sunday,
+
+    pub fn is_weekend(day: Weekday) bool {
+        return day == .saturday or day == .sunday;
+    }
+
+    /// The days until Saturday. The slip: Sunday comes after Saturday, so the subtraction
+    /// overflows.
+    pub fn until_saturday(day: Weekday) u8 {
+        return @intFromEnum(Weekday.saturday) - @intFromEnum(day);
+    }
+};
+
+/// A type that states no rule. The set proves none of its functions, and the report says so.
+pub const Rectangle = struct {
+    width: u16,
+    height: u16,
+
+    pub fn area(rectangle: Rectangle) u16 {
+        return rectangle.width * rectangle.height;
+    }
+
+    pub fn perimeter(rectangle: Rectangle) u16 {
+        return 2 * (rectangle.width + rectangle.height);
     }
 };
