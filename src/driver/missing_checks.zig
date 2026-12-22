@@ -49,8 +49,10 @@ const corrupt_switch = "corrupt_switch";
 /// The check of a function of the C that the IR lacks.
 const missing_checks = "missing_checks";
 
-/// The function that the C backend writes for the `@tagName` of an enum, which no Zig source holds.
-const tag_name_prefix = "zig_tagName_";
+/// The functions that the C backend writes itself, which no Zig source holds: the `@tagName` of an
+/// enum, and the wrapper of a `@call` with `.never_inline` or `.never_tail`, which only calls its
+/// function. So none of them lacks a check.
+const backend_prefixes = [_][]const u8{ "zig_tagName_", "zig_never_inline_", "zig_never_tail_" };
 
 /// Where the checks of `found` go in `text`, the C of the same proof build.
 pub fn place(arena: Allocator, text: []const u8, found: llvm_ir.Checks) Allocator.Error!Placement {
@@ -70,6 +72,13 @@ pub fn properties(arena: Allocator, checks: []const Check, column: u32) Allocato
         try out.print(arena, "__CPROVER_assert({s}, \"{s}|{d}|{s}\"); __CPROVER_assume({s}); ", .{ check.condition, check.name, column, check.message, check.condition });
     }
     return out.items;
+}
+
+fn is_of_backend(name: []const u8) bool {
+    for (backend_prefixes) |prefix| {
+        if (std.mem.startsWith(u8, name, prefix)) return true;
+    }
+    return false;
 }
 
 /// An inline block of the C: the id of the label that ends it, and the place of its call.
@@ -155,7 +164,7 @@ const Placer = struct {
         placer.at = .{};
         placer.block_id_next = 0;
         const sites = try placer.functions.sites_of_c_name(placer.arena, name);
-        if (sites == null and !std.mem.startsWith(u8, name, tag_name_prefix)) {
+        if (sites == null and !is_of_backend(name)) {
             try placer.put(placer.index, .after, .{ .condition = "0", .name = missing_checks, .message = "sapo cannot read the safety checks of this function" });
         }
         try placer.hold(sites orelse &.{});
@@ -445,10 +454,11 @@ test "place fails a check that no statement takes, and leaves out one whose func
     try testing.expectEqualStrings("0", wide_errors.get(line_of("a_cast", " /* file:1:4 */")).?.after[0].condition);
 }
 
-test "place fails a function that the IR lacks, and not the function of a tag name" {
+test "place fails a function that the IR lacks, and not one that the C backend writes itself" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const text = "static void a_kept__1(void) {\n}\nstatic void a_dropped__2(void) {\n}\nstatic struct slice_u8 zig_tagName_a_Day__3(enum__a_Day_5 tag) {\n}\n";
+    const text = "static void a_kept__1(void) {\n}\nstatic void a_dropped__2(void) {\n}\nstatic struct slice_u8 zig_tagName_a_Day__3(enum__a_Day_5 tag) {\n}\n" ++
+        "static zig_never_inline void zig_never_inline_kept__1(void) {\n a_kept__1();\n}\nstatic zig_never_tail void zig_never_tail_kept__1(void) {\n a_kept__1();\n}\n";
     const placement = try place(arena_state.allocator(), text, .{ .functions = &.{"a.kept"} });
     try testing.expectEqual(1, placement.count());
     try testing.expectEqualStrings(missing_checks, placement.get(2).?.after[0].name);

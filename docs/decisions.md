@@ -3938,7 +3938,9 @@ What the build does:
   `@setRuntimeSafety(false)`. The IR holds no check for them, so sapo writes none.
 - For question 3, the rule reads from the other side. A check of the IR that finds no statement in
   the C fails the proof at its place. A function of the C that the IR lacks fails as
-  `missing_checks`. Each message starts with `sapo cannot`.
+  `missing_checks`. Each message starts with `sapo cannot`. The C backend also writes functions
+  that no Zig source holds: one for each `@tagName`, and a wrapper for a `@call` with
+  `.never_inline` or `.never_tail`. A wrapper only calls its function, so none of them fails.
 - An enum with a tag of more than 64 bits always fails so. No enum of the projects that sapo saw has
   one.
 - C keeps an error and a `u16` in one type. So a copy of a `u16` at the place of an `@errorCast` is
@@ -3957,6 +3959,8 @@ What showed that it holds:
   at which the C backend cuts them.
 - Automatic sets over nine modules of connect-zig, with 17 proofs: 10 are PROVED, 3 fail at an
   assertion of connect-zig's own, and 4 reach a limit of 12 s. No message starts with `sapo cannot`.
+  A later set gave a proof 90 s, and reached a `@call` with `.never_inline` in stdx. Its wrapper
+  failed as `missing_checks`, on code with no fault, until the driver took the wrappers.
 - 51 mutations of the new code. A test or an example fails for each one.
 
 What it cost, on a machine with 4 CPUs: each of the two compiles takes 0.06 s to 0.25 s for three
