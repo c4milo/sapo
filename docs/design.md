@@ -336,6 +336,10 @@ each one. A Zig update must check each fact again.
   decimal. An array of bytes is a string of `\252`, and so is a defined array of 0xaa bytes.
 - A `@memcpy` of a slice is one line, `if (t1.len != 0) memcpy(t1.ptr, t2, t1.len *
   sizeof(uint8_t));`.
+- A `@memset` of a slice of bytes has no such `if`: `memset(t1.ptr, UINT8_C(0), t1.len);`. CBMC
+  requires memory that it can write for 0 bytes too, and an empty slice can have none. So
+  `rewrite_memset.zig` writes the `if`. Before that, a `@memset` of `sapo.allocator.alloc(u8, 0)`
+  failed the proof of right code.
 - An element of a constant array at an index that the code computes is read from a literal, `t7 =
   (struct arr_3_u16_7){{...}}.array[t0];`. A read through a pointer reads the constant's global.
 - A `return` of a value is `return t<n>;` at the indent of its block, one space in the

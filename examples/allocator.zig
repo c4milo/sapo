@@ -88,3 +88,20 @@ pub fn proof_empty_list_allocates_nothing() void {
     defer list.deinit(sapo.allocator);
     sapo.assert(list.items.len == 0, "a list that takes no item holds none");
 }
+
+/// New memory of `len` zeros.
+fn zeros(allocator: std.mem.Allocator, len: usize) std.mem.Allocator.Error![]u8 {
+    const bytes = try allocator.alloc(u8, len);
+    @memset(bytes, 0);
+    return bytes;
+}
+
+/// An allocation of no bytes has no memory behind it, and `@memset` writes none.
+pub fn proof_zeros_of_each_length() void {
+    const len = sapo.any(usize);
+    sapo.assume(len <= 4);
+    const bytes = zeros(sapo.allocator, len) catch return;
+    defer sapo.allocator.free(bytes);
+    if (len > 0) sapo.assert(bytes[len - 1] == 0, "the last byte is 0");
+    sapo.cover(len == 0, "a length of 0");
+}

@@ -207,7 +207,7 @@ pub const feature_examples = [_]CheckedExample{
     .{ .file = "examples/memory.zig", .proofs = 7, .failures = &.{"examples/memory.zig:71:35: note: [memcpy_alias] @memcpy arguments alias\n"} },
     // A check of sapo.allocator and each of its inputs take the caller's line (decision 26).
     // A proof that never allocates reaches no assert of sapo.allocator, and proves (decision 38).
-    .{ .file = "examples/allocator.zig", .proofs = 7, .failures = &.{
+    .{ .file = "examples/allocator.zig", .proofs = 8, .failures = &.{
         "sapo: proof_empty_list_allocates_nothing: PROVED in ",
         "examples/allocator.zig:19:19: note: [cover] the second append can fail: SATISFIED\n",
         "examples/allocator.zig:29: note: [pointer_dereference] dereference failure: deallocated dynamic object in *t0\n",
@@ -216,6 +216,8 @@ pub const feature_examples = [_]CheckedExample{
         "examples/allocator.zig:70: note: [leak] the proof ends with memory that it allocated and did not free\n",
         "    input bool = FALSE at examples/allocator.zig:56\n",
         "    input bool = TRUE at examples/allocator.zig:57\n",
+        "sapo: proof_zeros_of_each_length: PROVED in ",
+        "examples/allocator.zig:106:15: note: [cover] a length of 0: SATISFIED\n",
     } },
     // A proof of std.unicode reads a table whose C literal holds a digit after an octal escape,
     // which CBMC misreads unless the driver writes the digit as an escape (design §7).
