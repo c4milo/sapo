@@ -3765,7 +3765,7 @@ Two choices of the build that the proposal did not hold:
 - SARIF asks for `{{` in place of a literal brace in a message, since `{0}` names an argument. sapo
   writes one brace. GitHub's page does not say that it reads the two as one, and a replay test that
   a person copies from an alert must compile. A replay test holds no digit after a brace, but the
-  message of an assert or a string input can hold `{0}`.
+  message of an assert or a string input can hold `{0}`. The owner ruled one brace on 2026-12-22.
 
 ## 62. Gaps that connect-zig showed (2026-12-22)
 
