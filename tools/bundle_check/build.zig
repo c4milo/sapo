@@ -1,7 +1,7 @@
 //! A project that depends on sapo as the README's Install section says, for
 //! `tools/bundle_check.sh` (decision 23). `build.zig.zon` names sapo with `.lazy = true`, and the
-//! README quotes `build` and `add_verify_step` as they are. Its options name no CBMC and no Kissat,
-//! so the build takes them from PATH, or from the bundle of the host.
+//! README quotes `build` and `add_verify_step` as they are. Its options name no CBMC, no Kissat
+//! and no Z3, so the build takes them from PATH, or from the bundle of the host.
 
 const std = @import("std");
 

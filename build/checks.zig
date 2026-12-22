@@ -447,6 +447,16 @@ pub const feature_examples = [_]CheckedExample{
         "examples/quantifier.zig:81:16: note: [assert] the search finds the value",
         "examples/quantifier.zig:90:28: note: [assert] the length of a quantifier is at most its len_max",
     } },
+    // A proof under Z3, and the overflow of each integer width under each solver (decision 60). A
+    // solver that proves a false statement makes the example fail.
+    .{ .file = "examples/solvers.zig", .proofs = 9, .failures = &.{
+        "sapo: proof_polynomial_has_its_value: PROVED in ",
+        "sapo: proof_minisat_overflow_slip: FAILED, as should_fail expects in ",
+        "sapo: proof_cadical_overflow_slip: FAILED, as should_fail expects in ",
+        "sapo: proof_kissat_overflow_slip: FAILED, as should_fail expects in ",
+        "sapo: proof_z3_overflow_slip: FAILED, as should_fail expects in ",
+        "examples/solvers.zig:84:14: note: [integer_overflow] integer overflow",
+    } },
     // Pointers with a sentinel: an automatic proof gives each one its elements and then its
     // sentinel, and a hand proof takes one from the library (decision 40).
     .{

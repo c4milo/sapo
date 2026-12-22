@@ -211,7 +211,7 @@ fn run_proofs(
     const selected = try select(arena, proofs, arguments);
     if (!try check_programs(context, arguments, rewritten_path, selected)) return exit_unusable;
     var limits = try main_runs.memory_limits(context, arguments, selected) orelse return exit_unusable;
-    limits.arguments.cache = try open_cache(context, arguments);
+    limits.arguments.cache = try open_cache(context, arguments, selected);
     var slots = memory_slots.Slots.open(context.io, arguments.memory_slots, limits.total_mib) catch |failure| {
         try context.errors.print("sapo: cannot open the memory slots at {s}: {s}\n", .{ arguments.memory_slots, @errorName(failure) });
         return exit_unusable;
@@ -226,9 +226,10 @@ fn run_proofs(
 
 /// The cache of results that `--cache` names, or null when it names none. When the driver cannot
 /// read a program of the key, it writes why and runs each proof without the cache (decision 36).
-fn open_cache(context: *const Context, arguments: Arguments) !?*const cache.Cache {
+fn open_cache(context: *const Context, arguments: Arguments, selected: []const manifest.Proof) !?*const cache.Cache {
     const directory = arguments.cache_directory orelse return null;
-    const programs: cache.Programs = .{ .cbmc = arguments.cbmc_program, .kissat = arguments.kissat_program, .zig = arguments.zig_program };
+    const z3 = if (main_arguments.any_solver(arguments, selected, .z3)) arguments.z3_program else null;
+    const programs: cache.Programs = .{ .cbmc = arguments.cbmc_program, .kissat = arguments.kissat_program, .z3 = z3, .zig = arguments.zig_program };
     var reason: []const u8 = "";
     const opened = try cache.open(context.arena, context.io, directory, programs, arguments.environ_map, context.features, &reason) orelse {
         try context.errors.print("sapo: runs each proof without the cache: {s}\n", .{reason});

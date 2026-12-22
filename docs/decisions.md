@@ -497,6 +497,8 @@ Before, a user installed CBMC 6.11.0 and put `cbmc` on PATH, and Kissat too for 
 it. CBMC has no release for macOS, and its releases for Linux are Debian packages. So a first
 proof took more steps than `zig fetch`.
 
+Decision 60 adds Z3 to each bundle, and its version to the name of the bundle and of the release.
+
 The owner made four rulings, through the question prompt:
 
 - sapo's CI builds a bundle for each of three machines: x86-64 Linux, arm64 Linux and arm64
@@ -3578,9 +3580,11 @@ next proposal. The answer here may change when CBMC's quantifiers run under one.
 
 ## 60. SMT solvers (2026-12-22)
 
-**owner**: this entry is a proposal. Nothing of it is built.
+**Ruled** on 2026-12-22. The owner took the proposed answer to the first and the third question
+below. For the second the owner chose the alternative: Z3 comes in sapo's bundles. Built on the same
+day.
 
-`.solver` takes MiniSat, CaDiCaL and Kissat, which are SAT solvers. CBMC turns each product, each
+`.solver` took MiniSat, CaDiCaL and Kissat, which are SAT solvers. CBMC turns each product, each
 division and each array into single bits for them. An SMT solver reads the operations as they are,
 so it can use the rules of arithmetic. CBMC 6.11.0 writes its formula for one with `--z3`,
 `--bitwuzla` or `--cvc5`, and runs the solver as a program of its own.
@@ -3629,9 +3633,9 @@ quantifier back from Z3, and answers `ERROR` for each check of a run where one c
 `sapo.assert` has a reach check that must fail (decision 38). So each proof would get `ERROR`, and
 `sapo.forall` stays as it is.
 
-The questions:
+The questions, with the answer that was proposed for each:
 
-- Which solvers. Proposed: Z3 alone, as `.solver = .z3`. The alternatives:
+- Which solvers. Proposed, and ruled: Z3 alone, as `.solver = .z3`. The alternatives:
   - Bitwuzla too. It has the best times of the arithmetic, and sapo would have to correct CBMC's
     formula on its way to the solver. A form that the correction misses gives a false proof. It can
     come when a release of CBMC has the fix.
@@ -3639,12 +3643,34 @@ The questions:
     MiniSat. It also refuses some formulas with an array unless it gets `--arrays-exp`, which CBMC
     does not pass.
   - None. The gain is one kind of proof, and Kissat covers some of the others.
-- Where Z3 comes from. Proposed: `z3` on PATH, or the option `.z3` of `add_proofs`, as Kissat came
-  before the bundles. The driver checks that it starts, and says how to install it. The alternative
-  puts Z3 in each bundle of decision 23. Then no user installs it, but its program is 30 MB, each
-  fetch of the bundle grows for the users who never choose it, and it needs a new release.
-- How sapo keeps the wrong formula out. Proposed: an example that runs the overflow checks of each
-  width under each solver of `.solver`, with the false statements as `should_fail` proofs. A CBMC
-  that writes a wrong formula for Z3 then fails `zig build examples`. The alternative trusts CBMC.
+- Where Z3 comes from. Proposed, and refused: `z3` on PATH, or the option `.z3` of `add_proofs`, as
+  Kissat came before the bundles. Ruled: Z3 is in each bundle of decision 23. Then no user installs
+  it, but its program is about 30 MB, each fetch of the bundle grows for the users who never choose
+  it, and it needs a new release.
+- How sapo keeps the wrong formula out. Proposed, and ruled: an example that runs the overflow
+  checks of each width under each solver of `.solver`, with the false statements as `should_fail`
+  proofs. A CBMC that writes a wrong formula for Z3 then fails `zig build examples`. The alternative
+  trusts CBMC.
+
+What the build does:
+
+- `.z3` of `add_proofs` names the program. Without it, the build takes Z3 as it takes Kissat: from
+  the bundle when CBMC comes from it, else from PATH. The driver checks that Z3 starts before the
+  first proof that chose it, and gives CBMC `--z3 --external-smt2-solver <z3>`.
+- The key of a cached result reads the bytes of Z3 for the runs of Z3 alone. They take 0.1 s to
+  hash, and Kissat's take 1 ms.
+- `tools/cbmc_bundle.sh` builds Z3 5.5.0 from its source, with its library in the program, for the
+  same hosts as CBMC. Before it writes the archive, CBMC proves a small claim with Z3 too.
+- `examples/solvers.zig` runs `+`, `-` and `*` on five pairs for each of six integer types, under
+  each solver. A free index picks the pair, so CBMC cannot compute a result itself. With CBMC's
+  wrong formula for Bitwuzla in place of Z3's, `proof_z3_overflow` failed and
+  `proof_z3_overflow_slip`, a false statement, proved. So the example would catch the same fault in Z3's formula.
+- A Z3 that stops, prints nothing, or answers `unknown` or an error gives NOT DECIDED. One that
+  answers `unsat` to all proves nothing that has a `sapo.assert`: the reach check gives VACUOUS.
+- Loop invariants, contracts, `.paths`, `.undefined_reads` and line coverage run under Z3. Of 51
+  proofs of six examples, one gave no verdict: `proof_allocated_kind_reads_undefined` fails, as it
+  must, and CBMC then stops on a check of its own as it writes the inputs. sapo gives NOT DECIDED.
+  The two proofs with `.paths` took 88 s and 49 s, and 27 s and 19 s under MiniSat.
+- The archive for x86-64 Linux grows from 8.2 MB to 15.3 MB. Z3's program is 26 MB there.
 
 What it leaves out: Z3 as a default, and a choice of the solver by sapo.

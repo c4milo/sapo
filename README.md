@@ -99,12 +99,13 @@ fails at the `std.debug.assert`.
 
 1. Make sure that the build can run CBMC:
 
-   - On x86-64 Linux, arm64 Linux and arm64 macOS, sapo's build fetches CBMC 6.11.0 and Kissat
-     4.0.4 the first time that it proves, when `PATH` holds no `cbmc`. The Linux programs need
-     glibc 2.28 or newer.
+   - On x86-64 Linux, arm64 Linux and arm64 macOS, sapo's build fetches CBMC 6.11.0, Kissat
+     4.0.4 and Z3 5.5.0 the first time that it proves, when `PATH` holds no `cbmc`. The Linux
+     programs need glibc 2.28 or newer.
    - On another machine, install CBMC from [its releases](https://github.com/diffblue/cbmc/releases)
      or from your package manager, and put `cbmc` on `PATH`. A proof that chooses
-     `.solver = .kissat` also needs [Kissat](https://github.com/arminbiere/kissat) on `PATH`.
+     `.solver = .kissat` also needs [Kissat](https://github.com/arminbiere/kissat) on `PATH`, and
+     one that chooses `.solver = .z3` needs [Z3](https://github.com/Z3Prover/z3).
    - A `cbmc` on `PATH` comes first. `cbmc --version` prints its version: sapo was written against
      6.11.0.
    - sapo reads the C with the `zig cc` of your build, so it needs no other C compiler.
@@ -276,6 +277,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Recursive functions](docs/guide.md#recursive-functions) | Proves the contract of a recursive function at one level: each inner call takes the contract's stub, and `decreases` proves that the recursion ends. | main |
 | [Object bits](docs/guide.md#object-bits) | Starts a proof with a contract or loop invariants at 10 object bits, and runs it again at 12 and then 16 when it runs out of objects. | main |
 | [Reads of undefined memory](docs/guide.md#reads-of-undefined-memory) | Fails a read of a byte that `undefined` wrote, through copies, returns and arguments, with `.undefined_reads`. | main |
+| [Solvers](docs/guide.md#solvers) | Proves with MiniSat, CaDiCaL or Kissat, or with Z3, which proves that two forms of one product are equal. | v0.1.0, Z3 in main |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.
@@ -324,7 +326,7 @@ report a failure that is not there. A proof trusts each one:
 - `zig cc`, which runs the preprocessor on the C of each proof and of CBMC's library.
 - sapo's library and driver. They give each input, write a property at each check, and read
   CBMC's result ([`docs/design.md`](docs/design.md) §1).
-- CBMC 6.11.0, with `goto-cc` and `goto-instrument`, and its SAT solver. Its library models `sin`,
+- CBMC 6.11.0, with `goto-cc` and `goto-instrument`, and its solver. Its library models `sin`,
   `cos`, `exp`, `log` and the other functions that [Floats](docs/guide.md#floats) names by bounds
   alone, and sapo models `tan` the same way. A check that reads the value of one can fail on
   correct code, so run the replay test of such a failure.

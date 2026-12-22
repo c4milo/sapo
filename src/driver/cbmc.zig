@@ -55,6 +55,9 @@ pub const Options = struct {
     /// The Kissat program, a name on PATH or a path. CBMC runs it for a proof whose solver is
     /// Kissat (decision 13).
     kissat: []const u8 = "kissat",
+    /// The Z3 program, a name on PATH or a path. CBMC runs it for a proof whose solver is Z3
+    /// (decision 60).
+    z3: []const u8 = "z3",
     /// The macros that the preprocessor defines, as `-D` takes them: one for each stub.
     defines: []const []const u8 = &.{},
     /// The CPU features that the driver read when it started, for stdx's json decoder.
@@ -80,18 +83,23 @@ pub const Options = struct {
     paths: bool = false,
 };
 
-/// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC 6.11.0 links
-/// MiniSat and CaDiCaL, and runs Kissat as a program of its own (decision 13).
-pub const Solver = enum { minisat, cadical, kissat };
+/// The solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC 6.11.0 links
+/// MiniSat and CaDiCaL, and runs Kissat and Z3 as programs of their own (decisions 13 and 60).
+pub const Solver = enum { minisat, cadical, kissat, z3 };
+
+/// The option of CBMC that names the program of an SMT solver.
+pub const smt_solver_option = "--external-smt2-solver";
 
 /// The arguments that give CBMC the proof's solver. CBMC writes the formula of an external solver
-/// to a file in DIMACS form, runs the program on it, and reads the values back for the trace.
-fn solver_arguments(options: Options) [2][]const u8 {
-    return switch (options.solver) {
-        .minisat => .{ "--sat-solver", "minisat2" },
-        .cadical => .{ "--sat-solver", "cadical" },
-        .kissat => .{ "--external-sat-solver", options.kissat },
-    };
+/// to a file, runs the program on it, and reads the values back for the trace. The file is in
+/// DIMACS form for a SAT solver. `--z3` gives it the SMT-LIB form that Z3 reads (decision 60).
+fn append_solver(arena: Allocator, arguments: *std.ArrayList([]const u8), options: Options) Allocator.Error!void {
+    try arguments.appendSlice(arena, switch (options.solver) {
+        .minisat => &.{ "--sat-solver", "minisat2" },
+        .cadical => &.{ "--sat-solver", "cadical" },
+        .kissat => &.{ "--external-sat-solver", options.kissat },
+        .z3 => &.{ "--z3", smt_solver_option, options.z3 },
+    });
 }
 
 /// The solver of a proof that chooses none: CBMC's own default, MiniSat. On the proofs of stdx's
@@ -137,7 +145,7 @@ pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const 
     if (options.unwind != null or options.goto_path != null) try arguments.append(arena, "--unwinding-assertions");
     if (options.paths) try arguments.appendSlice(arena, &.{ "--paths", "lifo" });
     try arguments.appendSlice(arena, &.{ "--object-bits", try std.fmt.allocPrint(arena, "{d}", .{options.object_bits}) });
-    try arguments.appendSlice(arena, &solver_arguments(options));
+    try append_solver(arena, &arguments, options);
     return arguments.items;
 }
 
@@ -396,13 +404,16 @@ test "argv names the solver as CBMC's --sat-solver takes it" {
     try testing.expectEqualStrings("cadical", arguments[arguments.len - 1]);
 }
 
-test "argv runs Kissat as CBMC's external solver, from the program the options name" {
+test "argv runs Kissat and Z3 as CBMC's external solvers, from the programs the options name" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arguments = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .solver = .kissat, .kissat = "/opt/bin/kissat", .features = .{} });
     try testing.expectEqualStrings("--external-sat-solver", arguments[arguments.len - 2]);
     try testing.expectEqualStrings("/opt/bin/kissat", arguments[arguments.len - 1]);
     for (arguments) |argument| try testing.expect(!std.mem.eql(u8, argument, "--sat-solver"));
+    const smt = try argv(arena_state.allocator(), .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .solver = .z3, .z3 = "/opt/bin/z3", .features = .{} });
+    const last = try std.mem.join(arena_state.allocator(), " ", smt[smt.len - 5 ..]);
+    try testing.expectEqualStrings("--object-bits 16 --z3 --external-smt2-solver /opt/bin/z3", last);
 }
 
 test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {

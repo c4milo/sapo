@@ -30,6 +30,8 @@ pub const usage =
     \\  --cbmc=<program>    the CBMC program (default: cbmc)
     \\  --kissat=<program>  the Kissat program, which CBMC runs for a proof whose solver is
     \\                      kissat (default: kissat)
+    \\  --z3=<program>      the Z3 program, which CBMC runs for a proof whose solver is z3
+    \\                      (default: z3)
     \\  --zig=<program>     the Zig program, whose zig cc reads the C for CBMC (default: zig);
     \\                      add_proofs gives the zig that runs the build
     \\  --work=<dir>        where the rewritten C goes (default: beside the C)
@@ -73,6 +75,8 @@ pub const Arguments = struct {
     cbmc_program: []const u8 = "cbmc",
     /// The Kissat program, which CBMC runs as its external solver (decision 13).
     kissat_program: []const u8 = "kissat",
+    /// The Z3 program, which CBMC runs as its external SMT solver (decision 60).
+    z3_program: []const u8 = "z3",
     /// The Zig program, whose `zig cc` is the preprocessor of each step (decision 25).
     zig_program: []const u8 = "zig",
     work: ?[]const u8 = null,
@@ -155,6 +159,8 @@ fn parse_path(arguments: *Arguments, argument: []const u8) ArgumentError!void {
         arguments.cbmc_program = value;
     } else if (value_of(argument, "--kissat=")) |value| {
         arguments.kissat_program = value;
+    } else if (value_of(argument, "--z3=")) |value| {
+        arguments.z3_program = value;
     } else if (value_of(argument, "--zig=")) |value| {
         arguments.zig_program = value;
     } else if (value_of(argument, "--work=")) |value| {
@@ -212,8 +218,16 @@ pub fn reason_of(failure: ArgumentError) ?[]const u8 {
         error.MissingZigLib => "--zig-lib=<dir> is missing",
         error.MissingMemorySlots => "--memory-slots=<dir> is missing",
         error.InvalidNumber => "--object-bits and --timeout take a number, and --jobs a number above 0",
-        error.UnknownSolver => "--solver takes minisat, cadical or kissat",
+        error.UnknownSolver => "--solver takes minisat, cadical, kissat or z3",
     };
+}
+
+/// Whether `solver` proves one of `proofs`.
+pub fn any_solver(arguments: Arguments, proofs: []const manifest.Proof, solver: cbmc.Solver) bool {
+    for (proofs) |proof| {
+        if ((proof.solver orelse arguments.solver) == solver) return true;
+    }
+    return false;
 }
 
 /// The options of the run of `proof`: its own, else the arguments', else the defaults.
@@ -240,6 +254,7 @@ pub fn cbmc_options(
         .memory_mib = proof.memory_mib orelse arguments.memory_mib orelse cbmc.memory_mib_default,
         .solver = proof.solver orelse arguments.solver,
         .kissat = arguments.kissat_program,
+        .z3 = arguments.z3_program,
         .defines = proof.defines,
         .features = features,
         .contracts = proof.contracts,
@@ -270,19 +285,22 @@ test "parse_arguments reads the solver, the jobs and the memory, and refuses 0 f
     for ([_][]const u8{ "--jobs=0", "--memory=0", "--memory-total=0" }) |zero| {
         try testing.expectError(error.InvalidNumber, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", zero }));
     }
-    try testing.expectError(error.UnknownSolver, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--solver=z3" }));
+    try testing.expectError(error.UnknownSolver, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--solver=bitwuzla" }));
 }
 
 test "parse_arguments refuses arguments without the C, Zig's lib or the memory slots" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const given = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--kissat=/opt/kissat", "--zig=/opt/zig" });
+    const given = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--kissat=/opt/kissat", "--z3=/opt/z3", "--solver=z3", "--zig=/opt/zig" });
     try testing.expectEqualStrings("/slots", given.memory_slots);
     try testing.expectEqualStrings("/opt/kissat", given.kissat_program);
+    try testing.expectEqualStrings("/opt/z3", given.z3_program);
+    try testing.expectEqual(.z3, given.solver);
     try testing.expectEqualStrings("/opt/zig", given.zig_program);
     const plain = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" });
     try testing.expectEqualStrings("kissat", plain.kissat_program);
+    try testing.expectEqualStrings("z3", plain.z3_program);
     try testing.expectEqualStrings("zig", plain.zig_program);
     try testing.expectEqual(null, plain.coverage_path);
     const covered = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--coverage=out/p.lcov" });
@@ -305,7 +323,7 @@ test "cbmc_options takes the solver of the proof first, then the solver of the a
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const arguments: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib", .solver = .kissat, .kissat_program = "/opt/kissat", .architecture = .aarch64 };
+    const arguments: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib", .solver = .kissat, .kissat_program = "/opt/kissat", .z3_program = "/opt/z3", .architecture = .aarch64 };
     const chosen = try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_a", .unwind = 4, .should_fail = false, .solver = .cadical });
     try testing.expectEqual(.cadical, chosen.solver);
     try testing.expectEqual(.aarch64, chosen.architecture);
@@ -314,6 +332,15 @@ test "cbmc_options takes the solver of the proof first, then the solver of the a
     const left = try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false });
     try testing.expectEqual(.kissat, left.solver);
     try testing.expectEqualStrings("/opt/kissat", left.kissat);
+    try testing.expectEqualStrings("/opt/z3", left.z3);
+    const proofs = [_]manifest.Proof{
+        .{ .name = "proof_a", .unwind = null, .should_fail = false, .solver = .z3 },
+        .{ .name = "proof_b", .unwind = null, .should_fail = false },
+    };
+    try testing.expect(any_solver(arguments, &proofs, .z3));
+    try testing.expect(any_solver(arguments, &proofs, .kissat));
+    try testing.expect(!any_solver(arguments, &proofs, .minisat));
+    try testing.expect(!any_solver(arguments, proofs[1..], .z3));
     try testing.expectEqual(null, left.cache);
     const results: cache.Cache = .{ .directory = "/c", .identity = @splat(0), .kissat_program = "kissat", .features = .{} };
     var with_cache = arguments;

@@ -1,4 +1,4 @@
-# Decision 23: build the bundle of CBMC and Kissat that sapo's build fetches, one for each machine,
+# Decisions 23 and 60: build the bundle of CBMC, Kissat and Z3 that sapo's build fetches, one for each machine,
 # with tools/cbmc_bundle.sh, and put the three on the release that the input `tag` names. A person
 # starts it after a change to the script. build.zig.zon then pins each new bundle by its hash, so a
 # file of a release never changes, and a new bundle needs a new tag.
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "The tag of the release: bundle-cbmc-<version>-kissat-<version>"
+        description: "The tag of the release: bundle-cbmc-<version>-kissat-<version>-z3-<version>"
         required: true
 
 permissions:
@@ -34,7 +34,7 @@ jobs:
       # and names the commit whose script builds the files.
       - name: Create the release
         run: |
-          notes="CBMC and Kissat for sapo's build, from tools/cbmc_bundle.sh at ${GITHUB_SHA}."
+          notes="CBMC, Kissat and Z3 for sapo's build, from tools/cbmc_bundle.sh at ${GITHUB_SHA}."
           if count="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.assets | length' 2> /dev/null)"; then
             if [ "$count" != 0 ]; then
               echo "::error::the release ${TAG} holds ${count} files, which build.zig.zon can pin. A new bundle needs a new tag."

@@ -47,15 +47,15 @@ pub const ProofOptions = struct {
     /// The CBMC program, a name on PATH or a path. Null takes cbmc from PATH, or, when PATH holds
     /// none, from the bundle that sapo's build fetches for the host (decision 23).
     cbmc: ?[]const u8 = null,
-    /// The Kissat program, a name on PATH or a path. CBMC runs it for each proof whose solver is
-    /// Kissat (decision 13). Null takes Kissat from the bundle when the build takes CBMC from it,
-    /// and else from PATH.
+    /// The Kissat and the Z3 program, each a name on PATH or a path. CBMC runs one for each proof
+    /// that chose it (decisions 13 and 60). Null takes it from CBMC's bundle, or else from PATH.
     kissat: ?[]const u8 = null,
+    z3: ?[]const u8 = null,
     /// The bits of a pointer that CBMC gives to the object number; null keeps the driver's, 16.
     object_bits: ?u32 = null,
     /// The seconds CBMC may run on one proof, 0 for no limit; null keeps the driver's, 600.
     timeout_seconds: ?u32 = null,
-    /// The SAT solver of each proof whose options choose none; null keeps the driver's, MiniSat.
+    /// The solver of each proof whose options choose none; null keeps the driver's, MiniSat.
     solver: ?Solver = null,
     /// The proofs CBMC proves at once; null keeps the driver's, the number of CPUs.
     jobs: ?u32 = null,
@@ -77,8 +77,8 @@ pub const ProofOptions = struct {
     undefined_reads: bool = false,
 };
 
-/// The SAT solvers of `--solver`, as `sapo.Solver` names them.
-pub const Solver = enum { minisat, cadical, kissat };
+/// The solvers of `--solver`, as `sapo.Solver` names them.
+pub const Solver = enum { minisat, cadical, kissat, z3 };
 
 /// The architectures that sapo builds proofs for, by their Zig names.
 pub const Architecture = enum { x86_64, aarch64 };
@@ -198,7 +198,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     for (roots) |path| run.addPrefixedFileArg("--module=", path);
     for (options.proofs) |name| run.addArg(b.fmt("--proof={s}", .{name}));
     if (parts.names) |given| names.add_run(b, given, object.getEmittedBin(), options.root_source_file, options.proofs, run);
-    programs.add(b, parts.owner, run, options.cbmc, options.kissat);
+    programs.add(b, parts.owner, run, .{ .cbmc = options.cbmc, .kissat = options.kissat, .z3 = options.z3 });
     add_settings(b, run, options);
     _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo");
     return run;
@@ -297,7 +297,7 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&refused.step);
     }
     many_proofs.add(b, test_step, driver, memory_slots_path(b));
-    // The tests of this file and of build/: where the build takes CBMC and Kissat from (decision 23).
+    // The tests of this file and of build/: where the build takes CBMC, Kissat and Z3 from (decision 23).
     const build_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("build.zig"),
         .target = b.graph.host,

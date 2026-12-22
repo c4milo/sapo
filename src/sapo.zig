@@ -46,9 +46,9 @@ pub const Options = struct {
     /// and a copy moves it. Null takes the `.undefined_reads` of `add_proofs`, false by default.
     /// A proof with loop invariants or a contract checks no reads.
     undefined_reads: ?bool = null,
-    /// The SAT solver CBMC runs on the proof. Null takes the driver's `--solver`, MiniSat by
-    /// default. One solver can be much faster than another on one proof, so try each on a slow
-    /// proof.
+    /// The solver CBMC runs on the proof. Null takes the driver's `--solver`, MiniSat by default.
+    /// One solver can be much faster than another on one proof, so try each on a slow proof. Z3
+    /// proves that two forms of one product are equal, which can take the SAT solvers without end.
     solver: ?Solver = null,
     /// The MiB of memory CBMC may hold on the proof before the driver stops it. Null takes the
     /// driver's `--memory`, 4096 MiB by default. The report gives each proof's peak, so set it
@@ -75,9 +75,10 @@ pub const Options = struct {
 /// The most object bits that CBMC takes on a 64-bit pointer.
 pub const object_bits_max = 63;
 
-/// The SAT solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC links MiniSat
-/// and CaDiCaL, and runs Kissat as a program of its own (decision 13).
-pub const Solver = enum { minisat, cadical, kissat };
+/// The solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC links MiniSat and
+/// CaDiCaL, and runs Kissat as a program of its own (decision 13). These three are SAT solvers. Z3
+/// is an SMT solver, and a program of its own too (decision 60).
+pub const Solver = enum { minisat, cadical, kissat, z3 };
 
 /// The prefix of a public declaration that is a proof.
 pub const proof_prefix = "proof_";

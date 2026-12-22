@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
 # bundle_check.sh: check where a project that depends on sapo takes CBMC from (decision 23). The
-# project, tools/bundle_check, holds the step of the README's Install, whose options name no CBMC
-# and no Kissat. The script runs `zig build verify` there twice:
+# project, tools/bundle_check, holds the step of the README's Install, whose options name no CBMC,
+# no Kissat and no Z3. The script runs `zig build verify` there twice:
 #
 # 1. PATH holds a cbmc whose --version fails. The build must take it, and the driver must stop.
-# 2. PATH holds no cbmc. The build must fetch the bundle of the host, and both proofs must pass,
-#    the proof under Kissat too. The step must also run the replay test of the proof file.
+# 2. PATH holds no cbmc. The build must fetch the bundle of the host, and each proof must
+#    pass, those under Kissat and Z3 too. The step must also run the replay test of the proof file.
 # 3. `zig build verify -- kissat` must prove only the proof whose name holds kissat, and run no
 #    replay test. `zig build verify -- no_such` must stop the build before any run of CBMC
 #    (decision 37).
@@ -16,7 +16,7 @@
 # must stop on the lazy entry. So the entry parses, its `.lazy = true` holds, and the README's step
 # asks for sapo whatever step the build runs.
 #
-# Each PATH is the host's PATH without each directory that holds a cbmc, a kissat or a zig, so
+# Each PATH is the host's PATH without each directory that holds a cbmc, a kissat, a z3 or a zig, so
 # the driver must take zig from the build (decision 25). A gcc that fails is first on each PATH.
 # CBMC runs the driver's gcc, which runs zig cc, so no run may start that gcc. The second run needs
 # the network unless zig-pkg in tools/bundle_check holds the bundle.
@@ -36,12 +36,13 @@ printf '#!/bin/sh\necho "gcc $*" >>"%s/gcc.log"\nexit 1\n' "$work" >"${work}/gcc
 printf '#!/bin/sh\necho 0.0.0\nexit 1\n' >"${work}/cbmc/cbmc"
 chmod +x "${work}/gcc/gcc" "${work}/cbmc/cbmc"
 
-# Prints the host's PATH without each directory that holds a cbmc, a kissat or a zig.
+# Prints the host's PATH without each directory that holds a cbmc, a kissat, a z3 or a zig.
 path_without_programs() {
   local directories directory kept=""
   IFS=: read -ra directories <<<"$PATH"
   for directory in "${directories[@]}"; do
-    if [[ -n "$directory" && ! -x "${directory}/cbmc" && ! -x "${directory}/kissat" && ! -x "${directory}/zig" ]]; then
+    if [[ -n "$directory" && ! -x "${directory}/cbmc" && ! -x "${directory}/kissat" &&
+      ! -x "${directory}/z3" && ! -x "${directory}/zig" ]]; then
       kept="${kept:+${kept}:}${directory}"
     fi
   done
@@ -87,7 +88,7 @@ fail() {
 
 host_path="$(path_without_programs)"
 readonly host_path
-for program in cbmc kissat zig; do
+for program in cbmc kissat z3 zig; do
   if PATH="${work}/gcc:${host_path}" command -v "$program" >"${work}/which.log"; then
     fail "${work}/which.log" "PATH still holds a ${program}"
   fi
@@ -105,8 +106,8 @@ fi
 if ! PATH="${work}/gcc:${host_path}" "$zig" build verify --summary all >"${work}/bundle.log" 2>&1; then
   fail "${work}/bundle.log" "the proofs did not pass with the bundle"
 fi
-if ! grep -q "sapo: 2 of 2 proofs gave the result they expect" "${work}/bundle.log"; then
-  fail "${work}/bundle.log" "the report does not hold both proofs"
+if ! grep -q "sapo: 3 of 3 proofs gave the result they expect" "${work}/bundle.log"; then
+  fail "${work}/bundle.log" "the report does not hold each proof"
 fi
 if ! grep -q -- "- sapo replay 1 pass (1 total)" "${work}/bundle.log"; then
   fail "${work}/bundle.log" "the step did not run the replay test"

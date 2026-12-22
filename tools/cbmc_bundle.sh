@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 #
-# cbmc_bundle.sh: build the bundle that sapo's build fetches for this machine (decision 23). The
-# bundle holds CBMC with MiniSat and CaDiCaL linked in, its goto-cc and goto-instrument, and
-# Kissat. It prints the path of the archive.
+# cbmc_bundle.sh: build the bundle that sapo's build fetches for this machine (decisions 23 and
+# 60). The bundle holds CBMC with MiniSat and CaDiCaL linked in, its goto-cc and goto-instrument,
+# Kissat, and Z3. It prints the path of the archive.
 #
 # Usage: tools/cbmc_bundle.sh <work-dir> <output-dir>
 #
 # The script clones each source at its tag into an empty <work-dir> and checks the commit. It
-# writes <output-dir>/cbmc-<version>-kissat-<version>-<machine>.tar.xz, where the machine is
-# x86_64-linux, aarch64-linux or aarch64-macos. On Linux it compiles with zig cc for glibc 2.28
-# and links libc++ into each program, so that the programs run on an older distribution too. On
-# macOS it compiles with Xcode's clang for macOS 11. It needs bash, git, cmake, ninja, make,
-# patch, flex, bison 3 and xz, and zig on Linux.
+# writes <output-dir>/cbmc-<version>-kissat-<version>-z3-<version>-<machine>.tar.xz, where the
+# machine is x86_64-linux, aarch64-linux or aarch64-macos. On Linux it compiles with zig cc for
+# glibc 2.28 and links libc++ into each program, so that the programs run on an older distribution
+# too. On macOS it compiles with Xcode's clang for macOS 11. It needs bash, git, cmake, ninja,
+# make, patch, flex, bison 3, python3 and xz, and zig on Linux.
 
 set -euo pipefail
 
@@ -19,6 +19,8 @@ readonly cbmc_version="6.11.0"
 readonly cbmc_commit="820ff0f555b43fb78e0cd9332e498461bd14244b"
 readonly kissat_version="4.0.4"
 readonly kissat_commit="8af8e56f174b778aef3aa45af9f739b2a5f492c2"
+readonly z3_version="5.5.0"
+readonly z3_commit="a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c"
 # The oldest glibc that the Linux programs need.
 readonly glibc_version="2.28"
 # The oldest macOS that the macOS programs run on: 11.0, the first for arm64. CBMC's build asks for
@@ -45,7 +47,7 @@ case "$(uname -s) $(uname -m)" in
   *) echo "cbmc_bundle.sh: no bundle for $(uname -s) on $(uname -m)" >&2; exit 1 ;;
 esac
 readonly machine zig_arch
-readonly name="cbmc-${cbmc_version}-kissat-${kissat_version}-${machine}"
+readonly name="cbmc-${cbmc_version}-kissat-${kissat_version}-z3-${z3_version}-${machine}"
 readonly bundle="${work_dir}/${name}"
 jobs="$(getconf _NPROCESSORS_ONLN)"
 readonly jobs
@@ -131,6 +133,20 @@ build_kissat() {
   cp "${source}/LICENSE" "${bundle}/licenses/kissat.txt"
 }
 
+# Builds Z3, which CBMC runs as an external SMT solver (decision 60), with its library linked into
+# the program. Its build writes C++ with python3, and asks git for the commit unless told not to.
+build_z3() {
+  local source="${work_dir}/z3"
+  clone https://github.com/Z3Prover/z3.git "z3-${z3_version}" "$source" "$z3_commit"
+  cmake -S "$source" -B "${source}/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_AR="$AR" \
+    -DCMAKE_RANLIB="$RANLIB" -DBUILD_SHARED_LIBS=OFF \
+    -DZ3_INCLUDE_GIT_HASH=OFF -DZ3_INCLUDE_GIT_DESCRIBE=OFF
+  ninja -C "${source}/build" -j "$jobs" shell
+  cp "${source}/build/z3" "${bundle}/bin/z3"
+  cp "${source}/LICENSE.txt" "${bundle}/licenses/z3.txt"
+}
+
 # Stops when the program $1 does not print $2 for --version.
 check_version() {
   local printed
@@ -149,9 +165,10 @@ check_solvers() {
     >"$claim"
   local solver
   for solver in "--sat-solver minisat2" "--sat-solver cadical" \
-    "--external-sat-solver ${bundle}/bin/kissat"; do
+    "--external-sat-solver ${bundle}/bin/kissat" \
+    "--z3 --external-smt2-solver ${bundle}/bin/z3"; do
     # CBMC exits 0 only when it proves each claim.
-    # shellcheck disable=SC2086 # each solver is an option and its value
+    # shellcheck disable=SC2086 # each solver is its options and their values
     if ! "${bundle}/bin/cbmc" "$claim" $solver >"${work_dir}/claim.log" 2>&1; then
       cat "${work_dir}/claim.log" >&2
       echo "cbmc_bundle.sh: cbmc does not prove a claim with ${solver}" >&2
@@ -200,13 +217,16 @@ check_linux_libraries() {
 # Writes the bundle's README, which names each source and how the script built it.
 write_readme() {
   cat >"${bundle}/README" <<EOF
-CBMC ${cbmc_version} and Kissat ${kissat_version} for ${machine}, as sapo's build fetches them.
+CBMC ${cbmc_version}, Kissat ${kissat_version} and Z3 ${z3_version} for ${machine}, as sapo's
+build fetches them.
 
 bin/cbmc, bin/goto-cc and bin/goto-instrument: CBMC ${cbmc_version}, with MiniSat 2.2.1 and
   CaDiCaL 3.0.0 linked in. Source: https://github.com/diffblue/cbmc, commit
   ${cbmc_commit}.
 bin/kissat: Kissat ${kissat_version}. Source: https://github.com/arminbiere/kissat, commit
   ${kissat_commit}.
+bin/z3: Z3 ${z3_version}. Source: https://github.com/Z3Prover/z3, commit
+  ${z3_commit}.
 
 tools/cbmc_bundle.sh in https://github.com/c4milo/sapo built the bundle. licenses/ holds the
 license of each program and of each solver that CBMC links.
@@ -216,12 +236,14 @@ EOF
 mkdir -p "${bundle}/bin" "${bundle}/licenses"
 write_compilers
 build_kissat
+build_z3
 build_cbmc
 strip "${bundle}"/bin/*
 check_version cbmc "$cbmc_version"
 check_version goto-cc "$cbmc_version"
 check_version goto-instrument "$cbmc_version"
 check_version kissat "$kissat_version"
+check_version z3 "$z3_version"
 check_solvers
 check_libraries
 write_readme

@@ -1,14 +1,14 @@
-//! Where sapo's build takes the programs of the proofs from (decision 23): CBMC and Kissat from
-//! the proofs' options, else from PATH, else from the bundle of the host, which sapo's
-//! build.zig.zon pins.
+//! Where sapo's build takes the programs of the proofs from (decisions 23 and 60): CBMC,
+//! Kissat and Z3 from the proofs' options, else from PATH, else from the bundle of the host, which
+//! sapo's build.zig.zon pins.
 
 const std = @import("std");
 
 /// Where the build takes a program of the proofs from (decision 23).
 const Source = enum { options, path, bundle };
 
-/// The name that build.zig.zon gives the bundle of CBMC and Kissat for a host, or null for a host
-/// with no bundle (decision 23). The Linux bundles need glibc.
+/// The name that build.zig.zon gives the bundle of CBMC, Kissat and Z3 for a host, or null for a
+/// host with no bundle (decision 23). The Linux bundles need glibc.
 fn bundle_name(arch: std.Target.Cpu.Arch, os: std.Target.Os.Tag, abi: std.Target.Abi) ?[]const u8 {
     if (os == .linux and abi.isGnu()) return switch (arch) {
         .x86_64 => "cbmc_x86_64_linux",
@@ -27,27 +27,30 @@ fn cbmc_source(cbmc: ?[]const u8, cbmc_on_path: bool, host_has_bundle: bool) Sou
     return .bundle;
 }
 
-/// Where the build takes Kissat from: the options' `.kissat`, else the bundle when CBMC comes from
-/// it, else PATH.
-fn kissat_source(kissat: ?[]const u8, cbmc: Source) Source {
-    if (kissat != null) return .options;
+/// Where the build takes Kissat or Z3 from: the options' `.kissat` or `.z3`, else the bundle when
+/// CBMC comes from it, else PATH.
+fn solver_source(solver: ?[]const u8, cbmc: Source) Source {
+    if (solver != null) return .options;
     return if (cbmc == .bundle) .bundle else .path;
 }
 
-/// Gives the driver the CBMC and the Kissat that the proofs run (decision 23): `cbmc` and `kissat`
-/// are the `.cbmc` and the `.kissat` of the proofs' options. `owner` is sapo's own build, whose
-/// build.zig.zon names the bundles. The driver finds goto-cc and goto-instrument beside cbmc.
-pub fn add(b: *std.Build, owner: *std.Build, run: *std.Build.Step.Run, cbmc: ?[]const u8, kissat: ?[]const u8) void {
+/// The programs that the proofs' options name: their `.cbmc`, `.kissat` and `.z3`.
+pub const Named = struct { cbmc: ?[]const u8, kissat: ?[]const u8, z3: ?[]const u8 };
+
+/// Gives the driver the CBMC, the Kissat and the Z3 that the proofs run (decision 23). `owner` is
+/// sapo's own build, whose build.zig.zon names the bundles. The driver finds goto-cc and
+/// goto-instrument beside cbmc.
+pub fn add(b: *std.Build, owner: *std.Build, run: *std.Build.Step.Run, named: Named) void {
     const host = b.graph.host.result;
     const name = bundle_name(host.cpu.arch, host.os.tag, host.abi);
     const on_path = if (b.findProgram(&.{"cbmc"}, &.{})) |_| true else |_| false;
-    const cbmc_from = cbmc_source(cbmc, on_path, name != null);
+    const cbmc_from = cbmc_source(named.cbmc, on_path, name != null);
     // Null while Zig has not fetched the bundle: the build runner then fetches it and runs the
     // build again.
     const bundle = if (cbmc_from == .bundle) owner.lazyDependency(name.?, .{}) else null;
-    add_program(b, run, .{ .prefix = "--cbmc=", .name = "cbmc", .named = cbmc }, cbmc_from, bundle);
-    const kissat_from = kissat_source(kissat, cbmc_from);
-    add_program(b, run, .{ .prefix = "--kissat=", .name = "kissat", .named = kissat }, kissat_from, bundle);
+    add_program(b, run, .{ .prefix = "--cbmc=", .name = "cbmc", .named = named.cbmc }, cbmc_from, bundle);
+    add_program(b, run, .{ .prefix = "--kissat=", .name = "kissat", .named = named.kissat }, solver_source(named.kissat, cbmc_from), bundle);
+    add_program(b, run, .{ .prefix = "--z3=", .name = "z3", .named = named.z3 }, solver_source(named.z3, cbmc_from), bundle);
 }
 
 /// A program of the proofs, as the driver's argument names it.
@@ -82,9 +85,9 @@ test "cbmc_source takes the options first, then PATH, then the bundle of a host 
     try std.testing.expectEqual(Source.path, cbmc_source(null, false, false));
 }
 
-test "kissat_source takes the options first, then the bundle when CBMC comes from it, then PATH" {
-    try std.testing.expectEqual(Source.options, kissat_source("/opt/kissat", .bundle));
-    try std.testing.expectEqual(Source.bundle, kissat_source(null, .bundle));
-    try std.testing.expectEqual(Source.path, kissat_source(null, .path));
-    try std.testing.expectEqual(Source.path, kissat_source(null, .options));
+test "solver_source takes the options first, then the bundle when CBMC comes from it, then PATH" {
+    try std.testing.expectEqual(Source.options, solver_source("/opt/kissat", .bundle));
+    try std.testing.expectEqual(Source.bundle, solver_source(null, .bundle));
+    try std.testing.expectEqual(Source.path, solver_source(null, .path));
+    try std.testing.expectEqual(Source.path, solver_source(null, .options));
 }

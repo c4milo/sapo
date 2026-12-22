@@ -18,8 +18,8 @@ const version_memory_bytes = 512 * memory.mib_bytes;
 const version_output_len_max = 64 * 1024;
 
 /// The most programs that the proofs of one run of the driver need: CBMC, the driver's gcc,
-/// goto-cc, goto-instrument and Kissat.
-pub const programs_max = 5;
+/// goto-cc, goto-instrument, Kissat and Z3.
+pub const programs_max = 6;
 
 /// A program that the proofs need, and how to install it.
 pub const Program = struct {
@@ -46,6 +46,9 @@ pub const suite_hint = "CBMC installs it beside cbmc. A proof with loop invarian
 /// How to install Kissat, which a proof with `.solver = .kissat` runs.
 pub const kissat_hint = "A proof chose .solver = .kissat. Build Kissat 4.0.4 from https://github.com/arminbiere/kissat, or name it with .kissat of add_proofs.";
 
+/// How to install Z3, which a proof with `.solver = .z3` runs (decision 60).
+pub const z3_hint = "A proof chose .solver = .z3. Install Z3 5.5.0 from https://github.com/Z3Prover/z3/releases, or name it with .z3 of add_proofs.";
+
 /// The programs that runs with `options` need, each once, in `buffer`.
 pub fn needed(options: []const cbmc.Options, buffer: *[programs_max]Program) []Program {
     std.debug.assert(options.len > 0);
@@ -58,8 +61,12 @@ pub fn needed(options: []const cbmc.Options, buffer: *[programs_max]Program) []P
         buffer[count + 1] = .{ .path = options[0].goto_instrument, .hint = suite_hint };
         count += 2;
     }
-    if (any_kissat(options)) {
+    if (any_solver(options, .kissat)) {
         buffer[count] = .{ .path = options[0].kissat, .hint = kissat_hint };
+        count += 1;
+    }
+    if (any_solver(options, .z3)) {
+        buffer[count] = .{ .path = options[0].z3, .hint = z3_hint };
         count += 1;
     }
     return buffer[0..count];
@@ -72,9 +79,9 @@ fn any_contracts(options: []const cbmc.Options) bool {
     return false;
 }
 
-fn any_kissat(options: []const cbmc.Options) bool {
+fn any_solver(options: []const cbmc.Options, solver: cbmc.Solver) bool {
     for (options) |one| {
-        if (one.solver == .kissat) return true;
+        if (one.solver == solver) return true;
     }
     return false;
 }
@@ -127,6 +134,7 @@ fn options_of(solver: cbmc.Solver, with_contract: bool) cbmc.Options {
         .entry = "sapo_proof_a",
         .solver = solver,
         .kissat = "/b/kissat",
+        .z3 = "/b/z3",
         .goto_cc = "/b/goto-cc",
         .goto_instrument = "/b/goto-instrument",
         .function_contract = if (with_contract) .{ .function = "f", .contract = "c", .declaration = "", .places_len = 1 } else null,
@@ -134,7 +142,7 @@ fn options_of(solver: cbmc.Solver, with_contract: bool) cbmc.Options {
     };
 }
 
-test "needed names CBMC, then goto-cc and goto-instrument for a contract, then Kissat" {
+test "needed names CBMC, then goto-cc and goto-instrument for a contract, then Kissat and Z3" {
     var buffer: [programs_max]Program = undefined;
     const plain = needed(&.{options_of(.minisat, false)}, &buffer);
     try testing.expectEqual(2, plain.len);
@@ -142,13 +150,16 @@ test "needed names CBMC, then goto-cc and goto-instrument for a contract, then K
     try testing.expectEqualStrings(cbmc_hint, plain[0].hint);
     try testing.expectEqualStrings("/w/zig-cc/gcc", plain[1].path);
     try testing.expectEqualStrings(preprocessor_hint, plain[1].hint);
-    const all = needed(&.{ options_of(.minisat, false), options_of(.kissat, false), options_of(.cadical, true) }, &buffer);
-    try testing.expectEqual(5, all.len);
+    const all = needed(&.{ options_of(.minisat, false), options_of(.z3, false), options_of(.kissat, false), options_of(.cadical, true) }, &buffer);
+    try testing.expectEqual(6, all.len);
     try testing.expectEqualStrings("/b/goto-cc", all[2].path);
     try testing.expectEqualStrings("/b/goto-instrument", all[3].path);
     try testing.expectEqualStrings(suite_hint, all[3].hint);
     try testing.expectEqualStrings("/b/kissat", all[4].path);
     try testing.expectEqualStrings(kissat_hint, all[4].hint);
+    try testing.expectEqualStrings("/b/z3", all[5].path);
+    try testing.expectEqualStrings(z3_hint, all[5].hint);
+    try testing.expectEqualStrings("/b/z3", needed(&.{options_of(.z3, false)}, &buffer)[2].path);
 }
 
 test "check passes a program that succeeds, and names one that does not start or fails" {

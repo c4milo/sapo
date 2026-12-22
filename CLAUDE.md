@@ -20,10 +20,10 @@ that fail it. Home: github.com/c4milo/sapo.
   that text is in docs/design.md §3, with the Zig version it holds for. A Zig update checks each
   fact again, and a test pins each one.
 - **Few dependencies.** The driver reads CBMC's JSON with stdx's json decoder (decision 17).
-  pepegrillo is a lazy dependency that only sapo's own `zig build test` fetches (decision 16).
-  CBMC and Kissat are programs that the driver runs, never Zig code that it links. They come from
-  PATH, or from the bundle of the host, which `build.zig.zon` pins as a lazy dependency
-  (decision 23).
+  pepegrillo is a lazy dependency that only sapo's own `zig build test` fetches (decision 16). CBMC,
+  Kissat and Z3 are programs that the driver runs, never Zig code that it links. They come from
+  PATH, or from the bundle of the host, which `build.zig.zon` pins as a lazy dependency (decision
+  23).
 
 ## Behaviour is part of the interface
 
@@ -186,7 +186,8 @@ does not compile counts as neither.
   line that `std.Io.Writer` formats, with `.paths`, and `examples/recursion.zig` shows the contract
   of a recursive function, with `decreases`, and `examples/object_bits.zig` shows a proof that runs
   again at more object bits. `examples/quantifier.zig` states facts about each item of a slice, with
-  `sapo.forall`, `sapo.exists` and one free index.
+  `sapo.forall`, `sapo.exists` and one free index. `examples/solvers.zig` shows a proof under Z3,
+  and holds each solver to the overflow of each integer width (decision 60).
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
@@ -211,7 +212,7 @@ does not compile counts as neither.
   gives them, and the copy of each table at a path that its bytes decide.
 - `build/names.zig`: the step `sapo names`, which each run of `add_proofs` of a build gives its C
   when `zig build` takes arguments after `--` (decision 37). `build/programs.zig`: where the build
-  takes CBMC and Kissat from (decision 23). `build/imports.zig`: the copies of the modules of
+  takes CBMC, Kissat and Z3 from (decision 23). `build/imports.zig`: the copies of the modules of
   `.imports`, with no target and no mode, which the proofs and the replay tests build (decision 48),
   and the root file of each module of their graph, which the driver indexes (decision 50).
 - `build/many_proofs.zig`: the check of three proof files that `zig build test` writes: one of
@@ -219,13 +220,13 @@ does not compile counts as neither.
   the manifest lines of its last proofs.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
-- `tools/cbmc_bundle.sh` builds the bundle of CBMC and Kissat for the machine that runs it
-  (decision 23). `.github/workflows/bundle.yml` runs it on three machines and puts each bundle on
-  a release. `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
-  `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on
-  sapo, to check where its build takes CBMC from. Its `build.zig` holds the step of the README's
-  Install, which the README quotes. `.github/workflows/bundle_check.yml` runs it on the three
-  machines. `.github/workflows/examples.yml` runs `zig build test examples` on the three machines.
+- `tools/cbmc_bundle.sh` builds the bundle of CBMC, Kissat and Z3 for the machine that runs it
+  (decisions 23 and 60). `.github/workflows/bundle.yml` runs it on three machines and puts each
+  bundle on a release. `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
+  `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on sapo,
+  to check where its build takes CBMC from. Its `build.zig` holds the step of the README's Install,
+  which the README quotes. `.github/workflows/bundle_check.yml` runs it on the three machines.
+  `.github/workflows/examples.yml` runs `zig build test examples` on the three machines.
 - `README.md`: what sapo is, a first proof, the install, and what a proof covers and trusts.
   `docs/guide.md`: each feature in detail, and the reference of the library and its options. A
   new feature takes a section in the guide and a row in the README's table of features.
@@ -241,19 +242,20 @@ does not compile counts as neither.
 - Lint: `zig build lint` scores the cognitive complexity of each function, and counts the lines
   of each file.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC, for each
-  architecture. It takes `cbmc` and `kissat` from PATH, or from the bundle when PATH holds no
+  architecture. It takes `cbmc`, `kissat` and `z3` from PATH, or from the bundle when PATH holds no
   `cbmc`. It needs no gcc: the `zig cc` of the build reads the C (decision 25). CBMC 6.11.0 is
   the version sapo was written against. The workflow `examples` runs `zig build test examples` on
   each push to main and each pull request, on x86-64 Linux, arm64 Linux and arm64 macOS, with the
   bundle of the host and a gcc that fails first on PATH.
 - Format: `zig fmt build.zig src examples tools`.
 - Bundle: `tools/cbmc_bundle.sh <work-dir> <output-dir>` builds the bundle for this machine. It
-  needs git, cmake, ninja, make, patch, flex, bison 3 and xz, and zig on Linux. To make a
-  release, start the workflow `bundle` with the tag `bundle-cbmc-<version>-kissat-<version>`, then
-  pin each bundle in `build.zig.zon` with the hash that `zig fetch <archive>` prints. The workflow
-  refuses a tag whose release holds a file, so a new bundle needs a new tag.
+  needs git, cmake, ninja, make, patch, flex, bison 3, python3 and xz, and zig on Linux. To make a
+  release, start the workflow `bundle` with the tag
+  `bundle-cbmc-<version>-kissat-<version>-z3-<version>`, then pin each bundle in `build.zig.zon`
+  with the hash that `zig fetch <archive>` prints. The workflow refuses a tag whose release holds a
+  file, so a new bundle needs a new tag.
 - Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
-  `cbmc` on PATH, which the build must take, and with no `cbmc` or `kissat` on PATH, where the
+  `cbmc` on PATH, which the build must take, and with no `cbmc`, `kissat` or `z3` on PATH, where the
   build must fetch the bundle of the host. Then `zig build verify -- kissat` must prove one proof,
   and `zig build verify -- no_such` must stop at `sapo names`. PATH holds no zig, and a gcc that
   fails comes first on it, so no run may need either. It needs the network the first time. A

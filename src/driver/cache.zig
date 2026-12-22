@@ -1,8 +1,8 @@
 //! The cache of the results of CBMC's runs (decision 36). The key of a result reads what the last
 //! step of a run reads: CBMC's arguments and the file that CBMC proves, the preprocessed C or the
 //! goto program of a proof with contracts. The goto program holds what goto-cc and goto-instrument
-//! made of the C, so the key reads neither program. It reads the bytes of `cbmc` and of `kissat`,
-//! and the version of the Zig whose `zig cc` reads the C of CBMC's own library (decision 25).
+//! made of the C, so the key reads neither program. It reads the bytes of `cbmc`, of `kissat` and of
+//! `z3`, and the version of the Zig whose `zig cc` reads the C of CBMC's own library (decision 25).
 //!
 //! A result is CBMC's own output: its standard output and its standard error, whether it exited
 //! with status 0, its peak and its seconds. The report reads it as it reads the output of a run.
@@ -15,6 +15,7 @@ const Environ = std.process.Environ;
 const Sha256 = std.crypto.hash.sha2.Sha256;
 const stdx = @import("stdx");
 const CpuFeatures = stdx.platform.CpuFeatures;
+const cbmc = @import("cbmc.zig");
 const cbmc_process = @import("cbmc_process.zig");
 const cache_record = @import("cache_record.zig");
 
@@ -57,13 +58,21 @@ pub const Cache = struct {
     identity: [Sha256.digest_length]u8,
     /// The Kissat program as the arguments of a run name it, which the key reads as a word.
     kissat_program: []const u8,
+    /// Z3, or null when no proof of the run chose it.
+    z3: ?Z3 = null,
     features: CpuFeatures,
 };
 
-/// The programs whose bytes or version the key reads.
+/// The Z3 program as the arguments of a run name it, and the word that the key reads for it, which
+/// holds the SHA-256 of its bytes.
+pub const Z3 = struct { program: []const u8, word: []const u8 };
+
+/// The programs whose bytes or version the key reads. `z3` is null when no proof of the run chose
+/// Z3: its 30 MB take a tenth of a second to read, so only a proof that runs Z3 pays for them.
 pub const Programs = struct {
     cbmc: []const u8,
     kissat: []const u8,
+    z3: ?[]const u8,
     zig: []const u8,
 };
 
@@ -83,10 +92,11 @@ pub fn open(
         return null;
     };
     const cbmc_digest = try digest_of_file(arena, io, cbmc_path, reason) orelse return null;
-    // A proof whose solver is Kissat cannot run without it, so its digest only needs to differ.
-    var kissat_digest: [Sha256.digest_length]u8 = @splat(0);
-    if (try find(arena, io, programs.kissat, environ_map)) |kissat_path| {
-        kissat_digest = try digest_of_file(arena, io, kissat_path, reason) orelse return null;
+    const kissat_digest = try digest_of_solver(arena, io, programs.kissat, environ_map, reason) orelse return null;
+    var z3: ?Z3 = null;
+    if (programs.z3) |program| {
+        const digest = try digest_of_solver(arena, io, program, environ_map, reason) orelse return null;
+        z3 = .{ .program = program, .word = try std.fmt.allocPrint(arena, "<z3 {x}>", .{&digest}) };
     }
     const version = try zig_version(arena, io, programs.zig, environ_map, reason) orelse return null;
     var hash: Sha256 = .init(.{});
@@ -95,21 +105,39 @@ pub fn open(
     update_text(&hash, version);
     hash.update(&cbmc_digest);
     hash.update(&kissat_digest);
-    return .{ .directory = directory, .identity = hash.finalResult(), .kissat_program = programs.kissat, .features = features };
+    return .{
+        .directory = directory,
+        .identity = hash.finalResult(),
+        .kissat_program = programs.kissat,
+        .z3 = z3,
+        .features = features,
+    };
+}
+
+/// The digest of a solver that CBMC runs as a program of its own, or zeros when the host has none:
+/// a proof whose solver it is cannot run without it, so the digest only needs to differ.
+fn digest_of_solver(arena: Allocator, io: Io, program: []const u8, environ_map: ?*const Environ.Map, reason: *[]const u8) Allocator.Error!?[Sha256.digest_length]u8 {
+    const path = try find(arena, io, program, environ_map) orelse return @as([Sha256.digest_length]u8, @splat(0));
+    return digest_of_file(arena, io, path, reason);
 }
 
 /// The key of a run of `argv`, whose input is the file at `input_path`, which holds `input`. The
 /// key reads the program of `argv` as a word, since the identity holds its bytes. It also reads the
-/// path of the input, the path of Kissat and each path of the input that starts with `work`, the
-/// work directory with its separator, as words. So a run of the same C from another work directory
-/// gives the same key, as a build with other options does. An empty `work` reads no path as a word.
+/// path of the input, the paths of Kissat and Z3, and each path of the input that starts with
+/// `work`, the work directory with its separator, as words. So a run of the same C from another work
+/// directory gives the same key, as a build with other options does. An empty `work` reads no path as
+/// a word.
 pub fn key(cache: *const Cache, argv: []const []const u8, input_path: []const u8, input: []const u8, work: []const u8) Key {
     std.debug.assert(argv.len > 0);
     std.debug.assert(input_path.len > 0);
     var hash: Sha256 = .init(.{});
     hash.update(&cache.identity);
     update_number(&hash, argv.len);
-    for (argv, 0..) |argument, index| update_text(&hash, word_of(cache, argument, index, input_path));
+    for (argv, 0..) |argument, index| {
+        // Without the bytes of Z3, another Z3 at the same path would get the result of the first.
+        if (std.mem.eql(u8, argument, cbmc.smt_solver_option)) std.debug.assert(cache.z3 != null);
+        update_text(&hash, word_of(cache, argument, index, input_path));
+    }
     update_input(&hash, input, work);
     return std.fmt.bytesToHex(hash.finalResult(), .lower);
 }
@@ -154,6 +182,9 @@ fn word_of(cache: *const Cache, argument: []const u8, index: usize, input_path: 
     if (index == 0) return "<cbmc>";
     if (std.mem.eql(u8, argument, input_path)) return "<input>";
     if (std.mem.eql(u8, argument, cache.kissat_program)) return "<kissat>";
+    if (cache.z3) |z3| {
+        if (std.mem.eql(u8, argument, z3.program)) return z3.word;
+    }
     return argument;
 }
 
@@ -255,6 +286,18 @@ test "key reads the input and the arguments, and the paths of the program, the i
     try testing.expect(!std.mem.eql(u8, &base, &key(&cache, &.{ "/a/cbmc", "/w/p.i", "--unwind", "3", "--external-sat-solver", "/a/kissat" }, "/w/p.i", "int y;", "")));
     const other = test_cache("/c", 2, "/a/kissat");
     try testing.expect(!std.mem.eql(u8, &base, &key(&other, &.{ "/a/cbmc", "/w/p.i", "--unwind", "3", "--external-sat-solver", "/a/kissat" }, "/w/p.i", "int x;", "")));
+    // Z3 at another path gives the same key. Z3 with other bytes gives another, to its runs alone.
+    var z3 = cache;
+    z3.z3 = .{ .program = "/a/z3", .word = "<z3 01>" };
+    var moved_z3 = cache;
+    moved_z3.z3 = .{ .program = "/b/z3", .word = "<z3 01>" };
+    var other_z3 = cache;
+    other_z3.z3 = .{ .program = "/a/z3", .word = "<z3 02>" };
+    const smt = key(&z3, &.{ "/a/cbmc", "/w/p.i", "--external-smt2-solver", "/a/z3" }, "/w/p.i", "int x;", "");
+    try testing.expectEqualSlices(u8, &smt, &key(&moved_z3, &.{ "/a/cbmc", "/w/p.i", "--external-smt2-solver", "/b/z3" }, "/w/p.i", "int x;", ""));
+    try testing.expect(!std.mem.eql(u8, &smt, &key(&z3, &.{ "/a/cbmc", "/w/p.i", "--external-smt2-solver", "/a/kissat" }, "/w/p.i", "int x;", "")));
+    try testing.expect(!std.mem.eql(u8, &smt, &key(&other_z3, &.{ "/a/cbmc", "/w/p.i", "--external-smt2-solver", "/a/z3" }, "/w/p.i", "int x;", "")));
+    try testing.expectEqualSlices(u8, &base, &key(&z3, &.{ "/a/cbmc", "/w/p.i", "--unwind", "3", "--external-sat-solver", "/a/kissat" }, "/w/p.i", "int x;", ""));
     // A length before each argument keeps two arguments from reading as one.
     try testing.expect(!std.mem.eql(u8, &key(&cache, &.{ "/a/cbmc", "/w/p.i", "ab", "c" }, "/w/p.i", "", ""), &key(&cache, &.{ "/a/cbmc", "/w/p.i", "a", "bc" }, "/w/p.i", "", "")));
 }
@@ -314,7 +357,7 @@ test "read gives a stored output the path of the current work directory, and wri
     try testing.expectEqual(null, try read(arena, testing.io, &cache, other, "/w/"));
 }
 
-test "open reads the bytes of cbmc and the version of zig, and says when it cannot" {
+test "open reads the bytes of each solver and the version of zig, and says when it cannot" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -328,11 +371,26 @@ test "open reads the bytes of cbmc and the version of zig, and says when it cann
     var environ: Environ.Map = .init(arena);
     try environ.put("PATH", try std.mem.concat(arena, u8, &.{ "/no/such/directory:", root }));
     var reason: []const u8 = "";
-    const programs: Programs = .{ .cbmc = "cbmc", .kissat = "kissat", .zig = try std.fs.path.join(arena, &.{ root, "zig" }) };
+    const programs: Programs = .{ .cbmc = "cbmc", .kissat = "kissat", .z3 = null, .zig = try std.fs.path.join(arena, &.{ root, "zig" }) };
     const first = (try open(arena, testing.io, "/c", programs, &environ, .{}, &reason)).?;
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "cbmc", .data = "other cbmc" });
     const second = (try open(arena, testing.io, "/c", programs, &environ, .{}, &reason)).?;
     try testing.expect(!std.mem.eql(u8, &first.identity, &second.identity));
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "kissat", .data = "a solver" });
+    const with_kissat = (try open(arena, testing.io, "/c", programs, &environ, .{}, &reason)).?;
+    try testing.expect(!std.mem.eql(u8, &second.identity, &with_kissat.identity));
+    try tmp.dir.deleteFile(testing.io, "kissat");
+    // Z3 changes the word of its own runs, and no key of another solver.
+    var chosen = programs;
+    chosen.z3 = "z3";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "z3", .data = "a solver" });
+    const with_z3 = (try open(arena, testing.io, "/c", chosen, &environ, .{}, &reason)).?;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "z3", .data = "other solver" });
+    const with_other_z3 = (try open(arena, testing.io, "/c", chosen, &environ, .{}, &reason)).?;
+    try testing.expectEqual(null, second.z3);
+    try testing.expectEqualSlices(u8, &second.identity, &with_z3.identity);
+    try testing.expectEqualStrings("z3", with_z3.z3.?.program);
+    try testing.expect(!std.mem.eql(u8, with_z3.z3.?.word, with_other_z3.z3.?.word));
     var older = programs;
     older.zig = try std.fs.path.join(arena, &.{ root, "old-zig" });
     const third = (try open(arena, testing.io, "/c", older, &environ, .{}, &reason)).?;

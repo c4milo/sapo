@@ -440,7 +440,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   <solver>`. CBMC reads
   a `.i` file with no preprocessor of its own. The
   solver is the proof's `.solver`, else `--solver`, else MiniSat (decision 13). For Kissat, the
-  driver passes `--external-sat-solver <kissat>` in place of `--sat-solver`. The bits are the
+  driver passes `--external-sat-solver <kissat>` in place of `--sat-solver`, and for Z3 `--z3
+  --external-smt2-solver <z3>` (decision 60). The bits are the
   proof's `.object_bits`, else `--object-bits`, else 16, or 10 for a proof with loop invariants
   or a contract (decisions 10 and 57). A proof with loop invariants runs the steps of §10. `<arch>`
   is `x86_64` or `arm64`, from the architecture that the C names in `sapo_architecture`
@@ -450,13 +451,13 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   proof with loop invariants or a contract whose bits nothing sets then runs again at 12 bits, and
   then at 16 (`main_prove.zig`, decision 57). The runs share the proof's time limit. Its line in
   the report ends with `, at <bits> object bits` when the run it gives is not the first.
-- `add_proofs` names CBMC and Kissat to the driver: `.cbmc` and `.kissat` of its options, else
-  `cbmc` on PATH. When PATH holds no `cbmc`, the build fetches the bundle that `build.zig.zon`
-  pins for the host, and passes its `bin/cbmc` and `bin/kissat` (decision 23). The driver finds
-  `goto-cc` and `goto-instrument` beside `cbmc`.
+- `add_proofs` names CBMC, Kissat and Z3 to the driver: `.cbmc`, `.kissat` and `.z3` of its options,
+  else the programs on PATH. When PATH holds no `cbmc`, the build fetches the bundle that
+  `build.zig.zon` pins for the host, and passes its `bin/cbmc`, `bin/kissat` and `bin/z3` (decision
+  23). The driver finds `goto-cc` and `goto-instrument` beside `cbmc`.
 - Before the first run, the driver starts each program that the selected proofs need, with
   `--version`: `cbmc`, the driver's `gcc`, `goto-cc` and `goto-instrument` for a proof with loop
-  invariants or a contract, and `kissat` for a proof whose solver is Kissat. Each one runs in the
+  invariants or a contract, and `kissat` or `z3` for a proof that chose it. Each one runs in the
   environment of the steps. For a program that does not start,
   or whose `--version` exits with a status other than 0, the driver says how to install it, runs
   no proof, and exits 2.
@@ -489,8 +490,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   directory again and tries again, at most 3 times.
 - `cbmc_process.zig` waits for CBMC's output in slices of 100 ms. After each slice, `memory.zig`
   reads the run's memory, and the driver adds the output it holds from the run. The run's memory
-  counts each program that CBMC starts, such as Kissat. A run past its limit stops with each of
-  those programs, and the verdict is NOT DECIDED. Each result line gives the run's peak in MiB.
+  counts each program that CBMC starts, such as Kissat or Z3. A run past its limit stops with each
+  of those programs, and the verdict is NOT DECIDED. Each result line gives the run's peak in MiB.
 - `--drop-unused-functions` removes the functions that the proof cannot call, so their properties
   are not in the report.
 - The driver reads CBMC's JSON with stdx's json decoder, into a tree of values with no recursion
@@ -546,13 +547,14 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - A line is reached when some block that holds it is satisfied. Most blocks that are not satisfied
   are the branch of a check that holds, and each such branch shares its line with a block that
   runs. The report gives each `.zig` file outside `std` and outside the directory of `sapo.zig`.
-- With `--cache=<dir>`, which `add_proofs` gives as `.zig-cache/sapo/results`, the driver keeps
-  the result of the last step of each run, the run of coverage too (`cache.zig`, decision 36). The
-  key is the SHA-256 of the format, the version that `zig version` prints, the bytes of `cbmc` and
-  of `kissat`, the arguments of the step, and the file that the step reads. That file is the `.i`
-  file, or a goto program. The key reads the paths of `cbmc`, of `kissat` and of that file as
-  words. It reads each path of the work directory in that file as another word, and each NUL byte
-  as a third.
+- With `--cache=<dir>`, which `add_proofs` gives as `.zig-cache/sapo/results`, the driver keeps the
+  result of the last step of each run, the run of coverage too (`cache.zig`, decision 36). The key
+  is the SHA-256 of the format, the version that `zig version` prints, the bytes of `cbmc` and of
+  `kissat`, the arguments of the step, and the file that the step reads. The key of a run of Z3 also
+  reads the bytes of `z3`: they take 0.1 s to hash, so no other run reads them. That file is the
+  `.i` file, or a goto program. The key reads the paths of `cbmc`, of `kissat`, of `z3` and of that
+  file as words. It reads each path of the work directory in that file as another word, and each NUL
+  byte as a third.
 - A result is a line of its numbers, then the step's standard output and standard error in gzip at
   level 1 (`cache_record.zig`). The numbers are the lengths of the two outputs, the run's peak,
   whether it exited with status 0, and its nanoseconds. The outputs hold a NUL byte in place of

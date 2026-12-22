@@ -1620,10 +1620,11 @@ sapo: proof_midpoint_stays_between: PROVED in 0.28 s, 4 checks, 40 MiB, from the
 ```
 
 - The seconds and the peak are those of the run that the cache keeps.
-- The key of a result reads the C of the whole proof file, CBMC's arguments, the bytes of `cbmc`
-  and `kissat`, and the version of `zig`. An edit to the proof file, or to a file that it imports,
-  can change that C, and each proof of the file then runs again. The C holds the options of each
-  proof, so a change to the options of one proof runs each proof of the file again too.
+- The key of a result reads the C of the whole proof file, CBMC's arguments, the bytes of `cbmc` and
+  `kissat`, those of `z3` for a proof that chose it, and the version of `zig`. An edit to the proof
+  file, or to a file that it imports, can change that C, and each proof of the file then runs again.
+  The C holds the options of each proof, so a change to the options of one proof runs each proof of
+  the file again too.
 - The cache keeps each run that CBMC completed: PROVED, FAILED, or NOT DECIDED by CBMC's own
   checks. It also keeps a run that ran out of objects ([Object bits](#object-bits)). It keeps no
   run that a limit of time or memory stopped, so such a proof runs again in each build.
@@ -1866,7 +1867,7 @@ record the rulings.
 | `sapo.AutomaticOptions` | The options of a set of automatic proofs. |
 | `sapo.FunctionTypes` | An entry of `.types_of`: the path of a generic function and its types. See [Generic functions](#generic-functions). |
 | `sapo.Options` | The options of a proof. |
-| `sapo.Solver` | `.minisat`, `.cadical` or `.kissat`. |
+| `sapo.Solver` | `.minisat`, `.cadical`, `.kissat` or `.z3`. See [Solvers](#solvers). |
 
 `sapo.any(T)` gives:
 
@@ -1894,7 +1895,7 @@ the type that holds it.
 | `.should_fail` | `false` | The proof must fail. It then prints `note` in place of `error`. |
 | `.reach_checks` | `true` | Whether a `sapo.assert` that no input reaches makes the proof fail as `VACUOUS`. |
 | `.paths` | `false` | Whether CBMC checks each path apart, with `--paths lifo`. See [Text that a writer formats](#text-that-a-writer-formats). |
-| `.solver` | the `.solver` of `add_proofs`, else MiniSat | The SAT solver. CBMC links MiniSat and CaDiCaL, and runs Kissat as a program of its own. |
+| `.solver` | the `.solver` of `add_proofs`, else MiniSat | The solver. CBMC links MiniSat and CaDiCaL, and runs Kissat and Z3 as programs of their own. See [Solvers](#solvers). |
 | `.memory_mib` | the `.memory_mib` of `add_proofs`, else 4096 | The MiB of memory that CBMC may hold on the proof. |
 | `.stubs` | none | The functions that the proof replaces. |
 | `.contract` | none | The contract that the proof checks, as `<contract>.checked`. |
@@ -1913,6 +1914,7 @@ the type that holds it.
 | `.architecture` | `.x86_64` | The architecture that the build compiles the proofs for, and that CBMC models: `.x86_64` or `.aarch64`. |
 | `.cbmc` | `cbmc` on `PATH`, else the bundle | The CBMC program: a name on `PATH`, or a path. With none, the build takes `cbmc` from `PATH`, or fetches the bundle of the host when `PATH` holds none. |
 | `.kissat` | the bundle's, else `kissat` on `PATH` | The Kissat program, which CBMC runs for each proof whose solver is Kissat. With none, the build takes it from the bundle when it takes CBMC from there, and else from `PATH`. |
+| `.z3` | the bundle's, else `z3` on `PATH` | The Z3 program, which CBMC runs for each proof whose solver is Z3. With none, the build takes it as it takes Kissat. |
 | `.solver` | MiniSat | The solver of each proof whose options choose none. |
 | `.object_bits` | 16, or 10, 12 and then 16 for a proof with loop invariants or a contract | The object bits of each proof whose options set none. A proof takes these bits for each run. |
 | `.timeout_seconds` | 600 | The seconds that CBMC may run on one proof. 0 sets no limit. |
@@ -1952,13 +1954,58 @@ two free values. Some measured times:
 - The parser of [`parse_integer.zig`](../examples/parse_integer.zig), held to its reference over
   each text of up to 11 bytes in a `u32`, took 150 s. Over each text of up to 6 bytes in a `u16`, it
   takes 1 s.
-- A proof that compared a product of two free `u32` values with the same product in a `u64` had
-  not ended after 4 minutes. With a fixed record size, as
-  [`bounds.zig`](../examples/bounds.zig) has it, the proof takes under 1 s.
+- A proof that compared a product of two free `u32` values with the same product in a `u64` had not
+  ended after 4 minutes. Under CaDiCaL it took 5.4 s, and under Kissat and Z3 1.0 s. With a fixed
+  record size, as [`bounds.zig`](../examples/bounds.zig) has it, the proof takes under 1 s.
 
-The two parser times and the product were measured on a machine of 4 x86-64 cores, with CBMC
-6.11.0 and MiniSat.
+The parser times and the product times were measured on a machine of 4 x86-64 cores, with CBMC
+6.11.0, and with MiniSat where the text names no solver.
 
 So fix a length or an operand where the code allows it. A length that the proof leaves free makes
-each index a choice among all the bytes. On a slow proof, try each `.solver`: one solver can be
-much faster than another.
+each index a choice among all the bytes. On a slow proof, try each [solver](#solvers).
+
+### Solvers
+
+`.solver` of a proof's options, or of `add_proofs`, chooses the program that decides the proof.
+One solver can be much faster than another on one proof:
+
+- `.minisat`, the default, is the fastest on most of sapo's examples.
+- `.cadical` and `.kissat` are SAT solvers too. They can be faster on a proof that takes MiniSat
+  minutes.
+- `.z3` is an SMT solver. The others read each product as single bits, and Z3 reads it as a product.
+  So Z3 proves that two forms of one product are equal, such as `a *% b` and `b *% a`.
+
+[`solvers.zig`](../examples/solvers.zig) proves that a polynomial written with two products has the
+value of the one written with three:
+
+```zig
+/// The value of a polynomial of degree 2, with two products in place of three.
+fn polynomial(x: u32, a: u32, b: u32, c: u32) u32 {
+    return (a *% x +% b) *% x +% c;
+}
+
+/// No SAT solver had a result in 30 s. Z3 reads each product as a product, and not as bits.
+pub fn proof_polynomial_has_its_value() void {
+    const x = sapo.any(u32);
+    const a = sapo.any(u32);
+    const b = sapo.any(u32);
+    const c = sapo.any(u32);
+    sapo.assert(polynomial(x, a, b, c) == a *% x *% x +% b *% x +% c, "both forms give one value");
+}
+
+pub const proof_polynomial_has_its_value_options: sapo.Options = .{ .solver = .z3 };
+```
+
+MiniSat, CaDiCaL and Kissat had no result for this proof in 30 s, and Z3 takes 0.6 s.
+
+Z3 is no better choice for each proof. On sapo's examples it took 1.7 times MiniSat's time, and it
+had no result in 20 s for 6 proofs of 107. `value * percent / 100 <= value` took MiniSat 2 s, and Z3
+had no result in 30 s. No solver of the four had a result in 30 s for a proof that a quotient times
+the divisor plus the remainder gives the value back.
+
+CBMC 6.11.0 can stop when it reads the inputs of a failure back from Z3, where an input is memory
+of a size that the proof leaves free. The verdict is then `NOT DECIDED`, with `invariant violation
+report` in the text from CBMC. Another solver gives the inputs.
+
+The same example holds each solver to the overflow of `+`, `-` and `*` for integers of 32, 64 and
+128 bits. A solver that gives a wrong answer there fails `zig build examples`.
