@@ -63,3 +63,14 @@ pub fn proof_packed_and_custom() void {
     const at_flags = @as(u8, @bitCast(flags)) == 5;
     sapo.assert(!(at_flags and range.low == 3 and range.high == 9), "fails at one value of each input");
 }
+
+/// A `bool` of an input has one bit, 0 or 1, so each bit field of a packed struct gives it back.
+pub fn proof_bool_is_one_bit() void {
+    const sync = sapo.any(bool);
+    const pair = sapo.any(struct { on: bool, count: u8 });
+    const maybe = sapo.any(?bool);
+    const flags: Flags = .{ .sync = sync, .compress = pair.on, .level = @intFromBool(maybe orelse false) };
+    sapo.assert(flags.sync == sync, "a bool on its own");
+    sapo.assert(flags.compress == pair.on, "a field of a struct");
+    sapo.assert((flags.level == 1) == (maybe orelse false), "the payload of an optional");
+}

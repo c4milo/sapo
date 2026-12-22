@@ -70,6 +70,9 @@
   start there.
 - `sapo.any(T)` calls the externs `sapo_nondet_<type>`. The driver adds a body for each to the C:
   it returns an uninitialized local, which CBMC takes as any value.
+- CBMC gives a `bool` local that the code never sets any byte, and not only 0 and 1. The C backend
+  copies that byte where a `bool` becomes a bit of a packed struct, so 2 gave the bit 0 for a
+  `bool` that was true. So `sapo_nondet_bool` takes the low bit of any byte.
 - A float takes its bits from `sapo_nondet_f16`, `sapo_nondet_f32`, `sapo_nondet_f64` or
   `sapo_nondet_f128`, each of which returns an unsigned integer. An `f128` calls its function twice,
   for the high 64 bits and then the low ones. So the trace names the type of a float input, and the

@@ -332,7 +332,7 @@ pub const feature_examples = [_]CheckedExample{
     // input of each composite kind (decision 46).
     .{
         .file = "examples/composite_kinds.zig",
-        .proofs = 4,
+        .proofs = 5,
         .failures = &.{
             "    input struct { u8, bool } = .{ 1, true } at examples/composite_kinds.zig:31\n",
             "    input @Vector(2, u16) = .{ 1, 300 } at examples/composite_kinds.zig:32\n",
@@ -345,6 +345,7 @@ pub const feature_examples = [_]CheckedExample{
             "    input ?void = {} at examples/composite_kinds.zig:54\n",
             "    input composite_kinds.Flags = 5 (0x5) at examples/composite_kinds.zig:61\n",
             "    input composite_kinds.Range = sapo_any(3, 9) at examples/composite_kinds.zig:62\n",
+            "sapo: proof_bool_is_one_bit: PROVED in ",
         },
     },
     // The report gives each input in its own type: a signed input with its sign, and an input of
