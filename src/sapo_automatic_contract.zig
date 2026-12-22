@@ -86,6 +86,15 @@ const replay_taken = @import("sapo_replay.zig").replay_taken;
 const Sample = struct {
     pub var seen: u8 = 0;
 
+    /// A type with no rule, which the set names as one entry before each function (decision 62).
+    pub const Plain = struct {
+        x: u8,
+
+        pub fn get(plain: Plain) u8 {
+            return plain.x;
+        }
+    };
+
     pub fn at(bytes: []const u8, index: usize) u8 {
         seen = bytes[index];
         return bytes[index];

@@ -394,8 +394,9 @@ examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow
 ```
 
 - The set makes a proof of each public function of the module, named `automatic_<function>`. An
-  alias of an earlier name takes no proof. The set also proves the functions of each type of the
-  module that states a rule, as [Methods of a type](#methods-of-a-type) shows.
+  alias of an earlier name takes no proof. The set also proves the functions of each enum of the
+  module, and of each other type of it that states a rule, as
+  [Methods of a type](#methods-of-a-type) shows.
 - A file that declares `pub const proofs` declares its sets in that struct. A set outside it is a
   compile error.
 - An argument is a value that `sapo.any` gives, a pointer `*T` or `*const T` to one, or a slice
@@ -579,9 +580,20 @@ sapo: automatic_Counter_left: PROVED in 0.31 s, 45 checks, 37 MiB
   `automatic_Counter_add`. Its replay test calls `counters_proofs.proof("Counter.add")`.
 - `.exclude` takes the path of a function, such as `Counter.add`. The path of a type, such as
   `Counter`, excludes each function of the type.
-- The walk enters the types inside a type the same way, to a depth of 4. It also enters a type
-  with no rule, but it proves no function of that type. A method of such a type would get any
-  value in each field.
+- The walk enters the types inside a type the same way, to a depth of 4. It also enters a struct or
+  a union with no rule, but it proves no function of that type. A method of such a type would get
+  any value in each field. The report names the type, and counts the functions:
+
+  ```text
+  sapo: automatic_Rectangle: skipped, since the type declares no sapo_invariant and no sapo_any, so its 2 functions take no proof
+  ```
+
+- An enum needs no rule, since each value that `sapo.any` gives it has a name. The set proves the
+  methods of each enum that the module declares, as `Weekday` in the same file. Before decision 62
+  it did not. So a method can now fail where its caller must meet a precondition. Give it a contract
+  in `.contracts`, or name it in `.exclude`.
+- A file whose sets prove nothing stops with exit status 2, after a line for each function and type
+  that takes no proof ([`examples/no_proofs.zig`](../examples/no_proofs.zig)).
 - The name of a type that the module declares is the name of the module, a dot, and the name of
   the declaration. So `pub const Self = @This();`, a second name of a type, and a type of another
   module take no second proof.
@@ -1919,7 +1931,7 @@ record the rulings.
 | `sapo.private(module, path)` | The declaration of `module` that `path` names, private or public. The module must be one of `.private_imports`. See [Private declarations of a module](#private-declarations-of-a-module). |
 | `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old`, `ensures` and `decreases`. It gives `check`, `checked` and `stub`. |
 | `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values`, `.modifies` and `.decreases`. |
-| `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, and of each type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |
+| `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, of each enum of it, and of each other type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |
 | `sapo.AutomaticOptions` | The options of a set of automatic proofs. |
 | `sapo.FunctionTypes` | An entry of `.types_of`: the path of a generic function and its types. See [Generic functions](#generic-functions). |
 | `sapo.Options` | The options of a proof. |

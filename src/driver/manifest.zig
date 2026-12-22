@@ -87,9 +87,15 @@ pub const Error = manifest_bytes.Error;
 /// The bytes that the C defines the exported constant `symbol` with.
 pub const exported_bytes = manifest_bytes.exported_bytes;
 
-/// The proofs that the manifest in `c_text` lists, in the order the proof file declares them.
+/// The proofs that the manifest in `c_text` lists, in the order the proof file declares them. The C
+/// defines no array of no bytes, so a file with no proof has no manifest. Its architecture then
+/// tells it from a C that sapo's proof root did not make (decision 62).
 pub fn parse(arena: Allocator, c_text: []const u8) Error![]Proof {
-    const text = try exported_bytes(arena, c_text, "sapo_manifest");
+    const text = exported_bytes(arena, c_text, "sapo_manifest") catch |failure| {
+        if (failure != error.ManifestMissing) return failure;
+        _ = try architecture(arena, c_text);
+        return &.{};
+    };
     var proofs: std.ArrayList(Proof) = .empty;
     var entries = std.mem.splitScalar(u8, text, '\n');
     while (entries.next()) |entry| {
@@ -416,6 +422,12 @@ test "parse reports a C file with no manifest" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     try testing.expectError(error.ManifestMissing, parse(arena_state.allocator(), "int x;\n"));
+    // The C of a proof file with no proof holds its architecture, and no manifest.
+    const no_proof =
+        \\#define root_sapo_architecture__9 sapo_architecture
+        \\struct arr_6_u8_1 const root_sapo_architecture__9 = {"x86_64"};
+    ;
+    try testing.expectEqual(0, (try parse(arena_state.allocator(), no_proof)).len);
 }
 
 test "parse reads a manifest that the C writes as a list of characters" {

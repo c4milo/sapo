@@ -358,6 +358,12 @@ fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Ste
     refused_parts.names.?.check.addCheck(.{ .expect_stderr_exact = "sapo: no proof of the build matches naive\n" });
     refused_parts.names.?.check.addCheck(.{ .expect_term = .{ .exited = 2 } });
     examples_step.dependOn(&refused_parts.names.?.check.step);
+    // A file whose set proves nothing says so, after a line for the type with no rule (decision 62).
+    const no_proofs = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/no_proofs.zig"), .architecture = architecture });
+    no_proofs.addCheck(.{ .expect_stdout_exact = "sapo: automatic_Rectangle: skipped, since the type declares no sapo_invariant and no sapo_any, so its function takes no proof\n" });
+    no_proofs.addCheck(.{ .expect_stderr_match = "sapo: the proof file declares no proof: " });
+    no_proofs.addCheck(.{ .expect_term = .{ .exited = 2 } });
+    examples_step.dependOn(&no_proofs.step);
     add_checked_examples(b, parts, examples_step, architecture, &checks.task_examples);
     add_checked_examples(b, parts, examples_step, architecture, &checks.feature_examples);
 }

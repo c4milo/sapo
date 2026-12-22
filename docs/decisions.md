@@ -3770,7 +3770,7 @@ Two choices of the build that the proposal did not hold:
 ## 62. Gaps that connect-zig showed (2026-12-22)
 
 **Ruled** on 2026-12-22. The owner took the proposed answer to each of the four questions below.
-Question 1 is built.
+Questions 1, 3 and 4 are built.
 
 What the build does:
 
@@ -3779,6 +3779,12 @@ What the build does:
   `bool`, which the trial did not show: a `u5` could hold 200, and Zig removes `low <= 31` from
   `holds`. So its values are added too. An enum that is not exhaustive takes the values of its tag
   type. A type of more than 64 bits keeps any value.
+- For question 3, the walk takes an enum as a type with a rule. A set over connect-zig's `code.zig`
+  now gives the 5 proofs that the set over the enum gave. 3 passed, and 2 failed at the same
+  asserts.
+- For question 4, the line of a type counts its functions, but not those that `.exclude` names. The
+  C of a file with no proof holds `sapo_architecture`, and no manifest. So the driver tells such a
+  file from a C that sapo's root did not make, which still stops with `ManifestMissing`.
 
 On 2026-12-22, sapo ran on connect-zig at the commit `9bb5b17`: on its `protobuf` module, the
 runtime of protocol buffers, and on its `connect` module, the core of the RPC protocols. A scratch
@@ -3881,6 +3887,9 @@ What it touches:
   gives the same name beside its type: `/* ir.Day */`.
 - One `switch` for each `@errorCast`, with the numbers of the set, and the line and the column of the
   call.
+- Each error with its number, as `!DIEnumerator(name: "error.One", value: 1)`. The C names them too,
+  as `zig_error_One = 1u`. Two lines more in the file moved `error.One` from 1 to 3, so the numbers
+  of two compiles can differ.
 
 The questions:
 
@@ -3893,14 +3902,14 @@ The questions:
      bits. It is simple, but correct code then fails, and 581 lines are too many for that.
    - The text in the guide alone. sapo then keeps a verdict that can be false.
 2. The check of `@errorCast`. Proposed: the same IR gives the set of each call, by its line and
-   column. The two compiles can number the errors in another order, so the driver joins them by the
-   error's name. A trial must show that the IR holds each name. If it does not, a reached
-   `@errorCast` fails with the message that sapo cannot check it, as inline assembly does.
+   column. The driver joins the numbers of the two compiles by the names of the errors. The
+   alternative fails each `@errorCast` that a proof reaches, with the message that sapo cannot check
+   it, as inline assembly does.
 3. An enum or a call that the driver finds in the C and not in the IR. Proposed: the proof fails
    there, at `invalid_enum_value` or `invalid_error_code`, with a message that sapo does not know the
    legal values. The alternative is a note beside PROVED, which a user can miss.
-4. The order of the work. Proposed: this decision comes before questions 2 to 4 of decision 62,
-   because a false PROVED is worse than a missing proof.
+4. The order of the work. Proposed: this decision comes before question 2 of decision 62, because a
+   false PROVED is worse than a missing proof.
 
 What it costs: a second compile of each proof file. A proof that passed can fail, and the failure is
 true.
