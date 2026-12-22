@@ -1,0 +1,36 @@
+Give an item of an array a type when Z3's model leaves out its value
+
+tools/cbmc_bundle.sh applies this change to CBMC 6.11.0 (decision 64). CBMC else stops when it
+writes the trace of such an array.
+
+The change to src/solvers/smt2/smt2_conv.cpp is that of commit
+fcc347cc3ec623bd092f088f5ee590320323c424, by Chai Zhenhua, in
+https://github.com/diffblue/cbmc/pull/9161. The commit also adds unit tests, which are left out
+here. CBMC's license holds for it. Drop this file when a release of CBMC has the change: git apply
+then fails, and the script stops.
+
+diff --git a/src/solvers/smt2/smt2_conv.cpp b/src/solvers/smt2/smt2_conv.cpp
+index 4a232f41..1d429ce5 100644
+--- a/src/solvers/smt2/smt2_conv.cpp
++++ b/src/solvers/smt2/smt2_conv.cpp
+@@ -589,12 +589,19 @@ exprt smt2_convt::parse_array(
+ {
+   std::unordered_map<int64_t, exprt> operands_map;
+   walk_array_tree(&operands_map, src, type);
++  // Preserve element types when trace simplification selects unavailable
++  // model data, as boolbvt::bv_get_unbounded_array does. Unknown elements
++  // represent missing information, not concrete solver values.
++  const exprt unknown_element{ID_unknown, type.element_type()};
++  for(auto &entry : operands_map)
++    if(entry.second.is_nil())
++      entry.second = unknown_element;
+   exprt::operandst operands;
+   // Try to find the default value, if there is none then set it
+   auto maybe_default_op = operands_map.find(-1);
+   exprt default_op;
+   if(maybe_default_op == operands_map.end())
+-    default_op = nil_exprt();
++    default_op = unknown_element;
+   else
+     default_op = maybe_default_op->second;
+   int64_t i = 0;

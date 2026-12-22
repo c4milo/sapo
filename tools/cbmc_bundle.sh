@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 #
-# cbmc_bundle.sh: build the bundle that sapo's build fetches for this machine (decisions 23 and
-# 60). The bundle holds CBMC with MiniSat and CaDiCaL linked in, its goto-cc and goto-instrument,
-# Kissat, and Z3. It prints the path of the archive.
+# cbmc_bundle.sh: build the bundle that sapo's build fetches for this machine (decisions 23, 60
+# and 64). The bundle holds CBMC with MiniSat and CaDiCaL linked in, its goto-cc and
+# goto-instrument, Kissat, and Z3. It prints the path of the archive.
 #
 # Usage: tools/cbmc_bundle.sh <work-dir> <output-dir>
 #
-# The script clones each source at its tag into an empty <work-dir> and checks the commit. It
-# writes <output-dir>/cbmc-<version>-kissat-<version>-z3-<version>-<machine>.tar.xz, where the
+# The script clones each source at its tag into an empty <work-dir> and checks the commit. It gives
+# CBMC the change of tools/cbmc_9161.patch. It writes <output-dir>/<name>.tar.xz, where the name is
+# cbmc-<version>-<changes>-kissat-<version>-z3-<version>-<machine>. The changes are sapo1, and the
 # machine is x86_64-linux, aarch64-linux or aarch64-macos. On Linux it compiles with zig cc for
 # glibc 2.28 and links libc++ into each program, so that the programs run on an older distribution
 # too. On macOS it compiles with Xcode's clang for macOS 13.3. It needs bash, git, cmake, ninja,
@@ -17,6 +18,8 @@ set -euo pipefail
 
 readonly cbmc_version="6.11.0"
 readonly cbmc_commit="820ff0f555b43fb78e0cd9332e498461bd14244b"
+# The name of the changes that sapo makes to this version of CBMC. Another set takes another name.
+readonly cbmc_changes="sapo1"
 readonly kissat_version="4.0.4"
 readonly kissat_commit="8af8e56f174b778aef3aa45af9f739b2a5f492c2"
 readonly z3_version="5.5.0"
@@ -31,6 +34,8 @@ if [[ $# -ne 2 ]]; then
   echo "usage: cbmc_bundle.sh <work-dir> <output-dir>" >&2
   exit 2
 fi
+cbmc_patch="$(cd "$(dirname "$0")" && pwd)/cbmc_9161.patch"
+readonly cbmc_patch
 mkdir -p "$1" "$2"
 work_dir="$(cd "$1" && pwd)"
 output_dir="$(cd "$2" && pwd)"
@@ -47,7 +52,8 @@ case "$(uname -s) $(uname -m)" in
   *) echo "cbmc_bundle.sh: no bundle for $(uname -s) on $(uname -m)" >&2; exit 1 ;;
 esac
 readonly machine zig_arch
-readonly name="cbmc-${cbmc_version}-kissat-${kissat_version}-z3-${z3_version}-${machine}"
+readonly versions="cbmc-${cbmc_version}-${cbmc_changes}-kissat-${kissat_version}-z3-${z3_version}"
+readonly name="${versions}-${machine}"
 readonly bundle="${work_dir}/${name}"
 jobs="$(getconf _NPROCESSORS_ONLN)"
 readonly jobs
@@ -109,6 +115,8 @@ EOF
 build_cbmc() {
   local source="${work_dir}/cbmc"
   clone https://github.com/diffblue/cbmc.git "cbmc-${cbmc_version}" "$source" "$cbmc_commit"
+  # git refuses a change that the source already has, so the patch cannot outlast its need.
+  git -C "$source" apply "$cbmc_patch"
   cmake -S "$source" -B "${source}/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_AR="$AR" \
     -DCMAKE_RANLIB="$RANLIB" -DCMAKE_CXX_FLAGS=-DNCLOSEFROM -DWITH_JBMC=OFF \
@@ -177,6 +185,34 @@ check_solvers() {
   done
 }
 
+# Stops when CBMC cannot write the trace of an array whose items Z3 gives no value (decision 64).
+# CBMC 6.11.0 without tools/cbmc_9161.patch aborts here.
+check_trace() {
+  local claim="${work_dir}/trace.i" status=0
+  cat >"$claim" <<'EOF'
+void *malloc(unsigned long size);
+void *memset(void *target, int byte, unsigned long len);
+unsigned long any(void);
+int main(void) {
+  unsigned long size = any(), len = any();
+  __CPROVER_assume(size > 0 && size <= 4 && len <= size);
+  unsigned char *memory = malloc(size);
+  __CPROVER_assume(memory != 0);
+  memset(memory, 1, len);
+  __CPROVER_assert(memory[size - 1] == 1, "false when len is less than size");
+  return 0;
+}
+EOF
+  "${bundle}/bin/cbmc" "$claim" --json-ui --trace --z3 --external-smt2-solver "${bundle}/bin/z3" \
+    >"${work_dir}/trace.json" 2>"${work_dir}/trace.log" || status=$?
+  # CBMC exits 10 when a claim fails, as this one must.
+  if [[ $status -ne 10 ]] || ! python3 -m json.tool "${work_dir}/trace.json" >/dev/null; then
+    tail -n 40 "${work_dir}/trace.log" >&2
+    echo "cbmc_bundle.sh: cbmc writes no trace of an array under Z3, and exits ${status}" >&2
+    exit 1
+  fi
+}
+
 # Stops when a Linux program needs a glibc newer than glibc_version or a C++ library of the
 # host, or when a macOS program needs a macOS newer than macos_version.
 check_libraries() {
@@ -222,7 +258,9 @@ build fetches them.
 
 bin/cbmc, bin/goto-cc and bin/goto-instrument: CBMC ${cbmc_version}, with MiniSat 2.2.1 and
   CaDiCaL 3.0.0 linked in. Source: https://github.com/diffblue/cbmc, commit
-  ${cbmc_commit}.
+  ${cbmc_commit}, with the change of tools/cbmc_9161.patch in
+  sapo's repository. The change is a part of https://github.com/diffblue/cbmc/pull/9161, and it lets
+  CBMC write the trace of an array whose items Z3 gives no value.
 bin/kissat: Kissat ${kissat_version}. Source: https://github.com/arminbiere/kissat, commit
   ${kissat_commit}.
 bin/z3: Z3 ${z3_version}. Source: https://github.com/Z3Prover/z3, commit
@@ -245,6 +283,7 @@ check_version goto-instrument "$cbmc_version"
 check_version kissat "$kissat_version"
 check_version z3 "$z3_version"
 check_solvers
+check_trace
 check_libraries
 write_readme
 COPYFILE_DISABLE=1 tar -C "$work_dir" -cJf "${output_dir}/${name}.tar.xz" "$name"
