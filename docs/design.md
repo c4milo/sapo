@@ -342,9 +342,9 @@ each one. A Zig update must check each fact again.
   that the function's C has not named. It ends at its own label or at a smaller one.
 - A statement whose line or column cannot be in the inline function also ends its frame. Its line
   is outside the function's lines, or no token of the function starts at its column.
-- The frames of `sapo.*` and `sapo_composite.*` functions keep the position of their call. A failed
-  `sapo.assert` then points at the proof's line and not at `src/sapo.zig`, and an input of a struct
-  at the line of its `sapo.any` and not at `src/sapo_composite.zig`.
+- The frames of `sapo.*`, `sapo_composite.*` and `sapo_quantifier.*` functions keep the position of
+  their call. A failed `sapo.assert` then points at the proof's line and not at `src/sapo.zig`, and
+  an input of a struct at the line of its `sapo.any` and not at `src/sapo_composite.zig`.
 - The driver writes `#line <n> "<path>"` before each line of a function it mapped, and gives the C
   its own lines again after the function's `}`.
 
@@ -468,6 +468,9 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   gives each loop of a C function of `fill`, in `sapo_composite.zig`, a bound of 4,097. CBMC
   numbers the loops of a function from 0, so `fills.zig` names them `<function>.<index>`. Each fill
   of sapo's then runs up to 4,096 passes, whatever `n` is (decision 53).
+- `sapo.forall` and `sapo.exists` hold no loop in the C (decision 59). Their function `each` is an
+  `inline for`, so Zig writes one call of the predicate for each index up to `len_max`. They need no
+  bound, in `holds` too, where `--function-inline` gives a loop the name of `holds` (§10).
 - A proof with `.paths` adds `--paths lifo`, so CBMC checks each path apart, in place of one
   formula of every path (decision 55). Its JSON has the keys of the other mode, and a failure has
   its trace. A reach check of an assert that an input reaches fails in this mode too. The
@@ -754,6 +757,8 @@ these checks prints no replay.
 - A value that the `sapo_any` of its type does not make, or that its `sapo_invariant` refuses
   (decision 32).
 - Threads, and a proof with an argument.
+- A fact of `sapo.forall` or `sapo.exists` past its `len_max`: a longer length fails the proof
+  (decision 59).
 - A read of undefined memory in a proof without `.undefined_reads`. With it, a read of a pointer
   and of an undefined packed struct (decision 58).
 - A NaN that `@intFromFloat` converts. Zig 0.16.0 writes no check of a NaN there, so the

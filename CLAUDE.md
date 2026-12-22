@@ -92,7 +92,8 @@ does not compile counts as neither.
   the set does not check,
   `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type, and `sapo_composite.zig`
   makes the values of composite types and marks the shape of each one for the report, and its `fill`
-  gives each element of a storage any value.
+  gives each element of a storage any value. `sapo_quantifier.zig` holds `sapo.forall` and
+  `sapo.exists`.
   `sapo_private.zig` holds `sapo.private`, which reads a declaration of an opened module by its
   path. `sapo_tables_empty.zig` is the file of the imports `sapo_shapes` and `sapo_refusals` of the
   library's tests.
@@ -184,7 +185,8 @@ does not compile counts as neither.
   scan on `@Vector` of 128 bytes with an `.unwind` of 17, `examples/formatting.zig` shows a
   line that `std.Io.Writer` formats, with `.paths`, and `examples/recursion.zig` shows the contract
   of a recursive function, with `decreases`, and `examples/object_bits.zig` shows a proof that runs
-  again at more object bits.
+  again at more object bits. `examples/quantifier.zig` states facts about each item of a slice, with
+  `sapo.forall`, `sapo.exists` and one free index.
   `zig build examples` runs them for x86-64 and for aarch64, and each must give the result it expects. It also runs
   each replay test that `build.zig` names, which must stop with the panic that it names.
 - The examples of common tasks: `bounds.zig`, `align.zig`, `parse_integer.zig`, `varint.zig`,
@@ -200,7 +202,8 @@ does not compile counts as neither.
 - `build/checks.zig`: the tables of sapo's own checks, which only sapo's own build reads: the
   report lines of each example, the panic of each replay test, and the documents and the files
   that their Zig blocks quote. `build/checks_refused.zig` holds the error of each refused proof
-  file, and `build/checks_excerpts.zig` the documents and the files that their Zig blocks quote.
+  file, `build/checks_replays.zig` the replay tests of the examples, and `build/checks_excerpts.zig`
+  the documents and the files that their Zig blocks quote.
 - `build/open.zig`: the step `sapo open` of each import of `.private_imports`, and the root file
   of the opened copy, which the copy of `build/imports.zig` takes (decision 51).
 - `build/tables.zig`: the steps that write the tables of the automatic sets, which sapo's module

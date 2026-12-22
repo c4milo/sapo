@@ -22,6 +22,10 @@ fn same(value: u8) u8 {
     return value;
 }
 
+fn is_nothing(_: void, _: usize) bool {
+    return true;
+}
+
 inline fn twice_inline(value: u8) u8 {
     return value *% 2;
 }
@@ -448,6 +452,22 @@ const cases = struct {
         }
         comptime {
             _ = &proof_new;
+        }
+    };
+    pub const quantifier_len_max = struct {
+        pub fn proof_all() void {
+            sapo.assert(sapo.forall(sapo.quantifier_len_max + 1, 0, {}, is_nothing), "all");
+        }
+        comptime {
+            _ = &proof_all;
+        }
+    };
+    pub const quantifier_predicate = struct {
+        pub fn proof_some() void {
+            sapo.assert(sapo.exists(4, 0, 7, same), "some");
+        }
+        comptime {
+            _ = &proof_some;
         }
     };
     pub const any_f80 = struct {

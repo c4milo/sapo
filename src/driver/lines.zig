@@ -40,8 +40,9 @@ const Frame = struct {
 
 /// The prefixes of the fully qualified names of the inline functions of sapo's library whose
 /// statements keep the position of their call: those of `sapo.zig`, and those of
-/// `sapo_composite.zig`, where `sapo.any` makes a composite input (decision 46).
-const transparent_prefixes = [_][]const u8{ "sapo.", "sapo_composite." };
+/// `sapo_composite.zig`, where `sapo.any` makes a composite input (decision 46), and those of
+/// `sapo_quantifier.zig` (decision 59).
+const transparent_prefixes = [_][]const u8{ "sapo.", "sapo_composite.", "sapo_quantifier." };
 
 /// Whether the inline function named `fqn` is a sapo helper, whose frame is transparent.
 pub fn is_transparent(fqn: []const u8) bool {

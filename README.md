@@ -271,6 +271,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Private declarations of a module](docs/guide.md#private-declarations-of-a-module) | Lets a proof file call a private function, or read a constant, a type or a method, of any file of a module, by its path. | main |
 | [Stubs of extern functions](docs/guide.md#stubs-of-extern-functions) | Gives an `extern` C function the body of a stub in one proof, so that a proof can call a C library that it does not build. | main |
 | [Vectors](docs/guide.md#vectors) | Runs each fill of an input in full, so `.unwind` bounds only the loops of the code: a scan of 128 bytes on `@Vector` proves in about 2 s. | main |
+| [Facts about each item](docs/guide.md#facts-about-each-item) | States a fact about each item of a slice, or about some item, with `sapo.forall` and `sapo.exists`. | main |
 | [Text that a writer formats](docs/guide.md#text-that-a-writer-formats) | Checks each path of a proof apart with `.paths`, so a proof of `Writer.print` fits in memory. | main |
 | [Recursive functions](docs/guide.md#recursive-functions) | Proves the contract of a recursive function at one level: each inner call takes the contract's stub, and `decreases` proves that the recursion ends. | main |
 | [Object bits](docs/guide.md#object-bits) | Starts a proof with a contract or loop invariants at 10 object bits, and runs it again at 12 and then 16 when it runs out of objects. | main |

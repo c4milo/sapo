@@ -22,6 +22,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Stubs and contracts](#stubs-and-contracts)
 - [Contracts in a set](#contracts-in-a-set)
 - [Loop invariants](#loop-invariants)
+- [Facts about each item](#facts-about-each-item)
 - [Vacuous proofs](#vacuous-proofs)
 - [Line coverage](#line-coverage)
 - [The cache of results](#the-cache-of-results)
@@ -1358,6 +1359,105 @@ pub const proof_count_grid_ends_options: sapo.Options = .{ .loop_invariants = &.
 Without `.decreases`, a proof with a loop invariant shows what the loop keeps on each pass. It
 does not show that the loop ends.
 
+## Facts about each item
+
+`sapo.forall` gives whether a fact holds at each index below a length, and `sapo.exists` whether it
+holds at one index or more ([`examples/quantifier.zig`](../examples/quantifier.zig)). The fact is a
+predicate: a function that takes a context and an index, and gives a `bool`. The context is any
+value, such as a slice, or a struct when the predicate reads more than one thing:
+
+```zig
+/// What a predicate reads: a function in Zig cannot read the locals around it, so the proof gives
+/// them as one value.
+const Search = struct { items: []const u8, value: u8 };
+
+fn is_value(search: Search, index: usize) bool {
+    return search.items[index] == search.value;
+}
+```
+
+```zig
+/// Whether the item is at least the item before it.
+fn ascends(items: []const u8, index: usize) bool {
+    return index == 0 or items[index - 1] <= items[index];
+}
+```
+
+The arguments are the most items, the length, the context and the predicate:
+
+```zig
+/// Items that ascend, and one of them has the value: the search must find it.
+pub fn proof_binary_search_finds_the_value() void {
+    var storage: [len_max]u8 = undefined;
+    const items = sapo.any_slice(u8, &storage);
+    const search: Search = .{ .items = items, .value = sapo.any(u8) };
+    sapo.assume(sapo.forall(len_max, items.len, items, ascends));
+    sapo.assume(sapo.exists(len_max, items.len, search, is_value));
+    const found = binary_search(items, search.value) orelse items.len;
+    sapo.assert(found < items.len and is_value(search, found), "the search finds the value");
+}
+```
+
+- Each one is a `bool`, so it goes in a `sapo.assert`, in a `sapo.assume`, in the `holds` of a loop
+  invariant and in a clause of a contract. A replay runs it as CBMC does.
+- The most items is a constant of 1,024 at most, `sapo.quantifier_len_max`. The proof needs no
+  `.unwind` for it. A loop in the predicate itself counts against `.unwind`, as each loop does.
+- A length above the most items fails the proof at the line of the call, so a fact is never
+  checked for some of the items alone:
+
+  ```text
+  examples/quantifier.zig:90:28: error: [assert] the length of a quantifier is at most its len_max
+  ```
+
+- With a length of 0, `forall` is true and `exists` is false.
+- With `.paths`, each index makes more paths, and a proof of 12 items had no result in 100 s. A
+  proof with `.paths` writes a loop of its own, which returns at the first item.
+
+A loop invariant often states that the items before `index` are done:
+
+```zig
+/// Each item before `index` has the value.
+fn fill_holds(index: usize, items: []u8, value: u8) bool {
+    return index <= items.len and sapo.forall(len_max, index, Search{ .items = items, .value = value }, is_value);
+}
+```
+
+### A free index for a long slice
+
+Above about 100 items, use one free index first. The proof gives a global any value, and states the
+fact at that index alone. CBMC checks each value of the global, so the fact holds at each index:
+
+```zig
+/// The free index: the proof gives it any value, and nothing changes it after that.
+var chosen: usize = 0;
+
+/// The item at the free index has the value, once the loop has passed it.
+fn fill_holds_at_chosen(index: usize, items: []u8, value: u8) bool {
+    return index <= items.len and (chosen >= index or items[chosen] == value);
+}
+
+/// CBMC checks each value of `chosen`, so the last assertion holds for each item.
+pub fn proof_fill_a_long_slice() void {
+    var storage: [long_len_max]u8 = undefined;
+    const items = sapo.any_slice(u8, &storage);
+    const value = sapo.any(u8);
+    chosen = sapo.any(usize);
+    sapo.assume(chosen < items.len);
+    fill(items, value);
+    sapo.assert(items[chosen] == value, "each item has the value");
+}
+```
+
+CBMC proved it for a slice of 512 items in 3.5 s. With `forall` in the invariant and in the
+assertion, a slice of 256 items took 63 s.
+
+- The proof sets the global before the code under proof runs, and nothing writes it after that.
+- It proves a fact that each pass keeps at one index alone. A pass that needs the fact at another
+  index fails as `[loop_invariant]`. `items[index] = items[index - 1]` is one: it needs the fact at
+  the index before. There, use `forall`.
+- Use it for a fact that the proof checks. In a `sapo.assume` it gives the fact at one index only,
+  so CBMC can then fail correct code.
+
 ## Vacuous proofs
 
 A proof passes when no input makes one of its checks fail. It also passes when no input reaches
@@ -1752,6 +1852,9 @@ record the rulings.
 | `sapo.assume(condition)` | Keeps only the inputs for which `condition` holds. |
 | `sapo.assert(condition, "message")` | A property with its own message, of at most 200 bytes. |
 | `sapo.cover(condition, "message")` | Reports whether an input reaches this line with `condition` true. |
+| `sapo.forall(len_max, len, context, predicate)` | Whether `predicate(context, index)` is true at each index below `len`, for a `len` of at most `len_max`. See [Facts about each item](#facts-about-each-item). |
+| `sapo.exists(len_max, len, context, predicate)` | Whether `predicate(context, index)` is true at one index below `len` or more. |
+| `sapo.quantifier_len_max` | The most items that `len_max` can name: 1,024. |
 | `sapo.allocator` | A `std.mem.Allocator` whose each allocation can fail. CBMC finds a read of freed memory, a double free and a leak. |
 | `sapo.replay(proof, values)` | Runs a proof natively with the values of a failure. |
 | `sapo.stub(original, replacement)` | Makes a proof call `replacement` in place of `original`, a Zig function or an `extern` one. See [Stubs of extern functions](#stubs-of-extern-functions). |

@@ -3501,11 +3501,12 @@ Measured on 4 x86-64 cores, with CBMC 6.11.0:
 
 ## 59. Quantifiers (2026-12-21)
 
-**owner**: this entry is a proposal. Nothing of it is built.
+**Ruled** on 2026-12-21. The owner took the proposed answer to each of the three questions below.
+Built on the same day.
 
-A proof often states a fact about each item of a slice, or about some item. Today a proof writes a
-loop for such a fact, or picks one free index. `sapo.forall` and `sapo.exists` would give the fact a
-name, and a loop count of its own.
+A proof often states a fact about each item of a slice, or about some item. A proof wrote a loop for
+such a fact, or picked one free index. `sapo.forall` and `sapo.exists` give the fact a name, and
+need no `.unwind`.
 
 What CBMC 6.11.0 does, tried by hand on C:
 
@@ -3516,8 +3517,9 @@ What CBMC 6.11.0 does, tried by hand on C:
   The C backend writes a Zig predicate as a function of many statements. In Debug, each index in it
   is a branch and a call of the panic handler.
 
-Measured on 4 x86-64 cores. The loop invariant of a function that fills a slice says that each item
-before `index` has the value. "By hand" is C that a person wrote, with no Zig checks:
+Measured on 4 x86-64 cores, before the build. The loop invariant of a function that fills a slice
+says that each item before `index` has the value. The proof then asserts the fact at one free index.
+"By hand" is C that a person wrote, with no Zig checks:
 
 | the fact in the invariant | 16 items | 256 items | 1024 items | 4096 items |
 |---|---|---|---|---|
@@ -3528,27 +3530,48 @@ before `index` has the value. "By hand" is C that a person wrote, with no Zig ch
 
 The free index needs nothing new. The proof sets a global to `sapo.any(usize)`, `holds` states the
 fact at that index alone, and the proof asserts the fact at that index. CBMC checks each index, so
-the proof holds for each item. It cannot prove a fact whose next pass needs the fact at two indexes.
+the proof holds for each item. It cannot prove a loop whose pass needs the fact at another index.
 
-The questions:
+The questions, each ruled as proposed:
 
-- How sapo checks the fact. Proposed: a loop in sapo's library, which calls the predicate at each
-  index. It is exact in an assertion, in an assumption, in `holds` and in a contract, and a replay
-  runs it as it is. It takes any predicate. The alternatives:
+- How sapo checks the fact: sapo's library calls the predicate at each index. It is exact in an
+  assertion, in an assumption, in `holds` and in a contract, and a replay runs it as it is. It takes
+  any predicate. The alternatives:
   - CBMC's quantifier. The driver would write the C of the predicate as one expression, and refuse a
     predicate that holds a branch or a call. That refuses each predicate that indexes a slice in
     Debug. It is faster at 256 items, and it too passes 90 s at 4096.
   - One free index in place of the loop. In an assumption it would keep the fact at one index only,
     so a true proof could fail, and the name `forall` would say more than it does.
-- The form. Proposed: `sapo.forall(len_max, len, context, predicate)`, and the same for `exists`.
-  Each gives a `bool`. `predicate` is a function of `context` and an index, since Zig has no
-  closures. `len_max` is known at compile time, and the driver gives the loop its count from it, as
-  it does for sapo's fills (decision 53). So the proof needs no `.unwind` for it. A `len` above
-  `len_max` fails the proof. The alternative takes a slice and a predicate of one item. It is
-  shorter, and it cannot state a fact about two slices or about the order of items.
-- The free index. Proposed: a section of the guide and an example, with no new function, because it
-  is three lines of a proof. The guide would name it as the first choice above about 100 items. The
-  alternative is a function `sapo.assert_each`, which picks the index and names it in the report.
+- The form: `sapo.forall(len_max, len, context, predicate)`, and the same for `exists`. Each gives a
+  `bool`. `predicate` is a function of `context` and an index, since Zig has no closures. `len_max`
+  is known at compile time, so the proof needs no `.unwind` for it. A `len` above `len_max` fails
+  the proof. The alternative takes a slice and a predicate of one item. It is shorter, and it cannot
+  state a fact about two slices or about the order of items.
+- The free index: a section of the guide and an example, with no new function, because it is three
+  lines of a proof. The guide names it as the first choice above about 100 items. The alternative
+  is a function `sapo.assert_each`, which picks the index and names it in the report.
 
-What it would leave out: a range with no bound at compile time. That needs an SMT solver, which is
-the next proposal. The answer here may change when CBMC's quantifiers run under one.
+What the build does:
+
+- The compiler writes out each call of the predicate, up to `len_max`, with an `inline for`. The
+  proposal had a loop that the driver gives a count, as it does for sapo's fills. That loop also ran
+  in `holds`, where the inline step gives it another name, and it took more time. The proof of the
+  table below states the fact in the invariant and in its last assertion:
+
+  | the form | 64 items | 256 items |
+  |---|---|---|
+  | each call written out | 3.9 s, 151 MiB | 63.4 s, 942 MiB |
+  | a loop with a count | 6.0 s, 240 MiB | 121.5 s, 836 MiB |
+  | written out, with a `return` at `len` and at the first item that decides | 5.6 s, 369 MiB | past 3500 MiB |
+
+- The last form of the table is the one that suits `.paths`: with it, 12 items took 1.2 s. The form
+  that sapo has makes more paths at each index, and had no result in 100 s. A proof with `.paths`
+  writes a loop of its own, and the guide says so.
+- `len_max` is at most 1,024. An assumption about 1,024 items took 60 s.
+- The first trials of `forall` in `holds` had no result at 16 items. The cause was not the
+  quantifier: `holds` called `memcpy`, and DFCC gives `memcpy` a parameter when other code of the
+  proof calls it too. A loop of one's own over a slice of constant items had no result either. The
+  fix is a commit of its own, and §10 of the design has the reason.
+
+What it leaves out: a range with no bound at compile time. That needs an SMT solver, which is the
+next proposal. The answer here may change when CBMC's quantifiers run under one.

@@ -100,6 +100,7 @@ const sapo_automatic = @import("sapo_automatic.zig");
 const sapo_type = @import("sapo_type.zig");
 const sapo_composite = @import("sapo_composite.zig");
 const sapo_private = @import("sapo_private.zig");
+const sapo_quantifier = @import("sapo_quantifier.zig");
 const proof_build = sapo_replay.proof_build;
 const replay_next = sapo_replay.replay_next;
 
@@ -117,6 +118,10 @@ pub const LoopInvariantOptions = sapo_invariant.LoopInvariantOptions;
 pub const loop_invariant = sapo_invariant.loop_invariant;
 /// The most loop invariants of one proof.
 pub const loop_invariants_max = sapo_invariant.loop_invariants_max;
+pub const forall = sapo_quantifier.forall;
+pub const exists = sapo_quantifier.exists;
+/// The most indexes that one `forall` or `exists` takes.
+pub const quantifier_len_max = sapo_quantifier.quantifier_len_max;
 pub const manifest = sapo_proofs.manifest;
 /// A `std.mem.Allocator` whose each allocation can fail, so a proof covers each path where an
 /// allocation returns `error.OutOfMemory`. CBMC finds a use after free and a double free of its
@@ -440,4 +445,5 @@ test {
     _ = @import("sapo_automatic_generic.zig");
     _ = @import("sapo_automatic_instance.zig");
     _ = sapo_type;
+    _ = sapo_quantifier;
 }

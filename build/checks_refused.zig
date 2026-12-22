@@ -67,5 +67,7 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "private_no_declaration", .error_text = "sapo: text/word.zig has no declaration missing on the path text.word.missing that it can read" },
     .{ .name = "private_not_type", .error_text = "sapo: the path text.word.word_len_max.bits goes on past word_len_max of text/word.zig, which is not a type" },
     .{ .name = "private_no_declarations", .error_text = "sapo: the path text.word.Place.max looks for max in usize of text/word.zig, which holds no declarations" },
+    .{ .name = "quantifier_len_max", .error_text = "sapo.forall: len_max is more than sapo.quantifier_len_max" },
+    .{ .name = "quantifier_predicate", .error_text = "sapo.exists: the predicate must be a function of a context and a usize that gives a bool, not fn (u8) u8" },
     .{ .name = "any_f80", .error_text = "sapo.any: no value of type f80: CBMC computes an 80-bit float as a binary128 on x86-64, and has no model of it on aarch64" },
 };
