@@ -11,7 +11,7 @@ const rewrite_remainder = @import("rewrite_remainder.zig");
 pub const prelude =
     \\
     \\/* sapo: the bodies of the functions that sapo.zig declares extern. */
-    \\bool sapo_nondet_bool(void) { bool value; return value; }
+    \\bool sapo_nondet_bool(void) { uint8_t byte; bool value = (byte & 1) != 0; return value; }
     \\uint8_t sapo_nondet_u8(void) { uint8_t value; return value; }
     \\uint16_t sapo_nondet_u16(void) { uint16_t value; return value; }
     \\uint32_t sapo_nondet_u32(void) { uint32_t value; return value; }
