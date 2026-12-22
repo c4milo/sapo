@@ -189,7 +189,7 @@ pub const feature_examples = [_]CheckedExample{
     } },
     // A read of a byte that `undefined` wrote fails at its Zig line: a field that crosses a return
     // and an argument, and a byte past a copy of a length that the proof sets (decision 58).
-    .{ .file = "examples/undefined.zig", .proofs = 15, .failures = &checks_values.undefined_reads },
+    .{ .file = "examples/undefined.zig", .proofs = 17, .failures = &checks_values.undefined_reads },
     // The checks that Zig's C leaves out: a number, a tag name, a `switch` and an error (decision 63).
     .{ .file = "examples/enum_values.zig", .proofs = 7, .failures = &checks_values.enum_values },
     // A name that the C cuts, and a message with bytes that JSON refuses.

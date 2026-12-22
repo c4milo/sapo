@@ -24,6 +24,7 @@ const rewrite_writer = @import("rewrite_writer.zig");
 const Writer = rewrite_writer.Writer;
 const escaped = rewrite_writer.escaped;
 const undefined_program = @import("undefined.zig");
+const undefined_fill = @import("undefined_fill.zig");
 const undefined_statement = @import("undefined_statement.zig");
 
 /// The bodies of the functions that sapo.zig declares `extern`, and of the builtins that CBMC has
@@ -235,9 +236,10 @@ const Rewriter = struct {
         const indent = line[0 .. line.len - statement.len];
         const added = rewriter.marks;
         rewriter.marks = .{};
-        if (added.before.len == 0 and added.after.len == 0 and replacement.ptr == statement.ptr) return rewriter.writer.mapped(rewriter.mapper.position(), line);
+        const marked = try undefined_fill.with_item(rewriter.arena, replacement, added);
+        if (added.before.len == 0 and added.after.len == 0 and marked.ptr == statement.ptr) return rewriter.writer.mapped(rewriter.mapper.position(), line);
         const after_space: []const u8 = if (added.after.len > 0) " " else "";
-        try rewriter.writer.mapped(rewriter.mapper.position(), try std.mem.concat(rewriter.arena, u8, &.{ indent, added.before, replacement, after_space, std.mem.trimEnd(u8, added.after, " ") }));
+        try rewriter.writer.mapped(rewriter.mapper.position(), try std.mem.concat(rewriter.arena, u8, &.{ indent, added.before, marked, after_space, std.mem.trimEnd(u8, added.after, " ") }));
     }
 
     /// Adds the checks that the C leaves out at this line to those of undefined bytes.
@@ -261,7 +263,7 @@ const Rewriter = struct {
     fn undefined_marks(rewriter: *Rewriter, statement: []const u8) !undefined_statement.Instrumented {
         const function = if (rewriter.undefined_function) |*known| known else return .{};
         const column = if (rewriter.mapper.position()) |known| known.column else 0;
-        return undefined_statement.instrument(rewriter.arena, function, statement, column);
+        return undefined_fill.instrument(rewriter.arena, function, statement, column);
     }
 };
 

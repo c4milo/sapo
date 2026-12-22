@@ -3482,7 +3482,11 @@ What the build does:
 - The C backend reads an element of a constant array from a literal, `(struct arr_3_u16_7){...}
   .array[t0]`. `undefined_statement.zig` checks the element against the mask of the literal. A
   constant that a pointer reads takes its undefined parts at the start of the run, as a variable does.
-- `examples/undefined.zig` holds fifteen proofs.
+- The C backend writes a `@memset` of items wider than a byte as a loop on one line. Until later on
+  2026-12-22 the rewrite passed over it. A read of such an item then failed, although the `@memset`
+  gave it a value. `undefined_fill.zig` now puts the marks of the store into the loop, with the
+  braces that they need inside `SAPO_UNDEFINED(...)` too.
+- `examples/undefined.zig` holds seventeen proofs.
 
 The first design gave each byte a mark in CBMC's shadow memory, the field `sapo_undefined`. It ended
 for these reasons, each met with CBMC 6.11.0:
