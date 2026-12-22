@@ -4071,3 +4071,79 @@ What it leaves out:
   development version of CBMC stops there too.
 - Bitwuzla. The fix for its wrong formula, https://github.com/diffblue/cbmc/pull/9145, is merged and
   in no release. Decision 60 waits for one.
+
+## 65. Proofs of a parser of a wire protocol (2026-12-22)
+
+**owner**: this entry is a proposal. Nothing of it is built.
+
+The owner asked for the features that a parser of the Postgres wire protocol needs. A trial wrote
+proofs of one such parser with the sapo of today. It has three parts:
+
+- The header of a message: a tag byte and a length word.
+- The startup packet: a length word, a code, and pairs of C strings up to an empty name.
+- A scanner that takes each read of a socket, and keeps a part of a message between two reads.
+
+The times are from a machine of 4 x86-64 cores, with a limit of 3,000 or 4,096 MiB for each proof.
+The trial imitated items 1, 2 and 4 below by hand, in a copy of the parser. So a time with a feature
+is an estimate of what the feature gives.
+
+What works today:
+
+- The header needs nothing new. Each header is PROVED in less than 1 s, and `write_header` gives
+  back the bytes that `parse` read.
+- A loop invariant proves the parse of each startup packet of up to 2,048 bytes in 22 s, and that
+  its loop ends. The proof replaces `std.mem.findScalarPos`, the search for the zero byte, by a stub
+  with no loop. `sapo.stub_private("mem.findScalarPos", ...)` names it.
+- With `.unwind = 10` and no stub, a packet of up to 16 bytes takes 13 s. With `.unwind = 18` it had
+  no result in 170 s. So a larger bound does not lead to the packets of 10,000 bytes that Postgres
+  takes.
+
+What stops the other proofs:
+
+1. A `@memcpy` of a free length. CBMC's `memcpy` copies through a new array of that length. One copy
+   of up to 8 bytes into a buffer of 130 takes 18 s and 466 MiB, and four take 114 s and 1,715 MiB.
+   The same copies as a loop take 2 s and 94 MiB, and 13 s and 223 MiB. A scanner makes such a copy
+   for each part of a message. One read of 1 byte from any state of the scanner takes 37 s and
+   2,456 MiB, and 2 s and 112 MiB with loops. A read of up to 5 bytes runs out of memory, and takes
+   11 s with loops.
+2. A loop of a generic function takes no invariant. The scanner gives each message to a function
+   that its caller names at compile time, so its loop is in a generic function. With that function
+   made plain, and a buffer of 4 bytes, an invariant proves each read of up to 1,024 bytes in 23 s, from
+   any state that a read can leave.
+3. A stub of a function of `std` is trusted. `sapo.Contract` takes no generic function, so no proof
+   checks what the stub of `findScalarPos` gives.
+4. One `.unwind` for each loop. The scanner's loop runs 5 times where a copy runs 8 times. The proof
+   that a split of 8 bytes into two reads changes no message ran out of memory with one bound. With
+   a bound for each loop, it takes 69 s, and 10 bytes take 79 s.
+
+The questions for the owner:
+
+1. The copies. Proposed: an option of a proof, `.copy_len_max`. With it, the driver writes each
+   `@memcpy` and `@memmove` of a free length as a loop of up to that many items, whatever `.unwind`
+   says. A longer copy fails as `[unwind]`. The alternatives:
+   - A loop for each such copy with no option. A proof with a small `.unwind` that copies more bytes
+     passes today, and would fail.
+   - Text in the guide that tells the user to write a loop. The code under proof then changes for
+     its proof.
+2. Generic functions. Proposed: `sapo.loop_invariant_private` and `sapo.Contract` take a function by
+   its path, as `sapo.stub_private` does (decision 49). A path of a generic function with two
+   instances in one proof stops the run, as it does for a stub. The alternative is
+   `sapo.instance(function, .{ u8 })`, which names the types. For a function that takes another
+   function at compile time, the proof must then repeat each such argument.
+3. The searches of `std`. Proposed: sapo holds a contract of `std.mem.findScalarPos` for bytes, and
+   its own examples check it. A proof then names `sapo.std_contracts.find_byte`. It needs question
+   2. The trial did not check that contract, so the build must show first that CBMC can. The
+   alternative is that each user writes the contract.
+4. A bound for each loop. Proposed: `.unwinds`, a list of a function's path, the number of its loop
+   and the bound. Each other loop takes `.unwind`. The alternative is to leave it out, since
+   questions 1 and 2 remove the need in most proofs of the trial.
+5. The order. Proposed: 1, 2, 3, then 4, each in a commit of its own, with an example of a parser
+   of messages and C strings that sapo's repository holds.
+
+What it leaves out:
+
+- The proof that a second walk of the pairs stays inside a packet that the parse took, for each
+  length. The walk trusts the parse, and an invariant of one loop cannot state what the other loop
+  saw. For 16 bytes, it takes 134 s today.
+- Packets of more than 2,048 bytes. A free array of 10,000 bytes passes 4 GiB in the trial. The
+  build of question 2 must find why.
