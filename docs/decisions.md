@@ -3843,3 +3843,64 @@ What it leaves out:
   have one, and each also takes a type that must fit the kind.
 - An argument that holds a function pointer or a pointer to one item, which 4 functions take.
 - Text that `std.fmt` writes. 3 proofs that format a number stopped at a limit, as in decision 55.
+
+## 63. The two safety checks that the C leaves out (2026-12-22)
+
+**Proposed**, and it waits for the owner's ruling. Nothing of it is built. The guide names the gap
+([Check names](guide.md#check-names)).
+
+sapo gives PROVED for code that panics. The example of an enum for decision 62 showed it. Its method
+gave `@enumFromInt(8)` for an `enum(u8)` whose names are 1 to 7. A native program panics there with
+`invalid enum value`, in Debug and in ReleaseSafe. The proof passed.
+
+The cause is Zig's compiler. Two of its checks need help of the backend: a test of a number against
+the names of an enum, and a test of an error against a set. Zig 0.16.0's C backend has neither test,
+so the compiler leaves both checks out and says nothing.
+
+A sweep then ran 38 functions in a native ReleaseSafe program and under sapo. They reach each panic
+of `std.debug.FullPanic` but `noreturnReturned`. 34 gave the same result. 4 panicked and passed the
+proof:
+
+- `@enumFromInt` of a number that fits the tag's bits and has no name.
+- `@tagName` of an enum whose number has no name.
+- `@errorCast` of an error, and of an error union, to a set that does not hold the error.
+
+What it touches:
+
+- Seven Zig projects of the owner, connect-zig and colibri among them, hold 581 lines with
+  `@enumFromInt` and 11 with `@errorCast`. The count includes tests and generated code.
+- Colibri's 4 proofs convert no number to an enum. The conversions that connect-zig's trial reached
+  are right by hand: `Code.from_number` refuses each number over 16, and 0 to 16 have names.
+  `WireType` is not exhaustive, so each number is legal.
+
+**What Zig itself gives.** Its LLVM backend writes both checks. In a trial, `zig build-obj -fllvm
+-femit-llvm-ir -fno-emit-bin` in Debug took 1.5 s for a file of 5 functions, and wrote:
+
+- One function for each enum that a check needs, `__zig_is_named_enum_value_ir.Day`, with each legal
+  number. It wrote one for an enum inside a function and one for the enum of a generic type too. The C
+  gives the same name beside its type: `/* ir.Day */`.
+- One `switch` for each `@errorCast`, with the numbers of the set, and the line and the column of the
+  call.
+
+The questions:
+
+1. The check of an enum. Proposed: `add_proofs` compiles each proof file a second time, to LLVM IR,
+   and the driver reads the numbers of each enum. It then writes the check at each conversion to
+   that enum in the C, and at each `@tagName`. The alternatives:
+   - Read the enum's names from the Zig source. The driver would have to compute each value itself,
+     and it cannot for an enum that `@Enum` makes or a generic type holds.
+   - Fail each conversion that a proof reaches, unless the enum has a name for each number of its
+     bits. It is simple, but correct code then fails, and 581 lines are too many for that.
+   - The text in the guide alone. sapo then keeps a verdict that can be false.
+2. The check of `@errorCast`. Proposed: the same IR gives the set of each call, by its line and
+   column. The two compiles can number the errors in another order, so the driver joins them by the
+   error's name. A trial must show that the IR holds each name. If it does not, a reached
+   `@errorCast` fails with the message that sapo cannot check it, as inline assembly does.
+3. An enum or a call that the driver finds in the C and not in the IR. Proposed: the proof fails
+   there, at `invalid_enum_value` or `invalid_error_code`, with a message that sapo does not know the
+   legal values. The alternative is a note beside PROVED, which a user can miss.
+4. The order of the work. Proposed: this decision comes before questions 2 to 4 of decision 62,
+   because a false PROVED is worse than a missing proof.
+
+What it costs: a second compile of each proof file. A proof that passed can fail, and the failure is
+true.

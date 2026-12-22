@@ -131,6 +131,12 @@ The report names each check that fails:
   `cast_to_null`, `incorrect_alignment`, `invalid_error_code`, `exact_division_remainder`,
   `corrupt_switch`, `invalid_enum_value`, `for_len_mismatch`, `copy_len_mismatch`,
   `memcpy_alias`, `noreturn_returned`, and `panic` for a call of `@panic`.
+- **sapo misses two of these checks**, because Zig 0.16.0's C backend leaves them out. A proof
+  passes where the program panics (decision 63). `invalid_enum_value` fails when the number does not
+  fit the bits of the tag, or is not in the enum at a `switch`, as `corrupt_switch`. It does not fail
+  for any other number with no name: `@enumFromInt(8)` for an `enum(u8)` of 1 to 7, or `@tagName` of
+  such a value. `@errorCast` to a set that does not hold the error does not fail at all. Until sapo
+  checks both, assert the range before the conversion.
 - `assert` is a failed `std.debug.assert` or `sapo.assert`, and `cover` is a `sapo.cover`.
 - `undefined` is a read of a byte that `undefined` wrote, in a proof that sets `.undefined_reads`.
   See [Reads of undefined memory](#reads-of-undefined-memory).
