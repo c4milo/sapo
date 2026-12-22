@@ -3991,3 +3991,68 @@ What it cost, on a machine with 4 CPUs: each of the two compiles takes 0.06 s to
 examples. A module of connect-zig that imports the codecs of stdx takes 4 s with an empty cache,
 against 2 s for the C. The first compile with a new version of sapo also reads Zig's library again,
 since its path is new.
+
+## 64. A change to CBMC in sapo's bundles (2026-12-22)
+
+**owner**: this entry is a proposal. Nothing of it is built.
+
+CBMC 6.11.0 can stop with an invariant violation when it reads an array back from Z3 for its
+report. Decision 60 named one such proof. The verdict is then NOT DECIDED. It is never a false
+PROVED.
+
+The cause is in `smt2_convt::parse_array` of CBMC. Z3's model can leave out the value of an item.
+CBMC then gives that item an expression with no type, and stops when it writes the trace. The
+development version of CBMC of 2026-12-22 still stops. A pull request of 2026-09-10,
+https://github.com/diffblue/cbmc/pull/9161, gives the item its type and the value `unknown`. No
+maintainer has merged it. It adds 8 lines to one source file and removes 1. It starts from the
+commit that `tools/cbmc_bundle.sh` pins.
+
+A trial compared CBMC 6.11.0 with the same version and this change, on x86-64 Linux with Z3 5.5.0:
+
+| proofs under Z3 | NOT DECIDED before | NOT DECIDED with the change |
+|---|---|---|
+| 10 small proofs of `alloc`, `dupe`, `@memset` and a list | 0 | 0 |
+| 13 such proofs with `.undefined_reads` | 3 | 0 |
+
+- One of the 3 proofs has no fault. Each `sapo.assert` has a reach check that must fail (decision
+  38), so CBMC writes a trace for a correct proof too.
+- The other 10 of the 13 gave the same verdict with both. Two of them, over `u32`, fail at a read of
+  memory that `@memset` did set. That is a fault of sapo with each solver, and no part of this
+  decision.
+- The proof of decision 60 stopped in each of 5 runs before, and in none with the change.
+- CBMC ran alone on the C of 194 proofs of the examples, with 12 s for each. No check that both
+  builds decided changed its result.
+
+The questions:
+
+1. What sapo does about it. Proposed: each bundle holds CBMC 6.11.0 with this one change. The
+   alternatives:
+   - Wait for a release of CBMC with the fix. It costs nothing, and no verdict is false. But the
+     last three releases came 2 to 5 months apart, and the change is not merged.
+   - Run the proof again when CBMC stops, with the report as plain text, which does not stop. This
+     helps a user whose own `cbmc` is on PATH too. But the driver then needs a second reader, and a
+     failure has no inputs.
+   - Pin a commit of CBMC's development version. It does not hold this change, and it brings each
+     other change since August.
+2. How the script applies it. Proposed: `tools/cbmc_9161.patch` holds the change to
+   `src/solvers/smt2/smt2_conv.cpp`, and names its author and its commit, `fcc347cc`. The script
+   checks CBMC's commit as today, then runs `git apply`, and stops when that fails. So the patch
+   cannot stay by accident once a release has the change. Before it writes the archive, the script
+   gives CBMC a short C file that stops 6.11.0, and requires its trace. The README of the
+   bundle names the patch. The alternative is a fork of CBMC, which sapo would have to keep.
+3. The name. Proposed: `cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0`, for the archive and the release.
+   The alternative keeps the archive's name and changes the tag alone. Two different programs then
+   have one name.
+4. When. Proposed: now. The build of the three bundles took 52 minutes last time. Each user of a
+   bundle then downloads 13 MB to 16 MB again, and proves again what the cache holds, since a key
+   reads the bytes of `cbmc`. The alternative waits for the next change of a bundle.
+
+What it leaves out:
+
+- A `cbmc` on PATH. It comes before the bundle (decision 23), so it can still stop. The guide keeps
+  its text about this.
+- A second stop under Z3, at a cast of a struct to another struct type. The proof
+  `proof_lookup_takes_whole_keys` of `examples/composite.zig` reaches it when it runs under Z3. The
+  development version of CBMC stops there too.
+- Bitwuzla. The fix for its wrong formula, https://github.com/diffblue/cbmc/pull/9145, is merged and
+  in no release. Decision 60 waits for one.
