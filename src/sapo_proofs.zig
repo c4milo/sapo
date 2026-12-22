@@ -156,14 +156,14 @@ fn check_limits(comptime name: []const u8, comptime options: sapo.Options) void 
 }
 
 /// The loop invariants of a proof as the manifest writes them: for each one, its loop, its values,
-/// the memory it modifies and its decreases, joined by `/`, and the invariants joined by `;`. The
-/// decreases is empty for none, 0 for an unsigned integer, and else the fields of its tuple.
+/// the memory it modifies, its decreases and the legal values of its values, joined by `/`, and the
+/// invariants by `;`. The decreases is empty for none, 0 for an integer, and else a tuple's fields.
 fn invariants_text(comptime invariants: []const sapo.LoopInvariant) []const u8 {
     var text: []const u8 = "";
     for (invariants, 0..) |invariant, index| {
         const separator = if (index == 0) "" else ";";
         const decreases = if (invariant.decreases == null) "" else std.fmt.comptimePrint("{d}", .{invariant.decreases_fields});
-        text = text ++ std.fmt.comptimePrint("{s}{d}/{s}/{s}/{s}", .{ separator, invariant.loop, joined(invariant.values), joined(invariant.modifies), decreases });
+        text = text ++ std.fmt.comptimePrint("{s}{d}/{s}/{s}/{s}/{s}", .{ separator, invariant.loop, joined(invariant.values), joined(invariant.modifies), decreases, joined(invariant.legal) });
     }
     return text;
 }
@@ -445,7 +445,7 @@ test "manifest writes the loop, the values, the memory and the decreases of each
         } };
     };
     try std.testing.expectEqualStrings(
-        "proof_a unwind=null should_fail=false reach_checks=true paths=false undefined_reads=null solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants=0/index,n,total//;2/a,b,c/out,rest/;1/a,b,c//0;3/a,b,c//2 contract=null namespace=\n",
+        "proof_a unwind=null should_fail=false reach_checks=true paths=false undefined_reads=null solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants=0/index,n,total///,,;2/a,b,c/out,rest//,,;1/a,b,c//0/,,;3/a,b,c//2/,, contract=null namespace=\n",
         comptime manifest(Proofs),
     );
 }

@@ -6,6 +6,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Solver = @import("cbmc.zig").Solver;
 const manifest_bytes = @import("manifest_bytes.zig");
+const legal = @import("legal.zig");
 
 pub const Proof = struct {
     name: []const u8,
@@ -51,9 +52,9 @@ pub const Proof = struct {
     defines: []const []const u8 = &.{},
 };
 
-/// One loop invariant of a proof, as the manifest lists it: `<loop>/<values>/<modifies>/<decreases>`,
-/// each list joined by commas. The driver reads the C names of its function, its `holds` and its
-/// `.decreases` from the C.
+/// One loop invariant of a proof, as the manifest lists it:
+/// `<loop>/<values>/<modifies>/<decreases>/<legal>`, each list joined by commas. The driver reads
+/// the C names of its function, its `holds` and its `.decreases` from the C.
 pub const LoopInvariant = struct {
     loop: u32,
     values: []const []const u8,
@@ -61,6 +62,8 @@ pub const LoopInvariant = struct {
     /// Null for no `.decreases`, 0 for one that gives an unsigned integer, and else the fields of
     /// the tuple that it gives (decision 47).
     decreases: ?u32 = null,
+    /// The legal values of each of `values` (decision 62), or none when a test names none.
+    legal: []const []const legal.Range = &.{},
 };
 
 /// A stub of a private function, as the manifest lists it: `<index>:<path>`.
@@ -227,10 +230,13 @@ fn parse_invariants(arena: Allocator, value: []const u8) Error![]const LoopInvar
         const values = parts.next() orelse return error.ManifestMalformed;
         const modifies = parts.next() orelse return error.ManifestMalformed;
         const decreases = parts.next() orelse return error.ManifestMalformed;
+        const legal_text = parts.next() orelse return error.ManifestMalformed;
         if (parts.next() != null) return error.ManifestMalformed;
+        const names = try parse_names(arena, values);
         try invariants.append(arena, .{
             .loop = try parse_number(loop),
-            .values = try parse_names(arena, values),
+            .values = names,
+            .legal = try legal.parse(arena, legal_text, names.len),
             .modifies = try parse_names(arena, modifies),
             .decreases = try parse_decreases(decreases),
         });
@@ -346,7 +352,7 @@ test "parse reads the loop invariants of a proof" {
     defer arena_state.deinit();
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
-        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants=0/index,n,total//;2/a/out,rest/0;1/b//3 namespace=\nproof_b unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants= namespace=\n"};
+        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants=0/index,n,total///,0:1,;2/a/out,rest/0/;1/b//3/0:2 namespace=\nproof_b unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants= namespace=\n"};
     ;
     const proofs = try parse(arena_state.allocator(), c_text);
     const invariants = proofs[0].loop_invariants;
@@ -355,6 +361,7 @@ test "parse reads the loop invariants of a proof" {
     try testing.expectEqual(3, invariants[0].values.len);
     try testing.expectEqualStrings("total", invariants[0].values[2]);
     try testing.expectEqual(0, invariants[0].modifies.len);
+    try testing.expectEqualDeep(&[_][]const legal.Range{ &.{}, &.{.{ .low = 0, .high = 1 }}, &.{} }, invariants[0].legal);
     try testing.expectEqual(2, invariants[1].loop);
     try testing.expectEqualStrings("a", invariants[1].values[0]);
     try testing.expectEqualStrings("rest", invariants[1].modifies[1]);
@@ -364,12 +371,12 @@ test "parse reads the loop invariants of a proof" {
     try testing.expectEqual(0, proofs[1].loop_invariants.len);
 }
 
-test "parse refuses a loop invariant without its four parts" {
+test "parse refuses a loop invariant without its five parts" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
-        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a invariants=0/index/\n"};
+        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a invariants=0/index//\n"};
     ;
     try testing.expectError(error.ManifestMalformed, parse(arena_state.allocator(), c_text));
 }
@@ -378,12 +385,12 @@ test "parse refuses more loop invariants, names or fields than a proof may have"
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const at_limit = ("0/a//;" ** (loop_invariants_max - 1)) ++ "0/a//";
+    const at_limit = ("0/a///;" ** (loop_invariants_max - 1)) ++ "0/a///";
     try testing.expectEqual(loop_invariants_max, (try parse_invariants(arena, at_limit)).len);
-    try testing.expectError(error.ManifestMalformed, parse_invariants(arena, at_limit ++ ";0/a//"));
-    const widest = std.fmt.comptimePrint("0/a//{d}", .{decreases_fields_max});
+    try testing.expectError(error.ManifestMalformed, parse_invariants(arena, at_limit ++ ";0/a///"));
+    const widest = std.fmt.comptimePrint("0/a//{d}/", .{decreases_fields_max});
     try testing.expectEqual(decreases_fields_max, (try parse_invariants(arena, widest))[0].decreases);
-    const too_wide = std.fmt.comptimePrint("0/a//{d}", .{decreases_fields_max + 1});
+    const too_wide = std.fmt.comptimePrint("0/a//{d}/", .{decreases_fields_max + 1});
     try testing.expectError(error.ManifestMalformed, parse_invariants(arena, too_wide));
     const names = ("a," ** (names_max - 1)) ++ "a";
     try testing.expectEqual(names_max, (try parse_names(arena, names)).len);

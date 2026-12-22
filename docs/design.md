@@ -711,6 +711,11 @@ A loop invariant lets CBMC prove a loop for every count of passes (decision 21).
 - The contract's `assigns` holds each local that the loop writes, and
   `__CPROVER_object_whole(<value>.ptr)` for each slice of `.modifies`, or
   `__CPROVER_object_whole(<value>)` for each pointer. Its invariant is `<holds>(<values>) != 0`.
+- The invariant also holds the legal values of each value whose C type has more bits than its Zig
+  type: a `bool`, an enum, and an integer of an odd width up to 64 bits (decision 62). The library
+  writes them in the manifest as ranges, such as `0:1` for a `bool`, and the driver adds `&& ((t1 >=
+  0LL && t1 <= 1LL))`. CBMC frees each bit of a local that the loop writes. In a spike, a `bool`
+  then held a byte that was neither 0 nor 1.
 - A contract with a `.decreases` has `decreases`: `<decreases>(<values>)` for an unsigned integer,
   and `<decreases>(<values>).f0, <decreases>(<values>).f1` and on for a tuple. CBMC compares two
   lists of values field by field, from the first, and checks that each pass lowers the list. It

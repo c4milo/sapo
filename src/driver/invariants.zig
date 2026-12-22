@@ -10,6 +10,7 @@ const c_text = @import("c_text.zig");
 const loops = @import("loops.zig");
 const purity = @import("purity.zig");
 const invariants_decreases = @import("invariants_decreases.zig");
+const legal = @import("legal.zig");
 const stubs = @import("stubs.zig");
 const manifest = @import("manifest.zig");
 const Locator = @import("locate.zig").Locator;
@@ -27,7 +28,8 @@ pub const Contract = struct {
     holds: []const u8,
     /// The loop's number in CBMC's goto program.
     goto_id: u32,
-    /// The C expression of the invariant: `<holds>(t1, a0, t0) != 0`.
+    /// The C expression of the invariant: `<holds>(t1, a0, t0) != 0`, then the legal values of each
+    /// value that C keeps in more bits than its Zig type has (decision 62).
     invariant: []const u8,
     /// The places that the loop may write, joined by commas: the locals it writes, and the
     /// memory of `.modifies`.
@@ -119,6 +121,7 @@ const Builder = struct {
         const holds_parameters = try builder.check_holds(holds_name, invariant.values.len);
         var symbols: Symbols = .{ .arena = builder.arena, .function = function_name };
         var arguments: std.ArrayList(u8) = .empty;
+        var values_are_legal: []const u8 = "";
         for (invariant.values, holds_parameters, 0..) |name, parameter, position| {
             const place = try builder.lookup(name);
             if (!std.mem.eql(u8, place.type_name, parameter.type_name)) {
@@ -130,6 +133,9 @@ const Builder = struct {
             if (position > 0) try arguments.appendSlice(builder.arena, ", ");
             try arguments.appendSlice(builder.arena, place.c_name);
             try symbols.add(place);
+            if (position >= invariant.legal.len) continue;
+            const clause = try legal.clause(builder.arena, place.c_name, invariant.legal[position]);
+            values_are_legal = try std.mem.concat(builder.arena, u8, &.{ values_are_legal, clause });
         }
         const assigns = try builder.assigns_of(invariant.modifies, &symbols);
         const decreases = if (invariant.decreases) |fields| try builder.decreases_of(fields, arguments.items) else null;
@@ -137,7 +143,7 @@ const Builder = struct {
             .function = function_name,
             .holds = holds_name,
             .goto_id = builder.loop.goto_id,
-            .invariant = try std.fmt.allocPrint(builder.arena, "{s}({s}) != 0", .{ holds_name, arguments.items }),
+            .invariant = try std.fmt.allocPrint(builder.arena, "{s}({s}) != 0{s}", .{ holds_name, arguments.items, values_are_legal }),
             .assigns = assigns,
             .symbol_map = symbols.text.items,
             .targets = @intCast(builder.written.len + invariant.modifies.len),
@@ -331,17 +337,26 @@ const count_c =
     \\}
 ;
 
-/// The contracts of `count_c` for one invariant of proof_a, with `values` and `modifies`.
-fn contracts_of(arena: Allocator, text: []const u8, values: []const []const u8, modifies: []const []const u8, refusal: *[]const u8) ![]const Contract {
+/// The contracts of `text` for one invariant of proof_a.
+fn contracts_of(arena: Allocator, text: []const u8, invariant: manifest.LoopInvariant, refusal: *[]const u8) ![]const Contract {
     var locator: Locator = try .init(arena, testing.io, &.{});
-    const proof: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false, .loop_invariants = &.{
-        .{ .loop = 0, .values = values, .modifies = modifies },
-    } };
+    const proof: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false, .loop_invariants = &.{invariant} };
     return of_proof(arena, text, &locator, proof, refusal);
 }
 
 test {
     _ = invariants_decreases;
+    _ = legal;
+}
+
+test "of_proof adds the legal values of each value to the invariant" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var refusal: []const u8 = "";
+    const values_are_legal: []const []const legal.Range = &.{ &.{}, &.{.{ .low = 0, .high = 1 }}, &.{.{ .low = -1, .high = 4 }} };
+    const contracts = try contracts_of(arena, count_c, .{ .loop = 0, .values = &.{ "index", "index", "total" }, .modifies = &.{}, .legal = values_are_legal }, &refusal);
+    try testing.expectEqualStrings("p_holds__345(t1, t1, t0) != 0 && ((t1 >= 0LL && t1 <= 1LL)) && ((t0 >= -1LL && t0 <= 4LL))", contracts[0].invariant);
 }
 
 test "of_proof makes the contract of a loop from its invariant" {
@@ -349,7 +364,7 @@ test "of_proof makes the contract of a loop from its invariant" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var refusal: []const u8 = "";
-    const contracts = try contracts_of(arena, count_c, &.{ "index", "index", "total" }, &.{}, &refusal);
+    const contracts = try contracts_of(arena, count_c, .{ .loop = 0, .values = &.{ "index", "index", "total" }, .modifies = &.{} }, &refusal);
     try testing.expectEqual(1, contracts.len);
     const contract = contracts[0];
     try testing.expectEqualStrings("p_count__341", contract.function);
@@ -368,7 +383,7 @@ test "of_proof adds the whole object of each slice and pointer of .modifies" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     var refusal: []const u8 = "";
-    const contracts = try contracts_of(arena_state.allocator(), count_c, &.{ "index", "index", "total" }, &.{ "bytes", "cursor" }, &refusal);
+    const contracts = try contracts_of(arena_state.allocator(), count_c, .{ .loop = 0, .values = &.{ "index", "index", "total" }, .modifies = &.{ "bytes", "cursor" } }, &refusal);
     try testing.expectEqualStrings(
         "t2, t6, t0, t7, t1, __CPROVER_object_whole(t10.ptr), __CPROVER_object_whole(t11)",
         contracts[0].assigns,
@@ -409,7 +424,7 @@ test "of_proof refuses a const whose C local the loop reuses" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     var refusal: []const u8 = "";
-    try testing.expectError(error.InvariantRefused, contracts_of(arena_state.allocator(), reused_c, &.{ "index", "start" }, &.{}, &refusal));
+    try testing.expectError(error.InvariantRefused, contracts_of(arena_state.allocator(), reused_c, .{ .loop = 0, .values = &.{ "index", "start" }, .modifies = &.{} }, &refusal));
     try testing.expectEqualStrings("proof proof_a: loop invariant 0: the loop reuses the C local of the const start; make it a parameter, or copy it to a var", refusal);
 }
 
@@ -418,15 +433,15 @@ test "of_proof refuses each invariant that it cannot make into a contract" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var refusal: []const u8 = "";
-    try testing.expectError(error.InvariantRefused, contracts_of(arena, count_c, &.{ "index", "n", "total" }, &.{}, &refusal));
+    try testing.expectError(error.InvariantRefused, contracts_of(arena, count_c, .{ .loop = 0, .values = &.{ "index", "n", "total" }, .modifies = &.{} }, &refusal));
     try testing.expectEqualStrings("proof proof_a: loop invariant 0: n is no parameter of p_count__341, and no var or const that it declares before the loop", refusal);
-    try testing.expectError(error.InvariantRefused, contracts_of(arena, count_c, &.{ "total", "index", "total" }, &.{}, &refusal));
+    try testing.expectError(error.InvariantRefused, contracts_of(arena, count_c, .{ .loop = 0, .values = &.{ "total", "index", "total" }, .modifies = &.{} }, &refusal));
     try testing.expectEqualStrings("proof proof_a: loop invariant 0: total is uint64_t in the C, and holds takes uint32_t there", refusal);
-    try testing.expectError(error.InvariantRefused, contracts_of(arena, count_c, &.{ "index", "index" }, &.{}, &refusal));
-    try testing.expectError(error.InvariantRefused, contracts_of(arena, count_c, &.{ "index", "index", "total" }, &.{"index"}, &refusal));
+    try testing.expectError(error.InvariantRefused, contracts_of(arena, count_c, .{ .loop = 0, .values = &.{ "index", "index" }, .modifies = &.{} }, &refusal));
+    try testing.expectError(error.InvariantRefused, contracts_of(arena, count_c, .{ .loop = 0, .values = &.{ "index", "index", "total" }, .modifies = &.{"index"} }, &refusal));
     try testing.expectEqualStrings("proof proof_a: loop invariant 0: .modifies names index, which is no slice and no pointer", refusal);
     const impure = try std.mem.replaceOwned(u8, arena, count_c, " t0 = a0 <= a1;", " lib_count__12 = a0;");
-    try testing.expectError(error.InvariantRefused, contracts_of(arena, impure, &.{ "index", "index", "total" }, &.{}, &refusal));
+    try testing.expectError(error.InvariantRefused, contracts_of(arena, impure, .{ .loop = 0, .values = &.{ "index", "index", "total" }, .modifies = &.{} }, &refusal));
     try testing.expectEqualStrings("proof proof_a: loop invariant 0: holds writes memory other than its own locals in p_holds__345: lib_count__12 = a0", refusal);
 }
 

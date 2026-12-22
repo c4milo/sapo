@@ -1309,6 +1309,12 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
 - `.loop` names the loop: 0 for the first loop of the function in the source, 1 for the next.
 - `.values` names parameters of the function, and each `var` and `const` that it declares before
   the loop.
+- After the loop, each `bool`, enum and integer of an odd width that `.values` names holds a value
+  of its type, and `holds` need not say so
+  ([`examples/loop_invariant.zig`](../examples/loop_invariant.zig), `proof_light_has_a_name`). C
+  keeps these types in more bits than Zig does. So name each one that the loop writes. One that
+  `.values` does not name can hold bits that are no value, such as a `bool` that is neither true
+  nor false.
 - `.modifies` names each slice or pointer whose memory the loop writes. The loop may write only
   its own locals and that memory. Each other write fails as `[modifies]`.
 - `holds` may write only its own locals. sapo checks its C, and stops with exit status 2 when it
