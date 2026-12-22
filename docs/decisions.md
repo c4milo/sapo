@@ -3769,7 +3769,8 @@ Two choices of the build that the proposal did not hold:
 
 ## 62. Gaps that connect-zig showed (2026-12-22)
 
-**owner**: this entry is a proposal. Nothing of it is built.
+**Ruled** on 2026-12-22. The owner took the proposed answer to each of the four questions below.
+Nothing of it is built yet.
 
 On 2026-12-22, sapo ran on connect-zig at the commit `9bb5b17`: on its `protobuf` module, the
 runtime of protocol buffers, and on its `connect` module, the core of the RPC protocols. A scratch
@@ -3783,7 +3784,7 @@ connect-zig.
 - The sets skipped 49 functions. 27 of them take an argument of a type that sapo makes no value of.
 
 One failure was sapo's own. CBMC gave a `bool` of `sapo.any` any byte, and not only 0 and 1, so a
-proof of right code failed. The commit `0833442` fixes it. These gaps remain:
+proof of right code failed. The commit `a4fb6a0` fixes it. These gaps remain:
 
 - **A loop invariant frees a `bool` or an enum to a value that the type does not have.** After the
   loop, a `bool` was neither true nor false, and a `switch` on an enum failed at
