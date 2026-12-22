@@ -51,6 +51,9 @@ pub const AutomaticOptions = struct {
     /// Whether a read of undefined memory fails each proof, as `sapo.Options.undefined_reads`
     /// sets it (decision 58).
     undefined_reads: ?bool = null,
+    /// The most items of each copy of a slice in each proof, as `sapo.Options.copy_len_max` sets
+    /// it (decision 65).
+    copy_len_max: ?u32 = null,
     /// The types that each `comptime` type parameter and each `anytype` parameter of a generic
     /// function takes, one instance for each choice (decision 34).
     types: []const type = &.{u8},

@@ -321,6 +321,8 @@ test {
     _ = main_arguments;
     _ = main_programs;
     _ = @import("pointer_order.zig");
+    _ = @import("copies.zig");
+    _ = @import("report_check.zig");
     _ = @import("rewrite_floats.zig");
     _ = @import("rewrite_memset.zig");
     _ = @import("rewrite_prelude.zig");

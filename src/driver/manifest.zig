@@ -19,6 +19,8 @@ pub const Proof = struct {
     /// Whether a read of undefined memory fails the proof, or null for the driver's choice
     /// (decision 58). The driver sets it to true or false before it rewrites the C.
     undefined_reads: ?bool = null,
+    /// The most items of each copy of a slice, or null for CBMC's own `memcpy` (decision 65).
+    copy_len_max: ?u32 = null,
     /// The solver the proof chose, or null for the driver's.
     solver: ?Solver = null,
     /// The MiB of memory the proof's run of CBMC may hold, or null for the driver's `--memory`.
@@ -180,6 +182,8 @@ fn parse_field(arena: Allocator, proof: *Proof, field: []const u8) Error!void {
 fn parse_other_field(arena: Allocator, proof: *Proof, field: []const u8) Error!void {
     if (value_of(field, "memory_mib=")) |value| {
         proof.memory_mib = try parse_optional_number(value);
+    } else if (value_of(field, "copy_len_max=")) |value| {
+        proof.copy_len_max = try parse_number(value);
     } else if (value_of(field, "object_bits=")) |value| {
         proof.object_bits = try parse_optional_number(value);
     } else if (value_of(field, "solver=")) |value| {
@@ -317,7 +321,7 @@ test "parse reads each proof and its options" {
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
         \\zig_extern struct arr_71_u8_5596 const sapo_manifest;
-        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false reach_checks=false paths=true undefined_reads=true solver=cadical memory_mib=512 object_bits=10 stubs=2 contract=3 namespace=\nproof_b unwind=null should_fail=true solver=null memory_mib=null stubs=0 contract=null namespace=proofs\n"};
+        \\struct arr_71_u8_5596 const root_sapo_manifest__215 = {"proof_a unwind=9 should_fail=false reach_checks=false paths=true undefined_reads=true copy_len_max=8 solver=cadical memory_mib=512 object_bits=10 stubs=2 contract=3 namespace=\nproof_b unwind=null should_fail=true solver=null memory_mib=null stubs=0 contract=null namespace=proofs\n"};
     ;
     const proofs = try parse(arena_state.allocator(), c_text);
     try testing.expectEqual(2, proofs.len);
@@ -332,6 +336,8 @@ test "parse reads each proof and its options" {
     try testing.expect(!proofs[1].paths);
     try testing.expectEqual(true, proofs[0].undefined_reads);
     try testing.expectEqual(null, proofs[1].undefined_reads);
+    try testing.expectEqual(8, proofs[0].copy_len_max.?);
+    try testing.expectEqual(null, proofs[1].copy_len_max);
     try testing.expectEqual(.cadical, proofs[0].solver.?);
     try testing.expectEqual(null, proofs[1].solver);
     try testing.expectEqual(512, proofs[0].memory_mib.?);

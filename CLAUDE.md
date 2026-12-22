@@ -80,7 +80,8 @@ does not compile counts as neither.
 ## Layout
 
 - `src/sapo.zig`: the library a proof imports. `sapo_replay.zig` replays a failure natively,
-  `sapo_proofs.zig` writes the manifest and exports the proofs, `sapo_contract.zig` holds
+  `sapo_proofs.zig` writes the manifest and exports the proofs, `sapo_options.zig` refuses the options
+  that a proof cannot have, `sapo_contract.zig` holds
   contracts, `sapo_contract_spec.zig` checks the spec of a contract, `sapo_contract_stub.zig` holds stubs and the stubs of private functions, `sapo_invariant.zig` holds loop invariants and their `.decreases`, `sapo_check.zig` names the C symbol of a
   check, `sapo_allocator.zig` holds `sapo.allocator`, `sapo_automatic.zig` makes the
   automatic proofs of a module's public functions, `sapo_automatic_walk.zig` finds those
@@ -100,7 +101,8 @@ does not compile counts as neither.
 - `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
   compiles each one and expects the error that `build.zig` names. `sapo_refused_test_private.zig`
   holds the files of `sapo.private`, which read the opened module of `examples/private_import/`,
-  and `sapo_refused_test_spec.zig` the files whose spec of a contract sapo refuses.
+  `sapo_refused_test_spec.zig` the files whose spec of a contract sapo refuses, and
+  `sapo_refused_test_options.zig` those whose options sapo refuses.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
   proofs, and exports each proof as `sapo_<name>`.
 - `src/driver/`: the driver. `main.zig` runs the steps of a verify, `main_arguments.zig` reads the
@@ -131,7 +133,9 @@ does not compile counts as neither.
   `undefined_fill.zig` puts it into the loop of a `@memset` of items wider than a byte,
   `undefined_conditional.zig` finds the condition of a read in an arm, `undefined_place.zig` reads the
   places of a statement, `undefined_literal.zig` judges each constant, `undefined_types.zig` reads the
-  structs, `c_text_marks.zig` reads a line of the C without these pieces,
+  structs, `memory_call.zig` reads a `memset`, a `memcpy` or a `memmove`, `copies.zig` puts a
+  copy of each item before each copy of a slice (decision 65), `c_text_marks.zig` reads a line of the C without
+  these pieces,
   `c_text.zig` reads functions and statements from the C, `loops.zig` finds a function's loops
   and the locals they write, `purity.zig` checks that `holds` and `.decreases` write only their own locals, `invariants.zig` makes the loop contracts,
   `invariants_decreases.zig` writes the expression of a `.decreases`, and

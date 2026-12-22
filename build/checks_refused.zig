@@ -21,6 +21,8 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "contract_extern", .error_text = "sapo.Contract: a contract states a function with Zig's calling convention" },
     .{ .name = "undefined_invariants", .error_text = "sapo: proof proof_a sets .undefined_reads and has loop invariants or a contract; CBMC's contracts keep no marks of undefined bytes" },
     .{ .name = "undefined_contract", .error_text = "sapo: proof proof_a sets .undefined_reads and has loop invariants or a contract; CBMC's contracts keep no marks of undefined bytes" },
+    .{ .name = "copy_len_zero", .error_text = "sapo: proof proof_a sets .copy_len_max to 0; give it 1 to 4096, or null" },
+    .{ .name = "copy_len_large", .error_text = "sapo: proof proof_a sets .copy_len_max to 4097; give it 1 to 4096, or null" },
     .{ .name = "object_bits_zero", .error_text = "sapo: proof proof_a sets .object_bits to 0; CBMC takes 1 to 63" },
     .{ .name = "invariants_many", .error_text = "sapo: proof proof_a has more than 16 loop invariants" },
     .{ .name = "invariant_values", .error_text = "sapo: the holds of a loop invariant takes 2 values, and .values names 3" },

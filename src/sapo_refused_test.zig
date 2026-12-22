@@ -5,14 +5,17 @@ const sapo = @import("sapo");
 const case = @import("refused").case;
 
 comptime {
-    const holder = if (@hasDecl(cases, case)) cases else if (@hasDecl(spec_cases, case)) spec_cases else private_cases;
-    _ = sapo.manifest(@field(holder, case));
+    for ([_]type{ cases, private_cases, spec_cases, option_cases }) |holder| {
+        if (@hasDecl(holder, case)) _ = sapo.manifest(@field(holder, case));
+    }
 }
 
 /// The cases of `sapo.private` (decision 51), in a file of their own.
 const private_cases = @import("sapo_refused_test_private.zig").cases;
 /// The cases of the spec of a contract (decisions 22 and 56), in a file of their own.
 const spec_cases = @import("sapo_refused_test_spec.zig").cases;
+/// The cases of an option's limits (decisions 58 and 65), in a file of their own.
+const option_cases = @import("sapo_refused_test_options.zig").cases;
 
 fn twice(value: u8) u8 {
     return value *% 2;
@@ -133,11 +136,6 @@ const length_contract = sapo.Contract(Contracted.length, struct {
 });
 
 const cases = struct {
-    pub const memory_zero = struct {
-        pub fn proof_a() void {}
-        pub const proof_a_options: sapo.Options = .{ .memory_mib = 0 };
-    };
-
     pub const proofs_and_file = struct {
         pub fn proof_a() void {}
         pub const proofs = struct {
@@ -200,21 +198,6 @@ const cases = struct {
         };
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.Contract(twice_c, Spec).stub} };
-    };
-
-    pub const undefined_invariants = struct {
-        pub fn proof_a() void {}
-        pub const proof_a_options: sapo.Options = .{ .undefined_reads = true, .loop_invariants = &.{count_invariant} };
-    };
-
-    pub const undefined_contract = struct {
-        pub fn proof_a() void {}
-        pub const proof_a_options: sapo.Options = .{ .undefined_reads = true, .contract = twice_contract.checked };
-    };
-
-    pub const object_bits_zero = struct {
-        pub fn proof_a() void {}
-        pub const proof_a_options: sapo.Options = .{ .object_bits = 0 };
     };
 
     pub const invariants_many = struct {

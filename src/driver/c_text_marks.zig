@@ -1,23 +1,30 @@
-//! The C of the marks of undefined bytes on a statement's line, which a reader of a function's
-//! statements leaves out (decision 58). It is a piece of `c_text.zig`.
+//! The C that the rewrite adds to a statement's line under a macro of some proofs, which a reader
+//! of a function's statements leaves out: the marks of undefined bytes (decision 58), and a copy
+//! that runs in place of a `memcpy` (decision 65). It is a piece of `c_text.zig`.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 /// The macro around the C of the marks of undefined bytes (decision 58).
 pub const marks_macro = "SAPO_UNDEFINED";
+/// The macro around the C that copies in place of the statement after it (decision 65).
+pub const copy_macro = "SAPO_COPY";
 
-/// `line` without the C of the marks of undefined bytes, which the rewrite writes inside
-/// `SAPO_UNDEFINED(...)` on the line of a statement (decision 58). A check of a loop or a
-/// contract reads the statement alone.
+/// `line` without the C that the rewrite writes inside `SAPO_UNDEFINED(...)` or `SAPO_COPY(...)`
+/// on the line of a statement. A check of a loop or a contract reads the statement alone.
 pub fn without_marks(arena: Allocator, line: []const u8) Allocator.Error![]const u8 {
-    const opening = marks_macro ++ "(";
+    return without(arena, try without(arena, line, marks_macro), copy_macro);
+}
+
+/// `line` without each piece that is an argument of `macro`.
+fn without(arena: Allocator, line: []const u8, comptime macro: []const u8) Allocator.Error![]const u8 {
+    const opening = macro ++ "(";
     if (std.mem.indexOf(u8, line, opening) == null) return line;
     var text: std.ArrayList(u8) = .empty;
     var index: usize = 0;
     while (std.mem.indexOfPos(u8, line, index, opening)) |at| {
         try text.appendSlice(arena, line[index..at]);
-        const close = closing_parenthesis(line, at + marks_macro.len) orelse return line;
+        const close = closing_parenthesis(line, at + macro.len) orelse return line;
         index = close + 1;
         if (index < line.len and line[index] == ' ') index += 1;
     }
