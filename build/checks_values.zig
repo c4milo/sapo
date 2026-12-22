@@ -18,6 +18,7 @@ pub const enum_values = [_][]const u8{
 pub const report_text = [_][]const u8{
     "examples/report_text.zig:15:27: note: [integer_overflow] integer overflow\n",
     "    in index_after at examples/report_text.zig:15\n    in proof_index_after_any_index at examples/report_text.zig:25\n",
+    "examples/report_text.zig:34:16: note: [assert] a record starts with \\x1e, and not with \\xff\n",
 };
 
 pub const backend_branches = [_][]const u8{

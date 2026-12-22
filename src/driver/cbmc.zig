@@ -235,12 +235,7 @@ pub fn outcome_of(arena: Allocator, result: cbmc_process.Result, options: Option
         error.OutOfMemory => return error.OutOfMemory,
         else => Outcome{ .properties = &.{}, .errors = &.{}, .complete = false },
     };
-    if (!outcome.complete and result.stderr.len > 0) {
-        var errors: std.ArrayList([]const u8) = .empty;
-        try errors.appendSlice(arena, outcome.errors);
-        try errors.append(arena, result.stderr);
-        outcome.errors = errors.items;
-    }
+    if (!outcome.complete) outcome.errors = try limits.with_reason(arena, outcome.errors, result.stderr);
     outcome.peak_bytes = result.peak_bytes;
     return outcome;
 }
@@ -462,6 +457,13 @@ test "parse reads sapo's checks, CBMC's own checks and the trace of a failure" {
     const dereference = outcome.properties[1];
     try testing.expectEqualStrings("pointer_dereference", dereference.check);
     try testing.expectEqualStrings("dereference failure: pointer NULL in *res", dereference.message);
+}
+
+test "outcome_of says so when it cannot read the report" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const outcome = try outcome_of(arena_state.allocator(), .{ .ending = .exited, .stdout = "[{", .peak_bytes = 0 }, .{ .program = "", .preprocessor = "", .c_path = "", .zig_lib = "", .entry = "", .features = .{} });
+    try testing.expectEqualDeep(&[_][]const u8{limits.no_report_message}, outcome.errors);
 }
 
 test "class_of reads the class of a property id" {

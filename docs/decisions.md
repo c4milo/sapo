@@ -3721,7 +3721,9 @@ The proposal:
   flow, from the proof to the check.
 - A check with no column, such as one of CBMC's own, gets column 1. The end is the end of the line.
 - The category is `sapo/<proof file>.<architecture>/`, so a folder of files uploads as it is.
-- A byte of a message that is not UTF-8 becomes U+FFFD, since JSON holds UTF-8 alone.
+- A byte of a message that is not UTF-8 becomes U+FFFD, since JSON holds UTF-8 alone. Since
+  2026-12-22 the driver reads such a byte of CBMC's report as text, `\xff`, and the file holds that
+  text (design §7).
 - The guide shows the step of a workflow that uploads the folder, also after a proof fails.
 
 The questions:

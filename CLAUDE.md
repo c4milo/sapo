@@ -162,7 +162,7 @@ does not compile counts as neither.
   private function of another file, with the module `examples/private_stub_lines.zig`, `examples/architecture.zig` shows a proof
   whose result depends on the architecture, `examples/memory.zig` shows proofs over an
   allocator of `std`, `examples/allocator.zig` shows proofs over `sapo.allocator`,
-  `examples/report_text.zig` shows the report of a long name,
+  `examples/report_text.zig` shows a long name and a message with bytes that are no text,
   `examples/coverage.zig` shows line coverage, `examples/std_unicode.zig` shows proofs of
   `std`, `examples/automatic.zig` shows automatic proofs of `examples/automatic_bytes.zig`,
   `examples/type_values.zig` shows the types of `examples/type_values_ranges.zig`, which state

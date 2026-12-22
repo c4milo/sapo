@@ -75,6 +75,16 @@ pub fn memory_text(arena: Allocator, memory_mib: u32, paths: bool) Allocator.Err
     return std.mem.concat(arena, u8, &.{ text, memory_paths_hint });
 }
 
+/// Why a run gave no result, when CBMC wrote no error that says it.
+pub const no_report_message = "CBMC ended with no report that sapo can read";
+
+/// `errors`, the errors of a run with no result, and `stderr`, what CBMC wrote beside its report. A
+/// run with neither gives `no_report_message`, so each run with no result has a reason.
+pub fn with_reason(arena: Allocator, errors: []const []const u8, stderr: []const u8) Allocator.Error![]const []const u8 {
+    if (stderr.len == 0 and errors.len > 0) return errors;
+    return std.mem.concat(arena, []const u8, &.{ errors, &.{if (stderr.len > 0) stderr else no_report_message} });
+}
+
 const testing = std.testing;
 
 test "object_bits_of takes the proof's bits, then the driver's, then the default of its kind" {
@@ -113,4 +123,13 @@ test "memory_text names .paths for a proof that checks every path in one formula
     const arena = arena_state.allocator();
     try testing.expectEqualStrings("stopped at the memory limit of 512 MiB: give each loop a smaller .unwind, or set a larger .memory_mib or --memory, or set .paths = true to check each path apart", try memory_text(arena, 512, false));
     try testing.expectEqualStrings("stopped at the memory limit of 512 MiB: give each loop a smaller .unwind, or set a larger .memory_mib or --memory", try memory_text(arena, 512, true));
+}
+
+test "with_reason gives each run with no result a reason" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try testing.expectEqualDeep(&[_][]const u8{no_report_message}, try with_reason(arena, &.{}, ""));
+    try testing.expectEqualDeep(&[_][]const u8{"parse error"}, try with_reason(arena, &.{"parse error"}, ""));
+    try testing.expectEqualDeep(&[_][]const u8{ "parse error", "killed" }, try with_reason(arena, &.{"parse error"}, "killed"));
 }

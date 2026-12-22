@@ -538,7 +538,11 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - `--drop-unused-functions` removes the functions that the proof cannot call, so their properties
   are not in the report.
 - The driver reads CBMC's JSON with stdx's json decoder, into a tree of values with no recursion
-  (decision 17). A report that the decoder refuses, or that CBMC cut short, gives no verdict.
+  (decision 17). A report that the decoder refuses, or that CBMC cut short, gives no verdict, and
+  the report says so.
+- CBMC copies the bytes of a check's message into its JSON as they are. JSON takes no control byte
+  in a string, and no byte that is not UTF-8. So the driver reads such a byte as the text that Zig
+  writes for it, `\x1e` or `\xff`.
 - The driver reads each property's status and its trace. The inputs are the return values of the
   `sapo_nondet_` functions in the trace, at the Zig line of their call. An input of
   `sapo.allocator` is at the line of the allocator's caller (§5). The report joins the
