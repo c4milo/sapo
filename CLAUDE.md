@@ -116,7 +116,7 @@ does not compile counts as neither.
   `refusals_compile.zig` runs the compiles within the limits of a run, `open.zig` runs
   `sapo open`, which writes the copy of a module's folder that `sapo.private` reads,
   `open_text.zig` writes the accessor of each file of the copy and the index of the root file,
-  `locate.zig` finds the Zig function of a C function, `lines.zig` maps a C line to a Zig line,
+  `locate.zig` finds the Zig function of a C function, `locate_cut.zig` finds it for a name that the C cuts, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
   jumps, `stubs_private.zig` finds the original of a stub of a private function by its path, `stubs_extern.zig` gives each extern original of a stub a definition with its jump, `fills.zig` names the loops of sapo's fills for `--unwindset`, `rewrite.zig` writes the C that CBMC reads, `rewrite_prelude.zig` gives the bodies of its prelude, `rewrite_memset.zig` puts the `memset` of a slice under an `if`, `rewrite_contract.zig` writes the dispatcher of each function under a contract, `rewrite_floats.zig` gives the conversions
   between integers and floats, the casts between float types and `tan` their bodies,
@@ -162,6 +162,7 @@ does not compile counts as neither.
   private function of another file, with the module `examples/private_stub_lines.zig`, `examples/architecture.zig` shows a proof
   whose result depends on the architecture, `examples/memory.zig` shows proofs over an
   allocator of `std`, `examples/allocator.zig` shows proofs over `sapo.allocator`,
+  `examples/report_text.zig` shows the report of a long name,
   `examples/coverage.zig` shows line coverage, `examples/std_unicode.zig` shows proofs of
   `std`, `examples/automatic.zig` shows automatic proofs of `examples/automatic_bytes.zig`,
   `examples/type_values.zig` shows the types of `examples/type_values_ranges.zig`, which state

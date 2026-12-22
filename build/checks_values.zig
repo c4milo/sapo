@@ -15,6 +15,11 @@ pub const enum_values = [_][]const u8{
     "examples/enum_values.zig:86:27: note: [invalid_error_code] invalid error code\n    input u8 = 1 (0x1) at ",
 };
 
+pub const report_text = [_][]const u8{
+    "examples/report_text.zig:15:27: note: [integer_overflow] integer overflow\n",
+    "    in index_after at examples/report_text.zig:15\n    in proof_index_after_any_index at examples/report_text.zig:25\n",
+};
+
 pub const backend_branches = [_][]const u8{
     "examples/backend.zig:23:12: note: [invalid_enum_value] invalid enum value\n    input u8 = ",
     "examples/backend.zig:36:28: note: [invalid_enum_value] invalid enum value\n    input u8 = ",

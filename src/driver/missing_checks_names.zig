@@ -7,7 +7,7 @@ const locate = @import("locate.zig");
 
 /// The most bytes of a Zig name that the C backend puts in the name of a function. It cuts the name
 /// and then writes a byte that C refuses as three, so the C name can be longer.
-const c_name_len_max = 100;
+pub const c_name_len_max = 100;
 
 /// The functions of the IR.
 pub const Functions = struct {
