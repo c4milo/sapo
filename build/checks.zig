@@ -8,6 +8,7 @@ const std = @import("std");
 pub const refused_cases = @import("checks_refused.zig").refused_cases;
 
 const checks_replays = @import("checks_replays.zig");
+const checks_sarif = @import("checks_sarif.zig");
 const excerpts = @import("checks_excerpts.zig");
 
 /// An example file: the count of its proofs, and the line that the report writes for each failure
@@ -23,6 +24,8 @@ pub const CheckedExample = struct {
     private_imports: []const []const u8 = &.{},
     /// The lines of coverage that the report writes. A file with some runs with `.coverage`.
     coverage: []const []const u8 = &.{},
+    /// Texts of the SARIF file that the run writes (decision 61). A file with some runs with `.sarif`.
+    sarif: []const []const u8 = &.{},
     /// The proofs that do not give the result they expect, which make the run exit with 1. An
     /// automatic proof has no `.should_fail` to give its failure, and a vacuous proof fails
     /// whatever `.should_fail` says.
@@ -221,6 +224,7 @@ pub const feature_examples = [_]CheckedExample{
     // (decision 31).
     .{
         .file = "examples/automatic.zig",
+        .sarif = &checks_sarif.automatic,
         .proofs = 7,
         .failed = 2,
         .failures = &.{
@@ -431,6 +435,7 @@ pub const feature_examples = [_]CheckedExample{
     // type gives, fail as vacuous. A proof that sets `.reach_checks = false` proves (decision 38).
     .{
         .file = "examples/vacuous.zig",
+        .sarif = &checks_sarif.vacuous,
         .proofs = 4,
         .failed = 2,
         .failures = &.{

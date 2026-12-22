@@ -254,6 +254,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [`sapo.allocator`](docs/guide.md#other-patterns) | Gives code an allocator whose each allocation can fail, and finds a leak, a double free and a read after a free. | main |
 | [Automatic proofs](docs/guide.md#automatic-proofs) | Proves each public function of a module from one declaration. | main |
 | [Line coverage](docs/guide.md#line-coverage) | Reports each line that no input reaches. | main |
+| [Alerts on GitHub](docs/guide.md#alerts-on-github) | Writes what fails the build to a SARIF file, which GitHub shows as alerts. | main |
 | [Types that state their values](docs/guide.md#types-that-state-their-values) | Lets a type state the rule of its values, and make them, for `sapo.any` and for automatic proofs. | main |
 | [Methods of a type](docs/guide.md#methods-of-a-type) | Proves each method of each type of a module that states a rule, from the set of the module. | main |
 | [Generic functions](docs/guide.md#generic-functions) | Proves each generic function of a module for each type of a list, and skips each instance that Zig refuses. | main |

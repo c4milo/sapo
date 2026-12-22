@@ -188,7 +188,25 @@ pub const Locator = struct {
         return null;
     }
 
-    fn source_of(locator: *Locator, path: []const u8) !?*Source {
+    /// The line of the declaration that `names` gives in the file `path`, such as `proofs` and
+    /// then `proof_a`: a function or a constant, each one after the first inside the one before it.
+    pub fn declaration_line(locator: *Locator, path: []const u8, names: []const []const u8) !?u32 {
+        const source = try locator.source_of(path) orelse return null;
+        const tree = &source.tree;
+        var containers: std.ArrayList(Ast.Node.Index) = .empty;
+        var node: ?Ast.Node.Index = null;
+        for (names) |name| {
+            const ident = try c_ident(locator.arena, name);
+            const member = try best_member(locator.arena, tree, if (node == null) null else containers.items, ident) orelse return null;
+            if (member.ident_len != ident.len) return null;
+            node = member.node;
+            containers.clearRetainingCapacity();
+            try direct_containers(locator.arena, tree, member.node, &containers);
+        }
+        return @intCast(tree.tokenLocation(0, tree.firstToken(node orelse return null)).line + 1);
+    }
+
+    pub fn source_of(locator: *Locator, path: []const u8) !?*Source {
         if (locator.sources.get(path)) |known| return known;
         const source = try load_source(locator.arena, locator.io, path);
         try locator.sources.put(locator.arena, path, source);

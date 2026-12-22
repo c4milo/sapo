@@ -146,7 +146,11 @@ does not compile counts as neither.
   `cbmc_process.zig` stops a run at its time and memory limits, `memory.zig` reads the memory of
   a run, `memory_slots.zig` locks the slots of memory that every driver shares, `coverage.zig`
   runs CBMC's mode of coverage on a proof, `report_coverage.zig` writes the lines that a proof
-  reaches and the LCOV file, `report.zig` writes the report, `report_inputs.zig` writes the inputs
+  reaches and the LCOV file, `report.zig` writes the report, `report_check.zig` says which checks it
+  writes and what it says of each one, `report_calls.zig` gives the calls that led to a failure,
+  `report_sarif.zig` makes the results of the SARIF file (decision 61), `report_sarif_place.zig` gives
+  the place of each one, `sarif_rules.zig` holds the rule of each check name, `sarif.zig` writes the
+  file, `output_file.zig` writes the LCOV and the SARIF file, `report_inputs.zig` writes the inputs
   of a failure, `report_composite.zig` writes each composite input as a Zig value,
   `report_values.zig` gives the text of the value of each input in its own type,
   `report_verdict.zig` gives each proof its verdict, `report_reach.zig` writes each

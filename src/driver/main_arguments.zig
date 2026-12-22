@@ -46,11 +46,15 @@ pub const usage =
     \\  --memory-total=<MiB>
     \\                      the memory that the runs of CBMC may hold at once (half of the
     \\                      machine's memory)
-    \\  --solver=<name>     the SAT solver of a proof that chooses none: minisat, cadical or
-    \\                      kissat (minisat)
+    \\  --solver=<name>     the solver of a proof that chooses none: minisat, cadical, kissat or z3
+    \\                      (minisat)
     \\  --jobs=<n>          the proofs CBMC proves at once (the number of CPUs)
     \\  --coverage=<file>   also give the lines that each proof reaches, and write them to this
     \\                      LCOV file: a second run of CBMC for each proof
+    \\  --sarif=<file>      also write each proof and check that fails the run to this SARIF file,
+    \\                      which GitHub shows as alerts
+    \\  --project=<dir>     the directory of the build, whose files a result of the SARIF file can
+    \\                      point to (default: the working directory)
     \\  --cache=<dir>       keep the result of each run of CBMC in this directory, and give a
     \\                      proof the result that it holds; add_proofs gives a directory in the
     \\                      project's Zig cache
@@ -82,6 +86,10 @@ pub const Arguments = struct {
     work: ?[]const u8 = null,
     /// The LCOV file of the lines that the proofs reach, or null for no coverage (decision 30).
     coverage_path: ?[]const u8 = null,
+    /// The SARIF file of what fails the run, or null for none (decision 61).
+    sarif_path: ?[]const u8 = null,
+    /// The directory of the build, whose files a SARIF result can point to.
+    project: []const u8 = ".",
     /// The directory of the cache of results, or null to keep none (decision 36).
     cache_directory: ?[]const u8 = null,
     /// Null when the arguments give none: each proof then takes the default of its kind.
@@ -167,6 +175,10 @@ fn parse_path(arguments: *Arguments, argument: []const u8) ArgumentError!void {
         arguments.work = value;
     } else if (value_of(argument, "--coverage=")) |value| {
         arguments.coverage_path = value;
+    } else if (value_of(argument, "--sarif=")) |value| {
+        arguments.sarif_path = value;
+    } else if (value_of(argument, "--project=")) |value| {
+        arguments.project = value;
     } else if (value_of(argument, "--cache=")) |value| {
         arguments.cache_directory = value;
     } else return parse_setting(arguments, argument);
@@ -303,6 +315,9 @@ test "parse_arguments refuses arguments without the C, Zig's lib or the memory s
     try testing.expectEqualStrings("z3", plain.z3_program);
     try testing.expectEqualStrings("zig", plain.zig_program);
     try testing.expectEqual(null, plain.coverage_path);
+    const alerted = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--sarif=out/p.sarif", "--project=/w" });
+    try testing.expectEqualStrings("out/p.sarif", alerted.sarif_path.?);
+    try testing.expectEqualStrings("/w", alerted.project);
     const covered = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--coverage=out/p.lcov" });
     try testing.expectEqualStrings("out/p.lcov", covered.coverage_path.?);
     try testing.expectEqual(null, plain.cache_directory);
