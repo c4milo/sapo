@@ -220,6 +220,10 @@
   writes the sentinel after them. `sapo.any_new_sentinel_slice` takes its memory from
   `sapo_new_memory`, as `sapo.any_new_slice` does. Each argument has a local of its own, so no two
   arguments of an automatic proof point into one object.
+- An argument that holds slices takes its value from `src/sapo_automatic_value.zig` (decision 62). A
+  slice of plain elements takes new memory. A slice whose elements hold slices points to a typed
+  array in the frame of the proof, since CBMC reads a pointer from new memory byte by byte. Those
+  arrays are a local of their own, apart from the arguments.
 
 ## 3. The C that Zig 0.16.0 writes
 
@@ -497,7 +501,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - A proof with `.unwind = n` adds `--unwind n --unwinding-assertions`. An unwinding assertion that
   fails reports `[unwind]` at the loop's line. It also adds `--unwindset` with the count of each
   loop of the remainder's bodies and one more, so `n` does not cut them (decision 45). The set also
-  gives each loop of a C function of `fill`, in `sapo_composite.zig`, a bound of 4,097. CBMC
+  gives each loop of a C function of `fill`, in `sapo_composite.zig` and in
+  `sapo_automatic_value.zig`, a bound of 4,097. CBMC
   numbers the loops of a function from 0, so `fills.zig` names them `<function>.<index>`. Each fill
   of sapo's then runs up to 4,096 passes, whatever `n` is (decision 53).
 - `sapo.forall` and `sapo.exists` hold no loop in the C (decision 59). Their function `each` is an
@@ -800,6 +805,8 @@ these checks prints no replay.
 - More loop passes than `.unwind` allows: the unwinding assertion fails instead.
 - A value that the `sapo_any` of its type does not make, or that its `sapo_invariant` refuses
   (decision 32).
+- A call of an automatic proof whose arguments share memory, or whose argument holds two slices of
+  one memory. Each pointer and each slice has memory of its own (decisions 31 and 62).
 - Threads, and a proof with an argument.
 - A fact of `sapo.forall` or `sapo.exists` past its `len_max`: a longer length fails the proof
   (decision 59).

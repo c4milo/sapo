@@ -3770,7 +3770,7 @@ Two choices of the build that the proposal did not hold:
 ## 62. Gaps that connect-zig showed (2026-12-22)
 
 **Ruled** on 2026-12-22. The owner took the proposed answer to each of the four questions below.
-Questions 1, 3 and 4 are built.
+All four are built.
 
 What the build does:
 
@@ -3779,6 +3779,25 @@ What the build does:
   `bool`, which the trial did not show: a `u5` could hold 200, and Zig removes `low <= 31` from
   `holds`. So its values are added too. An enum that is not exhaustive takes the values of its tag
   type. A type of more than 64 bits keeps any value.
+- For question 2, `src/sapo_automatic_value.zig` makes the arguments. Each struct, optional and slice
+  is a level, so `[]const Header` has 3. Structs that share one array in new memory cost too much:
+  CBMC joined their pointers from single bytes, and a proof of 2 headers passed 4 GiB. So only a
+  slice of plain elements takes new memory. A slice whose elements hold slices points to a typed
+  array in the frame of the proof.
+- 19 of the 27 functions that the trial's sets skipped for the type of an argument now take a proof.
+  With a limit of 12 s, 4 are PROVED: `find_header`, `origin_permitted`, `deadline_of_query` and
+  `selected`. With slices of up to 1 element, 90 s and an `.unwind` that covers each loop, 6 are.
+  The other 13 reach a limit of time or of memory.
+- One run ended some paths early, at the wrappers of decision 63 that the driver did not take yet.
+  In it, `write` of `error_json.zig` failed at checks of stdx's JSON writer. The function takes a
+  writer, whose fields hold the state of a text, and the set gives them states that the writer never
+  makes. The guide tells the user to state a rule, or to exclude such a function.
+- 8 of the 27 stay skipped. 5 take a type that holds a pointer to one item or to a function, and
+  one a type that holds an array of slices. 2 take a type of 5 levels, as `?RpcError`: an optional
+  of a struct of a slice of structs of slices.
+- A pointer or a slice of more alignment than its item, as `*align(16) u32`, stopped the compile of
+  the whole set. The set now skips the function, and the report names it.
+- The build breaks no function of the trial: each one that had a result before has the same one.
 - For question 3, the walk takes an enum as a type with a rule. A set over connect-zig's `code.zig`
   now gives the 5 proofs that the set over the enum gave. 3 passed, and 2 failed at the same
   asserts.
