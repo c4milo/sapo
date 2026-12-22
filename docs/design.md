@@ -512,6 +512,19 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   `sapo_automatic_value.zig`, a bound of 4,097. CBMC
   numbers the loops of a function from 0, so `fills.zig` names them `<function>.<index>`. Each fill
   of sapo's then runs up to 4,096 passes, whatever `n` is (decision 53).
+- With `.copy_len_max = n`, each `if (t1.len != 0) memcpy(...)` and `memmove` of the C gets a piece
+  before it, under the macro `SAPO_COPY` (`copies.zig`, decision 65). The macro is empty unless the
+  proof defines `SAPO_COPY_LEN_MAX`, so one C serves each proof of the file.
+  - The piece checks the length, the source, the target and that a `memcpy` does not overlap. Then it
+    calls `sapo_copy_slice_<i>` or `sapo_move_slice_<i>`. `<i>` is the index of the type of the items.
+  - Each function holds one statement for each of the `n` items, and no loop. The preprocessor writes
+    them from a macro for each bit of `n`. So `--unwind` does not bound a copy, and DFCC finds no loop
+    without a contract in it. DFCC of CBMC 6.11.0 takes the locals of such a loop for memory that the
+    contract of an outer loop does not name.
+  - In a proof with `.paths`, the function returns after the last item. In each other proof, a
+    statement holds an `if` around its item, since that gives CBMC the smaller formula.
+  - The report puts a check inside these functions at the line of the copy (`report_place.zig`), and
+    writes the first item that fails (`report_check.zig`).
 - `sapo.forall` and `sapo.exists` hold no loop in the C (decision 59). Their function `each` is an
   `inline for`, so Zig writes one call of the predicate for each index up to `len_max`. They need no
   bound, in `holds` too, where `--function-inline` gives a loop the name of `holds` (§10).

@@ -13,6 +13,7 @@ const Call = @import("sapo_automatic_generic.zig").Call;
 const Entry = sapo_automatic.Entry;
 const Marker = sapo_automatic.Marker;
 const sapo_automatic_contract = @import("sapo_automatic_contract.zig");
+const sapo_options = @import("sapo_options.zig");
 const contract_of = sapo_automatic_contract.of;
 const sapo_proofs = @import("sapo_proofs.zig");
 
@@ -42,12 +43,13 @@ pub fn manifest(comptime Proofs: type, comptime namespace: []const u8) []const u
             const Module = Set.sapo_automatic_module;
             const options = Set.sapo_automatic_options;
             sapo_automatic_contract.check_contracts(Module, options, Set.sapo_automatic_tables);
+            sapo_options.check_copy_len("the set " ++ set, options.copy_len_max);
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
             for (functions(Module, options, Set.sapo_automatic_tables)) |function| {
                 if (function.refused != null) continue;
                 const places_len: ?u32 = if (contract_of(Module, options, function.path)) |checked| checked.places_len else null;
-                text = text ++ std.fmt.comptimePrint("{s}{s} unwind={?d} should_fail=false reach_checks={} paths={} undefined_reads={?} solver={s} memory_mib={?d} object_bits={?d} stubs=0 invariants= contract={?d} namespace={s} automatic={s}/{s}\n", .{
-                    proof_prefix, function.name, options.unwind, options.reach_checks, options.paths, options.undefined_reads, solver, options.memory_mib, options.object_bits, places_len, namespace, set, function.path,
+                text = text ++ std.fmt.comptimePrint("{s}{s} unwind={?d} should_fail=false reach_checks={} paths={} undefined_reads={?} {s}solver={s} memory_mib={?d} object_bits={?d} stubs=0 invariants= contract={?d} namespace={s} automatic={s}/{s}\n", .{
+                    proof_prefix, function.name, options.unwind, options.reach_checks, options.paths, options.undefined_reads, sapo_options.copy_text(options.copy_len_max), solver, options.memory_mib, options.object_bits, places_len, namespace, set, function.path,
                 });
             }
         }
@@ -166,13 +168,13 @@ const Sample = struct {
 test "manifest writes a line for each proof of each set, and skipped one for each skip" {
     const Proofs = struct {
         pub var count: u32 = 0;
-        pub const sample = sapo_automatic.AutomaticWith(Sample, .{ .unwind = 4, .memory_mib = 512, .reach_checks = false, .paths = true }, .{});
+        pub const sample = sapo_automatic.AutomaticWith(Sample, .{ .unwind = 4, .memory_mib = 512, .reach_checks = false, .paths = true, .copy_len_max = 8 }, .{});
         // A second set skips a function of the first: a skip proves no name twice.
         pub const again = sapo_automatic.AutomaticWith(Sample, .{ .exclude = &.{ "add", "copy" } }, .{});
     };
     try testing.expectEqualStrings(
-        "automatic_add unwind=4 should_fail=false reach_checks=false paths=true undefined_reads=null solver=null memory_mib=512 object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=sample/add\n" ++
-            "automatic_copy unwind=4 should_fail=false reach_checks=false paths=true undefined_reads=null solver=null memory_mib=512 object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=sample/copy\n",
+        "automatic_add unwind=4 should_fail=false reach_checks=false paths=true undefined_reads=null copy_len_max=8 solver=null memory_mib=512 object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=sample/add\n" ++
+            "automatic_copy unwind=4 should_fail=false reach_checks=false paths=true undefined_reads=null copy_len_max=8 solver=null memory_mib=512 object_bits=null stubs=0 invariants= contract=null namespace=proofs automatic=sample/copy\n",
         comptime manifest(Proofs, "proofs"),
     );
     const no_shapes_reason = @import("sapo_automatic_instance.zig").no_shapes_reason;

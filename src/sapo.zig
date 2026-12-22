@@ -46,6 +46,11 @@ pub const Options = struct {
     /// and a copy moves it. Null takes the `.undefined_reads` of `add_proofs`, false by default.
     /// A proof with loop invariants or a contract checks no reads.
     undefined_reads: ?bool = null,
+    /// The most items that each `@memcpy` and `@memmove` of a slice copies, or null for CBMC's own
+    /// `memcpy` (decision 65). CBMC's `memcpy` costs much for a length that the proof leaves free.
+    /// With a limit, a loop copies the items, whatever `.unwind` says, and a longer copy fails as
+    /// `[unwind]`. A copy whose length Zig knows when it compiles needs no limit.
+    copy_len_max: ?u32 = null,
     /// The solver CBMC runs on the proof. Null takes the driver's `--solver`, MiniSat by default.
     /// One solver can be much faster than another on one proof, so try each on a slow proof. Z3
     /// proves that two forms of one product are equal, which can take the SAT solvers without end.
@@ -71,6 +76,9 @@ pub const Options = struct {
     /// (decision 57). Too few bits stop CBMC with "too many addressed objects".
     object_bits: ?u32 = null,
 };
+
+/// The largest `.copy_len_max`: the most passes of a fill of sapo (decision 53).
+pub const copy_len_limit = 4096;
 
 /// The most object bits that CBMC takes on a 64-bit pointer.
 pub const object_bits_max = 63;
@@ -442,6 +450,7 @@ test {
     _ = sapo_allocator;
     _ = sapo_automatic;
     _ = @import("sapo_automatic_manifest.zig");
+    _ = @import("sapo_options.zig");
     _ = @import("sapo_automatic_walk.zig");
     _ = @import("sapo_automatic_generic.zig");
     _ = @import("sapo_automatic_instance.zig");

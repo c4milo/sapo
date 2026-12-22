@@ -4,6 +4,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
+const copies = @import("copies.zig");
 const report_place = @import("report_place.zig");
 const Place = report_place.Place;
 const Locator = @import("locate.zig").Locator;
@@ -26,10 +27,16 @@ pub fn said_of(property: cbmc.Property) Said {
     const check = if (leak) report_place.leak_check else property.check;
     return .{
         .check = check,
-        .message = if (leak) report_place.leak_message else if (std.mem.eql(u8, check, unwind_check)) unwind_message else property.message,
+        .message = if (leak) report_place.leak_message else if (is_loop_bound(property)) unwind_message else property.message,
         .hint = if (std.mem.eql(u8, check, no_body_check)) no_body_hint else "",
         .status = if (property.status == .failure) "" else " (not decided)",
     };
+}
+
+/// Whether `property` is CBMC's check of the bound of a loop. The check of a copy has its name, and a
+/// message of its own (decision 65).
+fn is_loop_bound(property: cbmc.Property) bool {
+    return std.mem.eql(u8, property.check, unwind_check) and !std.mem.eql(u8, property.message, copies.message);
 }
 
 /// Whether a check of `properties` fails at a call to a function with no body.
@@ -42,22 +49,33 @@ pub fn calls_no_body(properties: []const cbmc.Property) bool {
 
 /// The checks of a proof that the report writes: each one that fails, and each one that CBMC did
 /// not decide at a line where none fails. CBMC leaves undecided the other checks of a read that
-/// fails, such as a read of freed memory, and each one names the line of the failure again.
+/// fails, such as a read of freed memory, and each one names the line of the failure again. A copy of
+/// a proof with `.copy_len_max` has a check for each of its items, and the report writes the first
+/// one that fails.
 pub const Written = struct {
     /// The places of the checks that fail.
     failed: []const Place,
+    /// The names of the checks that fail for one more item of a copy.
+    repeated: []const []const u8,
 
     pub fn init(arena: Allocator, locator: *Locator, properties: []const cbmc.Property) !Written {
         var places: std.ArrayList(Place) = .empty;
+        var copied: std.ArrayList(Place) = .empty;
+        var repeated: std.ArrayList([]const u8) = .empty;
         for (properties) |property| {
             if (property.status != .failure or !is_check(property)) continue;
-            try places.append(arena, try report_place.place_of(locator, property));
+            const place = try report_place.place_of(locator, property);
+            try places.append(arena, place);
+            if (!copies.is_copy(property.function)) continue;
+            if (shares_line(place, copied.items)) try repeated.append(arena, property.id);
+            try copied.append(arena, place);
         }
-        return .{ .failed = places.items };
+        return .{ .failed = places.items, .repeated = repeated.items };
     }
 
     pub fn holds(written: Written, locator: *Locator, property: cbmc.Property) !bool {
         if (property.status == .success or !is_check(property)) return false;
+        for (written.repeated) |id| if (std.mem.eql(u8, id, property.id)) return false;
         return property.status == .failure or !shares_line(try report_place.place_of(locator, property), written.failed);
     }
 };
@@ -73,4 +91,49 @@ fn shares_line(place: Place, places: []const Place) bool {
         if (other.line == place.line and std.mem.eql(u8, other.path, place.path)) return true;
     }
     return false;
+}
+
+// Tests.
+
+const testing = std.testing;
+
+test "said_of gives a loop past its bound sapo's message, and a copy past its limit its own" {
+    var property: cbmc.Property = .{
+        .id = "f.unwind.0",
+        .check = unwind_check,
+        .column = 0,
+        .message = "unwinding assertion loop 0",
+        .path = "f.zig",
+        .line = 3,
+        .function = "f",
+        .status = .failure,
+        .trace = &.{},
+    };
+    try testing.expectEqualStrings(unwind_message, said_of(property).message);
+    property.message = copies.message;
+    try testing.expectEqualStrings(copies.message, said_of(property).message);
+}
+
+test "Written holds the first check that fails for an item of a copy, and each other check" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var locator: Locator = try .init(arena, testing.io, &.{});
+    const names = [_][2][]const u8{ .{ "a.assigns.1", "sapo_copy_slice_0" }, .{ "a.assigns.2", "sapo_copy_slice_0" }, .{ "b.assigns.1", "f" }, .{ "b.assigns.2", "f" } };
+    var properties: [names.len]cbmc.Property = undefined;
+    for (names, &properties) |name, *property| property.* = .{
+        .id = name[0],
+        .check = "modifies",
+        .column = 0,
+        .message = "m",
+        .path = "/w/proofs.sapo.c",
+        .line = 9,
+        .function = name[1],
+        .status = .failure,
+        .trace = &.{.{ .kind = .call, .function = name[1], .path = "/w/f.zig", .line = 3 }},
+    };
+    const written: Written = try .init(arena, &locator, &properties);
+    for ([_]bool{ true, false, true, true }, properties) |held, property| {
+        try testing.expectEqual(held, try written.holds(&locator, property));
+    }
 }

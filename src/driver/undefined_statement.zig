@@ -8,6 +8,7 @@ const c_reader = @import("c_text.zig");
 const undefined_program = @import("undefined.zig");
 const undefined_place = @import("undefined_place.zig");
 const undefined_conditional = @import("undefined_conditional.zig");
+const memory_call = @import("memory_call.zig");
 const undefined_literal = @import("undefined_literal.zig");
 const Program = undefined_program.Program;
 const Place = undefined_place.Place;
@@ -104,7 +105,7 @@ const Parts = struct {
             try parts.checks(null, column);
             return parts.result(std.mem.trim(u8, statement["return".len .. statement.len - 1], " "));
         }
-        if (memory_call(statement)) |found| {
+        if (memory_call.read(statement)) |found| {
             try parts.checks(null, column);
             return parts.memory(found);
         }
@@ -136,7 +137,7 @@ const Parts = struct {
     }
 
     /// The marks of a `memset`, a `memcpy` or a `memmove`, after it.
-    fn memory(parts: *Parts, copy: MemoryCall) Allocator.Error!void {
+    fn memory(parts: *Parts, copy: memory_call.MemoryCall) Allocator.Error!void {
         if (copy.kind == .set) {
             const value: u8 = if (std.mem.eql(u8, copy.value, "0xaa")) '1' else '0';
             return parts.after.print(parts.arena, "sapo_undefined_set_range({s}, {s}, {c}); ", .{ copy.target, copy.len, value });
@@ -296,7 +297,7 @@ fn whole_place(function: *const Function, value: []const u8) ?[]const u8 {
 pub const Call = struct { name: []const u8, arguments: []const u8 };
 
 /// The call that `text` is, whole, after a `(void)` or before a `;`, or null.
-fn call_of(text: []const u8) ?Call {
+pub fn call_of(text: []const u8) ?Call {
     var rest = std.mem.trimEnd(u8, text, ";");
     if (std.mem.startsWith(u8, rest, "(void)")) rest = rest["(void)".len..];
     if (rest.len == 0 or rest[rest.len - 1] != ')') return null;
@@ -327,46 +328,6 @@ fn encloses(text: []const u8, open: usize) bool {
         }
     }
     return false;
-}
-
-const MemoryCall = struct {
-    kind: enum { set, copy },
-    target: []const u8,
-    /// The byte of a `memset`, or the source of a copy.
-    value: []const u8,
-    len: []const u8,
-};
-
-/// The `memset`, `memcpy` or `memmove` that `statement` is, alone or under the `if` of a length
-/// that is not 0, as in `if (t6.len != 0) memcpy(t6.ptr, t8, t6.len * sizeof(uint8_t));`, or
-/// null. The marks of a copy of no bytes change nothing, so they need no `if`.
-fn memory_call(statement: []const u8) ?MemoryCall {
-    const call = call_of(without_condition(statement)) orelse return null;
-    const kind: @FieldType(MemoryCall, "kind") = if (std.mem.eql(u8, call.name, "memset"))
-        .set
-    else if (std.mem.eql(u8, call.name, "memcpy") or std.mem.eql(u8, call.name, "memmove"))
-        .copy
-    else
-        return null;
-    var arguments: undefined_literal.Elements = .{ .text = call.arguments };
-    const target = std.mem.trim(u8, arguments.next() orelse return null, " ");
-    const value = std.mem.trim(u8, arguments.next() orelse return null, " ");
-    const len = std.mem.trim(u8, arguments.next() orelse return null, " ");
-    if (arguments.next() != null) return null;
-    return .{ .kind = kind, .target = target, .value = value, .len = len };
-}
-
-/// The statement that `statement` runs under its `if`, or `statement` when it has no `if`.
-fn without_condition(statement: []const u8) []const u8 {
-    if (!std.mem.startsWith(u8, statement, "if (")) return statement;
-    var depth: usize = 0;
-    for (statement, 0..) |byte, index| {
-        if (byte == '(') depth += 1;
-        if (byte != ')') continue;
-        depth -= 1;
-        if (depth == 0) return std.mem.trimStart(u8, statement[index + 1 ..], " ");
-    }
-    return statement;
 }
 
 /// The index where the value of `statement` starts: after the `=` of an assignment, or after

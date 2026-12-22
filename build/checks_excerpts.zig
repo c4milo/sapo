@@ -43,6 +43,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/object_bits.zig",
     "examples/enum_values.zig",
     "examples/undefined.zig",
+    "examples/copies.zig",
     "examples/coverage.zig",
     "examples/vacuous.zig",
     // The step of the README's Install, in a project that depends on sapo (decision 23).

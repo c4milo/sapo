@@ -4,6 +4,7 @@
 const std = @import("std");
 const sapo = @import("sapo.zig");
 const sapo_automatic_manifest = @import("sapo_automatic_manifest.zig");
+const sapo_options = @import("sapo_options.zig");
 
 /// The name of the struct in a source file that holds proofs of the file's private functions
 /// (decision 18). The manifest names it, so that the replay of such a proof calls
@@ -45,7 +46,7 @@ pub const branches_per_declaration = 8000;
 pub const branches_per_stub_pair = 4;
 
 /// The proofs of `File`, one line each: the name, then `unwind=`, `should_fail=`, `reach_checks=`,
-/// `paths=`, `solver=`, `memory_mib=`, `object_bits=`, `stubs=`, `stub_paths=`, `invariants=`,
+/// `paths=`, `copy_len_max=`, `solver=`, `memory_mib=`, `object_bits=`, `stubs=`, `stub_paths=`, `invariants=`,
 /// `contract=` and `namespace=`. The proof root exports it as `sapo_manifest`, and the driver reads
 /// it from the C. `stub_paths=` gives `<index>:<path>` for each stub of a private function, joined by
 /// commas (decision 49). `contract=` gives the count of the places of the contract that the proof
@@ -61,22 +62,23 @@ pub fn manifest(comptime File: type) []const u8 {
         for (proof_names(Proofs)) |name| {
             const options = proof_options(Proofs, name);
             check_stubs(checked, name, options.stubs);
-            check_limits(name, options);
+            sapo_options.check_limits(name, options);
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
             const places_len: ?u32 = if (options.contract) |contract| contract.places_len else null;
-            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} reach_checks={} paths={} undefined_reads={?} solver={s} memory_mib={?d} object_bits={?d} stubs={d} stub_paths={s} invariants={s} contract={?d} namespace={s}\n", .{
+            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} reach_checks={} paths={} undefined_reads={?} {s}solver={s} memory_mib={?d} object_bits={?d} stubs={d} stub_paths={s} invariants={s} contract={?d} namespace={s}\n", .{
                 name,
                 options.unwind,
                 options.should_fail,
                 options.reach_checks,
                 options.paths,
                 options.undefined_reads,
+                sapo_options.copy_text(options.copy_len_max),
                 solver,
                 options.memory_mib,
                 options.object_bits,
                 options.stubs.len,
-                stub_paths_text(options.stubs),
-                invariants_text(options.loop_invariants),
+                sapo_options.stub_paths_text(options.stubs),
+                sapo_options.invariants_text(options.loop_invariants),
                 places_len,
                 namespace,
             });
@@ -139,50 +141,6 @@ fn declarations_count(comptime File: type) usize {
     if (@TypeOf(Proofs) != type) return own;
     if (@typeInfo(Proofs) != .@"struct") return own;
     return own + @typeInfo(Proofs).@"struct".decls.len;
-}
-
-/// Refuses a limit of a proof's options that CBMC or the driver cannot take.
-fn check_limits(comptime name: []const u8, comptime options: sapo.Options) void {
-    if (options.memory_mib == 0) @compileError("sapo: proof " ++ name ++ " sets .memory_mib to 0; give it the MiB that CBMC may hold, or null");
-    if (options.object_bits) |bits| {
-        if (bits == 0 or bits > sapo.object_bits_max) {
-            @compileError(std.fmt.comptimePrint("sapo: proof {s} sets .object_bits to {d}; CBMC takes 1 to {d}", .{ name, bits, sapo.object_bits_max }));
-        }
-    }
-    if (options.undefined_reads == true and (options.loop_invariants.len > 0 or options.contract != null)) @compileError("sapo: proof " ++ name ++ " sets .undefined_reads and has loop invariants or a contract; CBMC's contracts keep no marks of undefined bytes");
-    if (options.loop_invariants.len > sapo.loop_invariants_max) {
-        @compileError(std.fmt.comptimePrint("sapo: proof {s} has more than {d} loop invariants", .{ name, sapo.loop_invariants_max }));
-    }
-}
-
-/// The loop invariants of a proof as the manifest writes them: for each one, its loop, its values,
-/// the memory it modifies, its decreases and the legal values of its values, joined by `/`, and the
-/// invariants by `;`. The decreases is empty for none, 0 for an integer, and else a tuple's fields.
-fn invariants_text(comptime invariants: []const sapo.LoopInvariant) []const u8 {
-    var text: []const u8 = "";
-    for (invariants, 0..) |invariant, index| {
-        const separator = if (index == 0) "" else ";";
-        const decreases = if (invariant.decreases == null) "" else std.fmt.comptimePrint("{d}", .{invariant.decreases_fields});
-        text = text ++ std.fmt.comptimePrint("{s}{d}/{s}/{s}/{s}/{s}", .{ separator, invariant.loop, joined(invariant.values), joined(invariant.modifies), decreases, joined(invariant.legal) });
-    }
-    return text;
-}
-
-/// `<index>:<path>` for each stub of a private function, joined by commas (decision 49).
-fn stub_paths_text(comptime stubs: []const sapo.Stub) []const u8 {
-    var text: []const u8 = "";
-    for (stubs, 0..) |stub, index| {
-        if (stub.original != null) continue;
-        const separator = if (text.len == 0) "" else ",";
-        text = text ++ std.fmt.comptimePrint("{s}{d}:{s}", .{ separator, index, stub.path });
-    }
-    return text;
-}
-
-fn joined(comptime names: []const []const u8) []const u8 {
-    var text: []const u8 = "";
-    for (names, 0..) |name, index| text = text ++ (if (index == 0) "" else ",") ++ name;
-    return text;
 }
 
 /// Refuses two stubs of one function in one proof, and the stub of a contract that no proof of
@@ -457,12 +415,12 @@ test "manifest lists the proofs of the struct proofs, and names it" {
             pub fn proof_secret() void {
                 secret();
             }
-            pub const proof_secret_options: sapo.Options = .{ .unwind = 2 };
+            pub const proof_secret_options: sapo.Options = .{ .unwind = 2, .copy_len_max = 4 };
         };
     };
     try std.testing.expect(Namespace(File) == File.proofs);
     try std.testing.expectEqualStrings(
-        "proof_secret unwind=2 should_fail=false reach_checks=true paths=false undefined_reads=null solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants= contract=null namespace=proofs\n",
+        "proof_secret unwind=2 should_fail=false reach_checks=true paths=false undefined_reads=null copy_len_max=4 solver=null memory_mib=null object_bits=null stubs=0 stub_paths= invariants= contract=null namespace=proofs\n",
         comptime manifest(File),
     );
 }

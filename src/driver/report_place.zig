@@ -1,11 +1,12 @@
 //! Where the report puts a property: its own place, or the place of a call that leads to it. A
 //! clause of a contract fails inside sapo's contract code (decision 15). A check of
 //! `sapo.allocator` fails inside the allocator, and a leak fails after the proof returns
-//! (decision 26).
+//! (decision 26). A copy of a proof with `.copy_len_max` writes inside sapo's C (decision 65).
 
 const std = @import("std");
 const cbmc = @import("cbmc.zig");
 const checks = @import("checks.zig");
+const copies = @import("copies.zig");
 const locate = @import("locate.zig");
 const rewrite_contract = @import("rewrite_contract.zig");
 const Locator = locate.Locator;
@@ -95,6 +96,7 @@ pub fn is_type_invariant(property: cbmc.Property) bool {
 /// The place of `property`. A failed `requires` names the line of the function under contract,
 /// and a failed `ensures` names the call to `check`. A check of the allocator names the line of
 /// its caller outside sapo and Zig's standard library, and a leak names the line of the proof.
+/// A check of an item of a copy names the line of the copy.
 /// An automatic proof is sapo's code, so its leak, its check of the rule of a type, and a clause
 /// of its contract name the line of the function that it proves (decisions 31, 32 and 39).
 pub fn place_of(locator: *Locator, property: cbmc.Property) !Place {
@@ -104,6 +106,7 @@ pub fn place_of(locator: *Locator, property: cbmc.Property) !Place {
     const calls = active_calls(property.trace, &buffer);
     if (is_clause(property)) return clause_place(calls, property.path) orelse own(property);
     if (is_allocator(property.function)) return caller_place(calls, locator.library) orelse own(property);
+    if (copies.is_copy(property.function)) return caller_place(calls, "") orelse own(property);
     return own(property);
 }
 
@@ -281,7 +284,7 @@ test "place_of puts a clause of a contract at the innermost call outside the con
     try expect_place(.{ .path = "/w/proofs.sapo.c", .line = 2180, .column = 4 }, try place_of(&locator, property));
 }
 
-test "place_of puts a check of the allocator at its caller outside sapo and the standard library" {
+test "place_of puts a check of the allocator at its caller outside sapo and the library, and that of a copy at the copy" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     var locator: Locator = try .init(arena_state.allocator(), testing.io, &.{});
@@ -306,6 +309,14 @@ test "place_of puts a check of the allocator at its caller outside sapo and the 
     // With no call outside the allocator and the library, the check keeps its place.
     property = failed_property("assert", "/s/src/sapo_allocator.zig", 44, "sapo_allocator_free__3", trace[2..3]);
     try expect_place(own(property), try place_of(&locator, property));
+    // A copy that the library makes keeps its line, as each other check of the library does.
+    const copy = [_]cbmc.Step{
+        trace[1],
+        .{ .kind = .call, .function = "sapo_move_slice_0", .path = "/lib/std/mem.zig", .line = 160 },
+        .{ .kind = .call, .function = "sapo_copy_slice_0", .path = "/w/proofs.sapo.c", .line = 9000 },
+    };
+    property = failed_property("modifies", "/w/proofs.sapo.c", 8999, "sapo_copy_slice_0", &copy);
+    try expect_place(.{ .path = "/lib/std/mem.zig", .line = 160, .column = 0 }, try place_of(&locator, property));
 }
 
 test "place_of puts a leak at the line of the proof" {

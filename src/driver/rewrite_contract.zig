@@ -151,6 +151,14 @@ fn renamed(arena: Allocator, function: Contracted) Allocator.Error![]const u8 {
     return std.mem.concat(arena, u8, &.{ function.definition[0..at], dispatch_prefix, function.definition[at..] });
 }
 
+/// The function of `contracted` whose C name is `name`, or null.
+pub fn contracted_of(contracted: []const Contracted, name: []const u8) ?Contracted {
+    for (contracted) |function| {
+        if (std.mem.eql(u8, function.name, name)) return function;
+    }
+    return null;
+}
+
 // Tests.
 
 const testing = std.testing;

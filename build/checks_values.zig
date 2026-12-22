@@ -1,12 +1,19 @@
 //! The lines that the report writes for the examples of values that no type holds: reads of
 //! undefined memory (decision 58), and values that an enum or an error set does not name (decision
-//! 63). `checks.zig` reads them.
+//! 63). It also holds those of the copies of a free length (decision 65). `checks.zig` reads them.
 
 pub const undefined_reads = [_][]const u8{
     "examples/undefined.zig:36:40: note: [undefined] a read of undefined memory\n",
     "examples/undefined.zig:62:18: note: [undefined] a read of undefined memory\n",
     "examples/undefined.zig:125:21: note: [undefined] a read of undefined memory\n",
     "examples/undefined.zig:229:16: note: [undefined] a read of undefined memory\n",
+};
+
+pub const copies = [_][]const u8{
+    "examples/copies.zig:21:66: note: [unwind] a copy here can take more items than the proof's .copy_len_max allows\n",
+    "examples/copies.zig:146:35: note: [precondition_instance] memcpy source region readable\n",
+    "examples/copies.zig:161:19: note: [precondition_instance] memcpy destination region writeable\n",
+    "examples/copies.zig:175:38: note: [precondition_instance] memcpy src/dst overlap\n",
 };
 
 pub const enum_values = [_][]const u8{

@@ -14,6 +14,7 @@ const stubs = @import("stubs.zig");
 const stubs_extern = @import("stubs_extern.zig");
 const invariants = @import("invariants.zig");
 const contract_check = @import("contract_check.zig");
+const copies = @import("copies.zig");
 const undefined_program = @import("undefined.zig");
 const Locator = @import("locate.zig").Locator;
 
@@ -37,8 +38,9 @@ pub fn write_rewritten(
     };
     const contracted = try rewrite_contract.resolve(arena, c_text, proofs);
     const undefined_reads = resolve_undefined_reads(arguments, proofs);
+    const bounded = try resolve_copies(arena, c_text, proofs);
     const missing = try missing_checks.place(arena, c_text, found);
-    var output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, .{ .stubbed = stubbed, .contracted = contracted, .undefined_reads = undefined_reads, .missing = missing });
+    var output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, .{ .stubbed = stubbed, .contracted = contracted, .undefined_reads = undefined_reads, .copies = bounded, .missing = missing });
     // An extern original has no body for the jump, so it takes a definition (decision 52).
     output.text = try std.mem.concat(arena, u8, &.{ output.text, try stubs_extern.definitions(arena, c_text, stubbed) });
     var refusal: []const u8 = "";
@@ -88,6 +90,18 @@ fn resolve_undefined_reads(arguments: main.Arguments, proofs: []manifest.Proof) 
     return any;
 }
 
+/// Gives each proof with a `.copy_len_max` its macros. Returns the types of the copies of `c_text`,
+/// or null when no proof bounds its copies (decision 65).
+fn resolve_copies(arena: std.mem.Allocator, c_text: []const u8, proofs: []manifest.Proof) !?copies.Types {
+    var found: ?copies.Types = null;
+    for (proofs) |*proof| {
+        const len_max = proof.copy_len_max orelse continue;
+        if (found == null) found = try copies.Types.read(arena, c_text);
+        proof.defines = try std.mem.concat(arena, []const u8, &.{ proof.defines, try copies.defines(arena, len_max, proof.paths) });
+    }
+    return found;
+}
+
 /// Prints `refusal`, and gives no path of the C that CBMC reads.
 fn refuse(context: *const main.Context, refusal: []const u8) !?[]const u8 {
     try context.errors.print("sapo: {s}\n", .{refusal});
@@ -125,6 +139,24 @@ test "write_rewritten prints the refusal of a stub of a private function, and wr
     try testing.expectEqualStrings("sapo: proof proof_a stubs lines.width, and the C has no function of that path, nor one named width. " ++
         "The C holds only the functions that a proof calls, and no inline function.\n", errors.buffered());
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "proofs.sapo.c", .{}));
+}
+
+test "resolve_copies gives a proof with a .copy_len_max its macros, and leaves the others" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const c_text = " if (t1.len != 0) memcpy(t1.ptr, t2, t1.len * sizeof(uint8_t));";
+    var proofs = [_]manifest.Proof{
+        .{ .name = "proof_a", .unwind = 3, .should_fail = false, .defines = &.{"SAPO_STUB_g=h"} },
+        .{ .name = "proof_b", .unwind = 3, .should_fail = false, .copy_len_max = 8, .defines = &.{"SAPO_STUB_g=h"} },
+        .{ .name = "proof_c", .unwind = null, .should_fail = false, .copy_len_max = 9, .paths = true },
+    };
+    try testing.expectEqual(null, try resolve_copies(arena, c_text, proofs[0..1]));
+    const types = (try resolve_copies(arena, c_text, &proofs)).?;
+    try testing.expectEqual(1, types.names.items.len);
+    try testing.expectEqual(1, proofs[0].defines.len);
+    try testing.expectEqualStrings("SAPO_STUB_g=h SAPO_COPY_LEN_MAX=8", try std.mem.join(arena, " ", proofs[1].defines));
+    try testing.expectEqualStrings("SAPO_COPY_LEN_MAX=9 SAPO_COPY_PATHS=1", try std.mem.join(arena, " ", proofs[2].defines));
 }
 
 test "resolve_undefined_reads takes the arguments' choice, less for a proof with a contract" {

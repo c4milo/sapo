@@ -6,6 +6,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const checks = @import("checks.zig");
+const copies = @import("copies.zig");
 const c_reader = @import("c_text.zig");
 const pointer_order = @import("pointer_order.zig");
 const assembly = @import("assembly.zig");
@@ -53,6 +54,8 @@ pub const Options = struct {
     /// Whether a proof checks reads of undefined memory: each statement then gets the marks of
     /// its bytes (decision 58).
     undefined_reads: bool = false,
+    /// The types of the items of each copy of a slice, when a proof bounds its copies (decision 65).
+    copies: ?copies.Types = null,
     /// The safety checks that the C leaves out (decision 63).
     missing: missing_checks.Placement = .empty,
 };
@@ -72,6 +75,7 @@ pub fn rewrite(arena: Allocator, locator: *Locator, c_text: []const u8, out_path
     var input = std.mem.splitScalar(u8, c_text, '\n');
     while (input.next()) |line| : (rewriter.line_index += 1) try rewriter.rewrite_line(line);
     if (rewriter.undefined) |*program| try rewriter.writer.text.appendSlice(arena, try undefined_program.bodies(arena, program));
+    if (options.copies) |*types| try rewriter.writer.text.appendSlice(arena, try types.bodies(arena));
     try rewriter.writer.text.appendSlice(arena, try std.mem.concat(arena, u8, &.{ prelude, try rewrite_nondet.bodies(arena, c_text, prelude) }));
     rewriter.output.text = rewriter.writer.text.items;
     return rewriter.output;
@@ -129,7 +133,7 @@ const Rewriter = struct {
         rewriter.in_function = true;
         if (!rewriter.dispatchers_declared) try rewriter.declare(rewriter.arena);
         rewriter.dispatchers_declared = true;
-        rewriter.contracted = contracted_of(rewriter.options.contracted, name);
+        rewriter.contracted = rewrite_contract.contracted_of(rewriter.options.contracted, name);
         if (rewriter.contracted != null) try rewriter.write_lines(try rewrite_contract.before_definition(rewriter.arena, name));
         rewriter.pointers.clearRetainingCapacity();
         const parameters = try c_reader.parameters(rewriter.arena, .{ .name = name, .definition = line, .lines = &.{} });
@@ -170,6 +174,7 @@ const Rewriter = struct {
     fn declare(rewriter: *Rewriter, arena: Allocator) !void {
         try rewriter.write_lines(try rewrite_contract.declarations(arena, rewriter.options.contracted));
         if (rewriter.undefined) |*program| try rewriter.write_lines(try undefined_program.declarations(arena, program));
+        if (rewriter.options.copies) |*types| try rewriter.write_lines(try types.declarations(arena));
     }
 
     fn write_lines(rewriter: *Rewriter, texts: []const []const u8) !void {
@@ -203,9 +208,16 @@ const Rewriter = struct {
         const column = if (position) |known| known.column else 0;
         const replacement = try checks.rewrite(rewriter.arena, statement, column, &rewriter.strings) orelse
             try assembly.rewrite(rewriter.arena, statement, column) orelse
-            return rewriter.write_replacement(line, statement, try rewrite_memset.guarded(rewriter.arena, statement));
+            return rewriter.write_replacement(line, statement, try rewriter.bounded(statement, column));
         rewriter.output.checks_rewritten += 1;
         try rewriter.write_replacement(line, statement, replacement);
+    }
+
+    /// A `memset` of a slice under its `if`, a copy of a slice after the piece that bounds it, or
+    /// `statement`.
+    fn bounded(rewriter: *Rewriter, statement: []const u8, column: u32) ![]const u8 {
+        const types = rewriter.options.copies orelse return rewrite_memset.guarded(rewriter.arena, statement);
+        return types.bounded(rewriter.arena, try rewrite_memset.guarded(rewriter.arena, statement), column);
     }
 
     /// Puts the reach check of the call of an automatic proof on the line of its mark, once a
@@ -281,13 +293,6 @@ fn read_marker(locator: *Locator, mapper: *lines.Mapper, statement: []const u8) 
         .malformed => {},
     }
     return true;
-}
-
-fn contracted_of(contracted: []const rewrite_contract.Contracted, name: []const u8) ?rewrite_contract.Contracted {
-    for (contracted) |function| {
-        if (std.mem.eql(u8, function.name, name)) return function;
-    }
-    return null;
 }
 
 fn contains(names: []const []const u8, name: []const u8) bool {

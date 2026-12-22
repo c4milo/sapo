@@ -28,6 +28,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Alerts on GitHub](#alerts-on-github)
 - [The cache of results](#the-cache-of-results)
 - [Object bits](#object-bits)
+- [Copies of a free length](#copies-of-a-free-length)
 - [Reads of undefined memory](#reads-of-undefined-memory)
 - [Proofs by name](#proofs-by-name)
 - [Modules with a target](#modules-with-a-target)
@@ -137,7 +138,8 @@ The report names each check that fails:
 - `assert` is a failed `std.debug.assert` or `sapo.assert`, and `cover` is a `sapo.cover`.
 - `undefined` is a read of a byte that `undefined` wrote, in a proof that sets `.undefined_reads`.
   See [Reads of undefined memory](#reads-of-undefined-memory).
-- `unwind` is a loop that can run more passes than `.unwind` allows.
+- `unwind` is a loop that can run more passes than `.unwind` allows, or a copy of more items than
+  `.copy_len_max` allows. See [Copies of a free length](#copies-of-a-free-length).
 - `assembly` is inline assembly that sapo cannot model.
 - `no-body` is a call of a function with no body in the C, such as an `extern` function with no
   stub. See [Stubs of extern functions](#stubs-of-extern-functions).
@@ -436,7 +438,7 @@ The options of `sapo.automatic`:
 | `.contracts` | none | The contracts of functions of the set, each as `<contract>.checked`. The proof of such a function checks its contract, as [Contracts in a set](#contracts-in-a-set) shows. |
 | `.types` | `u8` | The types of each `comptime` type parameter and each `anytype` parameter of a generic function. |
 | `.types_of` | none | The path of a generic function and its types, in place of `.types`, such as `.{ "last", &.{u8} }`. |
-| `.solver`, `.memory_mib`, `.object_bits`, `.undefined_reads` | as for a proof | The options of each proof of the set, as [Options of a proof](#options-of-a-proof) gives them. |
+| `.solver`, `.memory_mib`, `.object_bits`, `.undefined_reads`, `.copy_len_max` | as for a proof | The options of each proof of the set, as [Options of a proof](#options-of-a-proof) gives them. |
 | `.reach_checks` | `true` | Whether a call or a `sapo.assert` that no input reaches makes a proof of the set fail as `VACUOUS`. |
 | `.paths` | `false` | Whether CBMC checks each path of each proof of the set apart. See [Text that a writer formats](#text-that-a-writer-formats). |
 
@@ -1855,6 +1857,52 @@ Two cases are known:
   one type. The place of a call holds the arguments and the fields that the same expression copies.
   Give the `@errorCast` a statement of its own.
 
+## Copies of a free length
+
+A parser copies as many bytes as its input holds. The collector of `examples/copies.zig` takes the
+bytes of a message that arrives in pieces:
+
+```zig
+    /// Takes the bytes of `piece` that still fit, and gives the rest of the piece.
+    fn feed(collector: *Collector, piece: []const u8) []const u8 {
+        const taken = @min(piece.len, collector.bytes.len - collector.len);
+        @memcpy(collector.bytes[collector.len..][0..taken], piece[0..taken]);
+        collector.len += taken;
+        return piece[taken..];
+    }
+```
+
+An input decides how many bytes `feed` copies. CBMC copies them through a new array of that length,
+which can take more memory than the limit. With `.copy_len_max`, sapo copies up to that many items,
+one by one:
+
+```zig
+/// A message that arrives in two pieces gives the bytes of one that arrives whole.
+pub const proof_a_split_changes_nothing_options: sapo.Options = .{ .copy_len_max = piece_max };
+pub fn proof_a_split_changes_nothing() void {
+```
+
+A longer copy fails, so a limit that is too small cannot hide a fault. With `.copy_len_max = 4` and
+a piece of 5 bytes, the report names the copy:
+
+```text
+sapo: proof_feed_past_the_limit: FAILED, as should_fail expects in 1.37 s, 93 checks, 71 MiB
+examples/copies.zig:21:66: note: [unwind] a copy here can take more items than the proof's .copy_len_max allows
+```
+
+- The limit counts items, not bytes. It is for each `@memcpy` and `@memmove` of the proof whose
+  length Zig does not know when it compiles, also those in `std`.
+- The limit is 1 to 4,096. A larger one takes more memory: a copy into 300 bytes with a limit of 300
+  took 175 MiB, and one of 4,095 passed the default `.memory_mib`.
+- `.unwind` does not bound these copies, so a proof can set both. In a loop with an
+  [invariant](#loop-invariants), the limit bounds the copy of each pass.
+- The checks of CBMC's own copy stay: the source is readable, the target is writable, and the two
+  parts of a `@memcpy` do not overlap. They fail at the line of the copy.
+- MiniSat can take long for such a copy in a loop with an invariant. One proof took 103 s with it, and
+  3 s with `.solver = .cadical`.
+- A proof with no `.copy_len_max` copies as before. Set it when a proof with such a copy is slow or
+  stops at its memory limit.
+
 ## Reads of undefined memory
 
 In Debug, Zig writes the byte 0xaa into memory that a program sets to `undefined`. A read of that
@@ -2070,6 +2118,7 @@ the type that holds it.
 | `.contract` | none | The contract that the proof checks, as `<contract>.checked`. |
 | `.loop_invariants` | none | The invariants of the loops that the proof reaches, at most 16. |
 | `.undefined_reads` | the `.undefined_reads` of `add_proofs`, else `false` | Whether a read of a byte that `undefined` wrote fails at `[undefined]`. A proof with loop invariants or a contract cannot set it to `true`. See [Reads of undefined memory](#reads-of-undefined-memory). |
+| `.copy_len_max` | none: CBMC's own copy | The most items of each `@memcpy` and `@memmove` whose length Zig does not know, 1 to 4,096. A longer copy fails at `[unwind]`. See [Copies of a free length](#copies-of-a-free-length). |
 | `.object_bits` | the `.object_bits` of `add_proofs`, else 16, or 10, 12 and then 16 for a proof with loop invariants or a contract | The bits of a pointer that CBMC gives to the object number. A proof may hold 2^object_bits objects. With no bits set, a proof with loop invariants or a contract runs again at the next bits when it runs out of objects ([Object bits](#object-bits)). |
 
 ### Options of `add_proofs` and `add_replays`

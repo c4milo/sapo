@@ -4074,7 +4074,9 @@ What it leaves out:
 
 ## 65. Proofs of a parser of a wire protocol (2026-12-22)
 
-**owner**: this entry is a proposal. Nothing of it is built.
+**owner**: ruled on 2026-12-22. The owner took the proposals of questions 1, 2 and 3, and the order
+of question 5. Question 4, a bound for each loop, stays out. Question 1 is built. Questions 2 and 3
+are not.
 
 The owner asked for the features that a parser of the Postgres wire protocol needs. A trial wrote
 proofs of one such parser with the sapo of today. It has three parts:
@@ -4116,29 +4118,51 @@ What stops the other proofs:
    that a split of 8 bytes into two reads changes no message ran out of memory with one bound. With
    a bound for each loop, it takes 69 s, and 10 bytes take 79 s.
 
-The questions for the owner:
+The questions:
 
-1. The copies. Proposed: an option of a proof, `.copy_len_max`. With it, the driver writes each
+1. The copies. Proposed, and ruled: an option of a proof, `.copy_len_max`. With it, the driver writes each
    `@memcpy` and `@memmove` of a free length as a loop of up to that many items, whatever `.unwind`
    says. A longer copy fails as `[unwind]`. The alternatives:
    - A loop for each such copy with no option. A proof with a small `.unwind` that copies more bytes
      passes today, and would fail.
    - Text in the guide that tells the user to write a loop. The code under proof then changes for
      its proof.
-2. Generic functions. Proposed: `sapo.loop_invariant_private` and `sapo.Contract` take a function by
+2. Generic functions. Proposed, and ruled: `sapo.loop_invariant_private` and `sapo.Contract` take a function by
    its path, as `sapo.stub_private` does (decision 49). A path of a generic function with two
    instances in one proof stops the run, as it does for a stub. The alternative is
    `sapo.instance(function, .{ u8 })`, which names the types. For a function that takes another
    function at compile time, the proof must then repeat each such argument.
-3. The searches of `std`. Proposed: sapo holds a contract of `std.mem.findScalarPos` for bytes, and
+3. The searches of `std`. Proposed, and ruled: sapo holds a contract of `std.mem.findScalarPos` for bytes, and
    its own examples check it. A proof then names `sapo.std_contracts.find_byte`. It needs question
    2. The trial did not check that contract, so the build must show first that CBMC can. The
    alternative is that each user writes the contract.
-4. A bound for each loop. Proposed: `.unwinds`, a list of a function's path, the number of its loop
-   and the bound. Each other loop takes `.unwind`. The alternative is to leave it out, since
-   questions 1 and 2 remove the need in most proofs of the trial.
-5. The order. Proposed: 1, 2, 3, then 4, each in a commit of its own, with an example of a parser
+4. A bound for each loop. Proposed, and ruled out: `.unwinds`, a list of a function's path, the number of its loop
+   and the bound. Each other loop takes `.unwind`. The alternative, which the owner took, is
+   to leave it out, since questions 1 and 2 remove the need in most proofs of the trial.
+5. The order. Proposed, and ruled: 1, 2, then 3, each in a commit of its own, with an example of a parser
    of messages and C strings that sapo's repository holds.
+
+What the build does for the copies:
+
+- `src/driver/copies.zig` reads the copies of a slice from the C, and writes a function for each type
+  of item. A piece before the copy calls it, under a macro that only a proof with `.copy_len_max`
+  defines. The driver writes the C as before when no proof of the file sets the option.
+- The piece holds the checks that CBMC's `memcpy` and `memmove` make: the source is readable, the
+  target is writable, and a `memcpy` does not overlap. They have the same names, and the report now
+  gives their column too. Zig checks an overlap itself, but not under `@setRuntimeSafety(false)`.
+- A copy past the limit fails as `[unwind]`, with a message that names `.copy_len_max`. The message
+  of a loop names `.unwind`, which does not bound the copy.
+- The function holds a statement for each item, and no loop. The first build had a loop. A copy in a
+  loop with an invariant then failed `[modifies]`, since CBMC 6.11.0 took the counter of the inner
+  loop for memory of the outer one. CBMC's commit `09fe1949` of 2026-09-14 treats this case, and no
+  release holds it.
+- An item has two forms. With an `if` around it, four copies into 130 bytes took 6 s, and 11 s when
+  the function returned after the last item. With `.paths`, one copy took 19 s with the `if`, and 1 s
+  with the return. So a proof with `.paths` takes the second form.
+- The largest limit is 4,096, as for a fill of sapo (decision 53).
+- On the unchanged code of the trial's scanner, one read of up to 5 bytes takes 12 s and 430 MiB. The
+  proof that a split of 10 bytes changes no message takes 87 s and 2,240 MiB, at an `.unwind` of 5.
+  Both ran out of memory before.
 
 What it leaves out:
 
