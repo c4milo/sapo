@@ -3575,3 +3575,76 @@ What the build does:
 
 What it leaves out: a range with no bound at compile time. That needs an SMT solver, which is the
 next proposal. The answer here may change when CBMC's quantifiers run under one.
+
+## 60. SMT solvers (2026-12-22)
+
+**owner**: this entry is a proposal. Nothing of it is built.
+
+`.solver` takes MiniSat, CaDiCaL and Kissat, which are SAT solvers. CBMC turns each product, each
+division and each array into single bits for them. An SMT solver reads the operations as they are,
+so it can use the rules of arithmetic. CBMC 6.11.0 writes its formula for one with `--z3`,
+`--bitwuzla` or `--cvc5`, and runs the solver as a program of its own.
+
+Tried by hand with Z3 5.5.0, Bitwuzla 0.11.1 and cvc5 1.5.0, on 4 x86-64 cores.
+
+First, whether each solver gives the right verdict. A C file held each of `__builtin_add_overflow`,
+`__builtin_sub_overflow` and `__builtin_mul_overflow` to its known results, for signed and unsigned
+integers of 32, 64 and 128 bits. The C backend writes these for `+`, `-` and `*` in Debug:
+
+- Z3 and cvc5 gave each right verdict.
+- Bitwuzla did not. It proved 2 false statements for each product and for each signed `-`, and it
+  refused true ones for each product and for each signed `+` and `-`. The cause is CBMC, not
+  Bitwuzla. The formula that CBMC writes with `--bitwuzla` puts the overflow flag in the lowest bit,
+  and then reads it from the highest. With the two parts swapped in the text of the formula, each
+  verdict was right.
+
+Second, the examples: 107 proofs, for x86-64, with 20 s for each. No solver gave a verdict that
+another one contradicts. Kissat did not run here. Each time of Bitwuzla, here and below, is for the
+formula with the swap:
+
+| | MiniSat | CaDiCaL | Z3 | Bitwuzla | cvc5 |
+|---|---|---|---|---|---|
+| proofs with no result | 1 | 2 | 6 | 8 | 17 |
+| time, against MiniSat's on the same proofs | 1 | 1.4 | 1.7 | 1.5 | 2.8 |
+
+So an SMT solver is no better default. Third, proofs of arithmetic, with 30 or 40 s for each:
+
+| the proof | MiniSat | CaDiCaL | Kissat | Z3 | Bitwuzla |
+|---|---|---|---|---|---|
+| `a * b == b * a`, from `u32` to `u64` | none | none | none | 0.7 s | 0.6 s |
+| the low half of `a * b` in a `u128` is `b *% a` | none | none | none | 0.8 s | 0.6 s |
+| Horner's form of a polynomial of degree 2 | none | none | none | 0.5 s | 0.6 s |
+| an unrolled hash of 4 bytes is the loop's | none | 10.9 s | 3.0 s | 0.5 s | 0.6 s |
+| a checked `u32` product is the `u64` product | none | 5.4 s | 1.0 s | 1.0 s | 0.8 s |
+| `value * percent / 100 <= value` | 2.0 s | 2.2 s | 2.8 s | none | 2.5 s |
+| no two factors above 1,000 give a product (false) | 1.8 s | 2.1 s | 2.0 s | 26.7 s | 1.0 s |
+
+No solver had a result for four more: a quotient and a remainder give the value, a division undoes a
+product, a product by halves, and a division by 10 as a product. So Z3 adds one kind of proof: two
+forms of one product.
+
+Fourth, the open question of decision 59. With `--z3`, `__CPROVER_forall` takes a range that the
+proof sets. It proved a fact about 1,000,000 items in 0.05 s. But CBMC cannot read the value of a
+quantifier back from Z3, and answers `ERROR` for each check of a run where one check fails. Each
+`sapo.assert` has a reach check that must fail (decision 38). So each proof would get `ERROR`, and
+`sapo.forall` stays as it is.
+
+The questions:
+
+- Which solvers. Proposed: Z3 alone, as `.solver = .z3`. The alternatives:
+  - Bitwuzla too. It has the best times of the arithmetic, and sapo would have to correct CBMC's
+    formula on its way to the solver. A form that the correction misses gives a false proof. It can
+    come when a release of CBMC has the fix.
+  - cvc5 too. It has the most examples with no result, and none ran 1.5 times as fast as under
+    MiniSat. It also refuses some formulas with an array unless it gets `--arrays-exp`, which CBMC
+    does not pass.
+  - None. The gain is one kind of proof, and Kissat covers some of the others.
+- Where Z3 comes from. Proposed: `z3` on PATH, or the option `.z3` of `add_proofs`, as Kissat came
+  before the bundles. The driver checks that it starts, and says how to install it. The alternative
+  puts Z3 in each bundle of decision 23. Then no user installs it, but its program is 30 MB, each
+  fetch of the bundle grows for the users who never choose it, and it needs a new release.
+- How sapo keeps the wrong formula out. Proposed: an example that runs the overflow checks of each
+  width under each solver of `.solver`, with the false statements as `should_fail` proofs. A CBMC
+  that writes a wrong formula for Z3 then fails `zig build examples`. The alternative trusts CBMC.
+
+What it leaves out: Z3 as a default, and a choice of the solver by sapo.
