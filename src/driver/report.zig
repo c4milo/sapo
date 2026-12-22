@@ -12,20 +12,12 @@ const replay = @import("replay.zig");
 const report_verdict = @import("report_verdict.zig");
 const report_place = @import("report_place.zig");
 const Place = report_place.Place;
-const Call = report_place.Call;
-const calls_max = report_place.calls_max;
-const active_calls = report_place.active_calls;
 const locate = @import("locate.zig");
 const Locator = locate.Locator;
 const report_inputs = @import("report_inputs.zig");
 const report_reach = @import("report_reach.zig");
-
-/// What the report says for CBMC's unwinding assertion: a loop ran past the proof's bound.
-pub const unwind_message = "a loop here can run more times than the proof's .unwind allows";
-/// The check of a call to a function with no body in the C, such as an extern function.
-pub const no_body_check = "no-body";
-/// What the report adds to CBMC's message of a call to a function with no body (decision 52).
-pub const no_body_hint = "; give the proof a stub of it with sapo.stub";
+const report_calls = @import("report_calls.zig");
+const report_check = @import("report_check.zig");
 
 pub const Verdict = report_verdict.Verdict;
 const verdict_of = report_verdict.verdict_of;
@@ -48,42 +40,21 @@ pub fn write_proof(
     // One replay for the proof: a native run stops at its first failure. A test cannot apply the
     // stubs of a proof, so a proof with stubs gets none (decision 15).
     // A function with no body gives any result in the proof, and a replay would run the real one.
-    const no_body = calls_no_body(outcome.properties);
+    const no_body = report_check.calls_no_body(outcome.properties);
     var replay_written = verdict != .failed or proof.stubs > 0 or no_body;
-    const failed = try failed_places(arena, locator, outcome.properties);
+    const written: report_check.Written = try .init(arena, locator, outcome.properties);
     for (outcome.properties) |property| {
         if (is_cover(property)) {
             try write_cover(out, cwd, property);
             continue;
         }
-        if (property.status == .success or is_reach(property)) continue;
-        if (property.status != .failure and shares_line(try report_place.place_of(locator, property), failed)) continue;
+        if (!try written.holds(locator, property)) continue;
         try write_failure(out, arena, locator, cwd, proof, property);
         if (!replay_written) replay_written = try write_replay(out, arena, proof, property);
     }
     if (verdict == .failed) try write_no_replay(out, proof, no_body);
     try report_reach.write(out, locator, cwd, proof, verdict, outcome.properties);
     return verdict;
-}
-
-/// The places of the checks that fail. The report leaves out an undecided check at the line of
-/// one of them: CBMC leaves undecided the other checks of a read that fails, such as a read of
-/// freed memory, and each one names the line of the failure again.
-fn failed_places(arena: Allocator, locator: *Locator, properties: []const cbmc.Property) ![]const Place {
-    var places: std.ArrayList(Place) = .empty;
-    for (properties) |property| {
-        if (property.status != .failure or is_cover(property) or is_reach(property)) continue;
-        try places.append(arena, try report_place.place_of(locator, property));
-    }
-    return places.items;
-}
-
-/// Whether `place` is at the path and the line of one of `places`, at any column.
-fn shares_line(place: Place, places: []const Place) bool {
-    for (places) |other| {
-        if (other.line == place.line and std.mem.eql(u8, other.path, place.path)) return true;
-    }
-    return false;
 }
 
 /// Writes whether some input makes a cover's condition true.
@@ -104,15 +75,11 @@ fn write_failure(
     property: cbmc.Property,
 ) !void {
     const level = if (proof.should_fail) "note" else "error";
-    const status = if (property.status == .failure) "" else " (not decided)";
-    const leak = report_place.is_leak(property);
-    const check = if (leak) report_place.leak_check else property.check;
-    const message = if (leak) report_place.leak_message else if (std.mem.eql(u8, check, "unwind")) unwind_message else property.message;
-    const hint = if (std.mem.eql(u8, check, no_body_check)) no_body_hint else "";
+    const said = report_check.said_of(property);
     try write_place(out, cwd, try report_place.place_of(locator, property));
-    try out.print(": {s}: [{s}] {s}{s}{s}\n", .{ level, check, message, hint, status });
+    try out.print(": {s}: [{s}] {s}{s}{s}\n", .{ level, said.check, said.message, said.hint, said.status });
     try report_inputs.write_inputs(out, arena, cwd, locator.library, proof.automatic_function, property.trace);
-    try write_calls(out, locator, cwd, property);
+    try report_calls.write(out, arena, locator, cwd, property);
 }
 
 /// Writes why a failed proof has no replay, when it has none for a reason of the proof.
@@ -124,16 +91,8 @@ fn write_no_replay(out: *Io.Writer, proof: manifest.Proof, no_body: bool) !void 
     }
 }
 
-/// Whether a check of `properties` fails at a call to a function with no body.
-fn calls_no_body(properties: []const cbmc.Property) bool {
-    for (properties) |property| {
-        if (property.status == .failure and std.mem.eql(u8, property.check, no_body_check)) return true;
-    }
-    return false;
-}
-
 /// Writes the replay of a failed property, when it has one, and returns whether it wrote one.
-fn write_replay(out: *Io.Writer, arena: Allocator, proof: manifest.Proof, property: cbmc.Property) !bool {
+pub fn write_replay(out: *Io.Writer, arena: Allocator, proof: manifest.Proof, property: cbmc.Property) !bool {
     if (property.status != .failure or !replay.replays(property)) return false;
     const values = try replay.values_of(arena, property.trace) orelse return false;
     try replay.write(out, proof, values);
@@ -181,27 +140,6 @@ pub const cached_mark = ", from the cache";
 /// report gives (decision 57).
 pub const object_bits_mark = ", at {d} object bits";
 
-/// The calls that led to the failure, the innermost first, for each function that maps to Zig.
-fn write_calls(out: *Io.Writer, locator: *Locator, cwd: []const u8, property: cbmc.Property) !void {
-    var buffer: [calls_max]Call = undefined;
-    const calls = active_calls(property.trace, &buffer);
-    // An automatic proof is sapo's code, so its calls start at the function that it proves.
-    const first = report_place.first_call(property.trace);
-    var path = property.path;
-    var line = property.line;
-    var index = calls.len;
-    while (index > first) {
-        index -= 1;
-        const call = calls[index];
-        if (try locator.of_c_name(call.function)) |function| {
-            // A step of a contract is sapo's code, as the calls outside `first` are.
-            if (!report_place.is_contract_step(function)) try out.print("    in {s} at {s}:{d}\n", .{ function.name, shortened(cwd, path), line });
-        }
-        path = call.path;
-        line = call.line;
-    }
-}
-
 pub fn shortened(cwd: []const u8, path: []const u8) []const u8 {
     if (cwd.len == 0 or !std.mem.startsWith(u8, path, cwd)) return path;
     const rest = path[cwd.len..];
@@ -245,29 +183,6 @@ test "write_failure names CBMC's check of a leak [leak], at the line of the proo
     var out: Io.Writer = .fixed(&buffer);
     try write_failure(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false }, property);
     try testing.expectEqualStrings("p.zig:12: error: [leak] the proof ends with memory that it allocated and did not free\n", out.buffered());
-}
-
-test "write_calls passes over a step of a contract that an automatic proof calls" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    var locator: Locator = try .init(arena, testing.io, &.{});
-    const before: locate.Function = .{ .name = "before_call", .path = "/w/sapo/sapo_contract.zig", .decl_line = 120, .last_line = 122, .source = undefined, .node = undefined };
-    const old: locate.Function = .{ .name = "old", .path = "/w/proofs.zig", .decl_line = 9, .last_line = 11, .source = undefined, .node = undefined };
-    try locator.functions.put(arena, "c_before_call__3", before);
-    try locator.functions.put(arena, "spec_old__4", old);
-    const trace = [_]cbmc.Step{
-        .{ .kind = .call, .function = report_place.call_marker, .path = "/w/sapo_automatic.zig", .line = 195 },
-        .{ .kind = .@"return", .function = report_place.call_marker, .path = "/w/sapo_automatic.zig", .line = 9 },
-        .{ .kind = .call, .function = "c_before_call__3", .path = "/w/sapo_automatic_contract.zig", .line = 44 },
-        .{ .kind = .call, .function = "spec_old__4", .path = "/w/sapo/sapo_contract.zig", .line = 121 },
-        .{ .kind = .failure, .function = "spec_old__4", .path = "/w/proofs.zig", .line = 10 },
-    };
-    const property: cbmc.Property = .{ .id = "p.overflow.1", .check = "integer_overflow", .column = 0, .message = "m", .path = "/w/proofs.zig", .line = 10, .function = "spec_old__4", .status = .failure, .trace = &trace };
-    var buffer: [256]u8 = undefined;
-    var out: Io.Writer = .fixed(&buffer);
-    try write_calls(&out, &locator, "/w", property);
-    try testing.expectEqualStrings("    in old at proofs.zig:10\n", out.buffered());
 }
 
 test "write_inputs puts an input of sapo.allocator at the line of the allocator's caller" {
@@ -433,7 +348,7 @@ test "write_proof adds the stub to a call with no body, and writes no replay" {
     const arena = arena_state.allocator();
     var locator: Locator = try .init(arena, testing.io, &.{});
     const assertion: cbmc.Property = .{ .id = "p.assertion.1", .check = "assert", .column = 5, .message = "the result is zero", .path = "/w/p.zig", .line = 4, .function = "p", .status = .failure, .trace = &.{} };
-    const no_body: cbmc.Property = .{ .id = "p.no-body.c_fill", .check = no_body_check, .column = 0, .message = "no body for callee c_fill", .path = "/w/p.zig", .line = 3, .function = "p", .status = .failure, .trace = &.{} };
+    const no_body: cbmc.Property = .{ .id = "p.no-body.c_fill", .check = report_check.no_body_check, .column = 0, .message = "no body for callee c_fill", .path = "/w/p.zig", .line = 3, .function = "p", .status = .failure, .trace = &.{} };
     const outcome: cbmc.Outcome = .{ .properties = &.{ assertion, no_body }, .errors = &.{}, .complete = true };
     var buffer: [1024]u8 = undefined;
     var out: Io.Writer = .fixed(&buffer);

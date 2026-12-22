@@ -31,8 +31,8 @@
             .lazy = true,
         },
         .stdx = .{
-            .url = "git+https://github.com/c4milo/stdx#ea3b043ee040478fc04730340d2cc6afac00313f",
-            .hash = "stdx-0.12.0-BD60tsYTaQC6HOGeVI7qePBx1fOCmSVZ9apFb48spdN4",
+            .url = "git+https://github.com/c4milo/stdx#942d4fcbbbb03dd8978befae7ef25c055e6b5897",
+            .hash = "stdx-0.13.0-BD60tv6_aQBScV8n4AwO1bOnQQk6f4We0MQ5lOxi376g",
         },
     },
     .paths = .{

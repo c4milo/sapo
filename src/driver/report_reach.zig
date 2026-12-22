@@ -33,12 +33,16 @@ pub fn write(
     for (properties) |property| {
         if (!report_verdict.is_unreached(proof, property)) continue;
         try report.write_place(out, cwd, try place_of(locator, property));
-        if (is_call(property)) {
-            try out.print(": {s}: [{s}] no input reaches the call of {s}\n", .{ level, checks.reach_check, proof.automatic_function });
-        } else {
-            try out.print(": {s}: [{s}] no input reaches this assert: {s}\n", .{ level, checks.reach_check, property.message });
-        }
+        try out.print(": {s}: [{s}] ", .{ level, checks.reach_check });
+        try write_message(out, proof, property);
+        try out.writeByte('\n');
     }
+}
+
+/// Writes what the report says of a reach check that no input reaches.
+pub fn write_message(out: *Io.Writer, proof: manifest.Proof, property: cbmc.Property) Io.Writer.Error!void {
+    if (is_call(property)) return out.print("no input reaches the call of {s}", .{proof.automatic_function});
+    try out.print("no input reaches this assert: {s}", .{property.message});
 }
 
 fn is_call(property: cbmc.Property) bool {
@@ -47,7 +51,7 @@ fn is_call(property: cbmc.Property) bool {
 
 /// The place of a reach check: the place of its assert, or the line of the function that an
 /// automatic proof calls. A call whose function the locator does not find keeps its own place.
-fn place_of(locator: *Locator, property: cbmc.Property) !Place {
+pub fn place_of(locator: *Locator, property: cbmc.Property) !Place {
     if (!is_call(property)) return report_place.own(property);
     const function = try locator.of_c_name(property.message) orelse return report_place.own(property);
     return .{ .path = function.path, .line = function.decl_line, .column = 0 };

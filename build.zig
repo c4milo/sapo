@@ -20,6 +20,7 @@ const checks = @import("build/checks.zig");
 const tables = @import("build/tables.zig");
 const names = @import("build/names.zig");
 const programs = @import("build/programs.zig");
+const settings = @import("build/settings.zig");
 const many_proofs = @import("build/many_proofs.zig");
 const proof_imports = @import("build/imports.zig");
 const proof_open = @import("build/open.zig");
@@ -69,6 +70,9 @@ pub const ProofOptions = struct {
     /// second run of CBMC for each proof. The driver writes the lines to an LCOV file,
     /// `zig-out/coverage/<proof file>.<architecture>.lcov`.
     coverage: bool = false,
+    /// Whether the driver also writes what fails the build to a SARIF file, which GitHub shows as
+    /// alerts (decision 61): `zig-out/sarif/<proof file>.<architecture>.sarif`.
+    sarif: bool = false,
     /// Whether the driver keeps the result of each run of CBMC in the project's Zig cache, and
     /// gives it to a proof whose C and CBMC's arguments did not change (decision 36).
     cache: bool = true,
@@ -144,17 +148,6 @@ fn with_sapo(b: *std.Build, imports: []const std.Build.Module.Import, module: *s
     }) catch @panic("OOM");
 }
 
-/// The directory of the slots of memory that the runs of every driver share (decision 20). Every
-/// build of the user shares Zig's global cache, so every driver shares these slots.
-fn memory_slots_path(b: *std.Build) []const u8 {
-    return b.graph.global_cache_root.join(b.allocator, &.{ "sapo", "memory-slots" }) catch @panic("OOM");
-}
-
-/// The directory of the results that the driver keeps, in the project's Zig cache (decision 36).
-fn results_path(b: *std.Build) []const u8 {
-    return b.cache_root.join(b.allocator, &.{ "sapo", "results" }) catch @panic("OOM");
-}
-
 fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Build.Step.Run {
     const copies = proof_imports.copies(b, options.imports, parts.module);
     // The shapes step and the driver read the module folders of the project, so a report names
@@ -191,7 +184,7 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     run.addPrefixedDirectoryArg("--zig-lib=", .{ .cwd_relative = b.graph.zig_lib_directory.path orelse "." });
     // The driver's gcc runs this zig's zig cc on the C (decision 25).
     run.addArg(b.fmt("--zig={s}", .{b.graph.zig_exe}));
-    run.addArg(b.fmt("--memory-slots={s}", .{memory_slots_path(b)}));
+    run.addArg(b.fmt("--memory-slots={s}", .{settings.memory_slots_path(b)}));
     run.addPrefixedFileArg("--module=", options.root_source_file);
     run.addPrefixedFileArg("--module=", parts.proof_root);
     if (parts.module.root_source_file) |path| run.addPrefixedFileArg("--module=", path);
@@ -199,25 +192,9 @@ fn add_proofs_with(b: *std.Build, parts: Parts, options: ProofOptions) *std.Buil
     for (options.proofs) |name| run.addArg(b.fmt("--proof={s}", .{name}));
     if (parts.names) |given| names.add_run(b, given, object.getEmittedBin(), options.root_source_file, options.proofs, run);
     programs.add(b, parts.owner, run, .{ .cbmc = options.cbmc, .kissat = options.kissat, .z3 = options.z3 });
-    add_settings(b, run, options);
+    settings.add(b, run, options);
     _ = run.addPrefixedOutputDirectoryArg("--work=", "sapo");
     return run;
-}
-
-/// Gives `run` the settings of `options` that are not their default.
-fn add_settings(b: *std.Build, run: *std.Build.Step.Run, options: ProofOptions) void {
-    if (options.object_bits) |bits| run.addArg(b.fmt("--object-bits={d}", .{bits}));
-    if (options.timeout_seconds) |seconds| run.addArg(b.fmt("--timeout={d}", .{seconds}));
-    if (options.solver) |solver| run.addArg(b.fmt("--solver={s}", .{@tagName(solver)}));
-    if (options.jobs) |jobs| run.addArg(b.fmt("--jobs={d}", .{jobs}));
-    if (options.memory_mib) |mib| run.addArg(b.fmt("--memory={d}", .{mib}));
-    if (options.memory_total_mib) |mib| run.addArg(b.fmt("--memory-total={d}", .{mib}));
-    if (options.cache) run.addArg(b.fmt("--cache={s}", .{results_path(b)}));
-    if (options.undefined_reads) run.addArg("--undefined-reads");
-    if (options.coverage) {
-        const lcov = b.fmt("coverage/{s}.{t}.lcov", .{ std.fs.path.stem(options.root_source_file.getDisplayName()), options.architecture });
-        run.addArg(b.fmt("--coverage={s}", .{b.getInstallPath(.prefix, lcov)}));
-    }
 }
 
 /// CLAUDE.md, Conventions: the cognitive-complexity threshold. Never raised: a function over it is
@@ -244,7 +221,7 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(driver);
     module.addImport(tables.shapes_import, tables.shapes_module(b, driver));
-    module.addImport(tables.refusals_import, tables.refusals_module(b, driver, memory_slots_path(b)));
+    module.addImport(tables.refusals_import, tables.refusals_module(b, driver, settings.memory_slots_path(b)));
 
     // Each step below is sapo's own. A project that depends on sapo stops here, before the lint
     // asks for pepegrillo.
@@ -296,7 +273,7 @@ pub fn build(b: *std.Build) void {
         refused.expect_errors = .{ .contains = case.error_text };
         test_step.dependOn(&refused.step);
     }
-    many_proofs.add(b, test_step, driver, memory_slots_path(b));
+    many_proofs.add(b, test_step, driver, settings.memory_slots_path(b));
     // The tests of this file and of build/: where the build takes CBMC, Kissat and Z3 from (decision 23).
     const build_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("build.zig"),
@@ -413,13 +390,20 @@ fn with_names(b: *std.Build, parts: Parts) Parts {
 fn add_checked_examples(b: *std.Build, parts: Parts, examples_step: *std.Build.Step, architecture: Architecture, examples: []const checks.CheckedExample) void {
     for (examples) |example| {
         const imports = example_imports(b, example.module);
-        const run = add_proofs_with(b, parts, .{
+        const options: ProofOptions = .{
             .root_source_file = b.path(example.file),
             .imports = imports,
             .private_imports = example.private_imports,
             .architecture = architecture,
             .coverage = example.coverage.len > 0,
-        });
+            .sarif = example.sarif.len > 0,
+        };
+        const run = add_proofs_with(b, parts, options);
+        if (options.sarif) {
+            const written = b.addCheckFile(.{ .cwd_relative = settings.install_path(b, options, "sarif", "sarif") }, .{ .expected_matches = example.sarif });
+            written.step.dependOn(&run.step);
+            examples_step.dependOn(&written.step);
+        }
         for (example.failures) |failure| run.addCheck(.{ .expect_stdout_match = failure });
         for (example.coverage) |line| run.addCheck(.{ .expect_stdout_match = line });
         const summary = b.fmt("sapo: {d} of {d} proofs gave the result they expect\n", .{ example.proofs - example.failed, example.proofs });

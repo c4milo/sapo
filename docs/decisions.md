@@ -3682,7 +3682,8 @@ What it leaves out: Z3 as a default, and a choice of the solver by sapo.
 
 ## 61. A SARIF file of the failures (2026-12-22)
 
-**owner**: this entry is a proposal. Nothing of it is built.
+**Ruled** on 2026-12-22. The owner took the proposed answer to each of the three questions below.
+Built on the same day.
 
 sapo's report is text. SARIF 2.1.0 is the JSON format of OASIS for the results of analysis tools.
 GitHub reads it, shows each result as an alert, and marks the line in a pull request. Today a user
@@ -3740,3 +3741,28 @@ The questions:
 
 What it leaves out: line coverage, which the LCOV file holds, one file for all the runs of a build,
 and an upload by sapo.
+
+What the build does:
+
+- The text report and the file take the checks, their messages and the calls from the same
+  functions. Each failure of a proof has its own result, and its own replay test where it has one.
+  The text report gives one replay for each proof.
+- A folder whose name starts with a dot, `zig-pkg`, `zig-cache`, `zig-out` and `node_modules` are
+  outside the project. A file outside the repository gets a `file:` URI in the code flow.
+- A proof with no verdict and no undecided check has the rule `not_decided`. A `should_fail` proof
+  that passes has the rule `should_fail`. Each other rule is a check name.
+- The columns count characters, and the file says so.
+- `examples/automatic.zig` and `examples/vacuous.zig` write their files in sapo's own checks, which
+  hold parts of each one. One run by hand gave each of 41 example files a SARIF file on both
+  architectures. The schema of OASIS took all 82, and each of their 28 results ends where its line
+  ends.
+- No file was uploaded to GitHub.
+
+Two choices of the build that the proposal did not hold:
+
+- Each path starts from the nearest directory that holds the project and a `.git`. With the
+  directory of the build, the paths of a project in a folder of its repository would name no file.
+- SARIF asks for `{{` in place of a literal brace in a message, since `{0}` names an argument. sapo
+  writes one brace. GitHub's page does not say that it reads the two as one, and a replay test that
+  a person copies from an alert must compile. A replay test holds no digit after a brace, but the
+  message of an assert or a string input can hold `{0}`.

@@ -105,29 +105,11 @@ pub fn keep_proof(
     try proofs.append(arena, .{ .name = name, .lines = kept });
 }
 
-/// Writes the LCOV file of the proofs' lines to `path`, and says so on `out`. False when the
-/// driver cannot, after it wrote why on `errors`.
-pub fn write_lcov_file(
-    arena: Allocator,
-    io: Io,
-    out: *Io.Writer,
-    errors: *Io.Writer,
-    path: []const u8,
-    proofs: []const Proof,
-) !bool {
+/// The bytes of the LCOV file of `proofs`.
+pub fn lcov_file(arena: Allocator, proofs: []const Proof) ![]const u8 {
     var text: Io.Writer.Allocating = .init(arena);
     try write_lcov(&text.writer, proofs);
-    const directory = std.fs.path.dirname(path) orelse ".";
-    Io.Dir.cwd().createDirPath(io, directory) catch |failure| {
-        try errors.print("sapo: cannot make the directory {s}: {s}\n", .{ directory, @errorName(failure) });
-        return false;
-    };
-    Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = text.written() }) catch |failure| {
-        try errors.print("sapo: cannot write the coverage to {s}: {s}\n", .{ path, @errorName(failure) });
-        return false;
-    };
-    try out.print("sapo: wrote the coverage to {s}\n", .{path});
-    return true;
+    return text.written();
 }
 
 /// Writes the lines of each proof in LCOV's form: a record for each file of each proof, named by
@@ -258,26 +240,11 @@ test "sapo_directory gives the directory of the module whose root is sapo.zig" {
     try testing.expectEqualStrings("", sapo_directory(&.{"/w/proofs.zig"}));
 }
 
-test "write_lcov_file makes the file's directory, writes the file, and says where" {
+test "lcov_file holds a record for each file of each proof" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    const path = try std.fs.path.join(arena, &.{ root, "coverage", "p.lcov" });
-    var out_buffer: [512]u8 = undefined;
-    var errors_buffer: [512]u8 = undefined;
-    var out: Io.Writer = .fixed(&out_buffer);
-    var errors: Io.Writer = .fixed(&errors_buffer);
-    try testing.expect(try write_lcov_file(arena, testing.io, &out, &errors, path, &.{.{ .name = "proof_a", .lines = test_lines[1..2] }}));
-    const text = try tmp.dir.readFileAlloc(testing.io, "coverage/p.lcov", arena, .limited(1024));
+    const text = try lcov_file(arena_state.allocator(), &.{.{ .name = "proof_a", .lines = test_lines[1..2] }});
     try testing.expectEqualStrings("TN:proof_a\nSF:/w/a.zig\nDA:3,1\nLF:1\nLH:1\nend_of_record\n", text);
-    try testing.expectEqualStrings(try std.fmt.allocPrint(arena, "sapo: wrote the coverage to {s}\n", .{path}), out.buffered());
-    // A directory that a file holds the name of cannot be made.
-    const blocked = try std.fs.path.join(arena, &.{ root, "coverage", "p.lcov", "q.lcov" });
-    try testing.expect(!try write_lcov_file(arena, testing.io, &out, &errors, blocked, &.{}));
-    try testing.expectStringStartsWith(errors.buffered(), "sapo: cannot make the directory ");
 }
 
 test "keep_proof writes the coverage of a proof, and keeps its lines in scope" {

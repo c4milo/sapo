@@ -547,6 +547,12 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - A line is reached when some block that holds it is satisfied. Most blocks that are not satisfied
   are the branch of a check that holds, and each such branch shares its line with a block that
   runs. The report gives each `.zig` file outside `std` and outside the directory of `sapo.zig`.
+- With `--sarif=<file>`, the driver writes the results of the proofs that fail the run to a SARIF
+  2.1.0 file, after the last proof (decision 61). The text report and the file take the checks, their
+  messages and the calls from the same functions (`report_check.zig`, `report_calls.zig`). The file
+  holds the rule of each check name, whatever its results are. `--project=<dir>` names the directory
+  of the build. A result points to a file under it, outside each folder whose name starts with a
+  dot and each `zig-pkg`, `zig-cache`, `zig-out` and `node_modules`.
 - With `--cache=<dir>`, which `add_proofs` gives as `.zig-cache/sapo/results`, the driver keeps the
   result of the last step of each run, the run of coverage too (`cache.zig`, decision 36). The key
   is the SHA-256 of the format, the version that `zig version` prints, the bytes of `cbmc` and of

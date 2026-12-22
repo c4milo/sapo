@@ -25,6 +25,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Facts about each item](#facts-about-each-item)
 - [Vacuous proofs](#vacuous-proofs)
 - [Line coverage](#line-coverage)
+- [Alerts on GitHub](#alerts-on-github)
 - [The cache of results](#the-cache-of-results)
 - [Object bits](#object-bits)
 - [Reads of undefined memory](#reads-of-undefined-memory)
@@ -1608,6 +1609,49 @@ sapo runs CBMC a second time on each proof, in CBMC's mode of coverage, `--cover
 seven proofs of `examples/`, the second run took about the time of the first
 ([decision 30](decisions.md#30-line-coverage-of-a-proof-2026-12-18)).
 
+## Alerts on GitHub
+
+GitHub reads SARIF, a JSON format for the results of analysis tools. It shows each result as an
+alert, and marks the line in a pull request. Set `.sarif = true` in the options of `add_proofs`, and
+the build also writes what fails it to a SARIF file. For `src/codec_proofs.zig` on x86-64, the file
+is `zig-out/sarif/codec_proofs.x86_64.sarif`.
+
+A step of the workflow then uploads the folder. It must also run after `zig build verify` fails:
+
+```yaml
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read # A private repository needs it.
+    steps:
+      # The steps that check out the repository and install Zig come first.
+      - run: zig build verify
+      - uses: github/codeql-action/upload-sarif@v4
+        if: ${{ !cancelled() }}
+        with:
+          sarif_file: zig-out/sarif
+```
+
+- A check that fails is an error. A check that CBMC did not decide, a proof with no verdict, a
+  vacuous proof, and a proof that passes against its `.should_fail` are each a warning.
+- A proof that gives the result it expects adds nothing, and neither does a cover. The report, each
+  verdict and the exit status stay as they are.
+- The rule of an alert is the [check name](#check-names). Its text is the report's, with the name of
+  the proof, the inputs and the replay test. The calls from the proof to the check are its code flow.
+- A check outside the project, such as one in Zig's standard library, is at the innermost call in a
+  file of the project. The text names the line of the check. The project is the directory of the
+  build, less the folders of packages and of built files.
+- Each path starts from the nearest folder that holds a `.git`, so the project can be in a folder
+  of its repository.
+- Upload the file of a run of every proof. A run of [some proofs by name](#proofs-by-name) writes
+  the results of those proofs alone.
+- Two proof files with the same name in different folders write the same file. Give each one a name
+  of its own.
+- GitHub takes SARIF for a public repository, and for a private one with GitHub Code Security.
+
 ## The cache of results
 
 sapo keeps the result of each run of CBMC in the project's Zig cache, in
@@ -1922,6 +1966,7 @@ the type that holds it.
 | `.memory_mib` | 4096 | The MiB that one run of CBMC may hold, for each proof whose options set none. |
 | `.memory_total_mib` | half of the machine's memory | The MiB that the runs of CBMC may hold at once. |
 | `.coverage` | `false` | Runs CBMC a second time on each proof, and reports each line that no input reaches. See [Line coverage](#line-coverage). |
+| `.sarif` | `false` | Also writes what fails the build to a SARIF file, which GitHub shows as alerts. See [Alerts on GitHub](#alerts-on-github). |
 | `.undefined_reads` | `false` | The `.undefined_reads` of each proof whose options set none, less each proof with loop invariants or a contract. See [Reads of undefined memory](#reads-of-undefined-memory). |
 | `.cache` | `true` | Keeps the result of each run of CBMC in the project's Zig cache, and gives it to a proof whose C and CBMC's arguments did not change. See [The cache of results](#the-cache-of-results). |
 
