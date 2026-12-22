@@ -2020,7 +2020,7 @@ record the rulings.
 | `sapo.any_sentinel_slice(T, sentinel, storage)` | Fills `storage` with any values, and gives a slice of it of any length up to `storage.len - 1`, with `sentinel` after it. See [Pointers with a sentinel](#pointers-with-a-sentinel). |
 | `sapo.any_new_sentinel_slice(T, sentinel, len_max)` | A slice of new memory, with any values, of any length up to `len_max`, with `sentinel` after it. |
 | `sapo.assume(condition)` | Keeps only the inputs for which `condition` holds. |
-| `sapo.assert(condition, "message")` | A property with its own message, of at most 200 bytes. |
+| `sapo.assert(condition, "message")` | A property with its own message, of at most 200 bytes. The report writes a byte that is no text as Zig does, `\x1e`. |
 | `sapo.cover(condition, "message")` | Reports whether an input reaches this line with `condition` true. |
 | `sapo.forall(len_max, len, context, predicate)` | Whether `predicate(context, index)` is true at each index below `len`, for a `len` of at most `len_max`. See [Facts about each item](#facts-about-each-item). |
 | `sapo.exists(len_max, len, context, predicate)` | Whether `predicate(context, index)` is true at one index below `len` or more. |

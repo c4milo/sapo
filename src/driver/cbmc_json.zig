@@ -49,9 +49,45 @@ const Open = struct {
     name: []const u8 = "",
 };
 
-/// The tree of `text`, one JSON text (RFC 8259 §2). `features` are the CPU features that the
-/// program read once when it started.
+/// The tree of `text`, the report of CBMC. `features` are the CPU features that the program read
+/// once when it started. CBMC copies the bytes of a message as they are, and JSON takes no control
+/// byte in a string and no byte that is not UTF-8. So `parse` reads a report that JSON refuses again,
+/// with each such byte as text, as in `\xff`.
 pub fn parse(arena: Allocator, text: []const u8, features: CpuFeatures) Error!Value {
+    return read(arena, text, features) catch |failure| {
+        if (failure == error.OutOfMemory) return failure;
+        const legal = try with_legal_bytes(arena, text);
+        return if (legal.len == text.len) failure else read(arena, legal, features);
+    };
+}
+
+/// `text` with each byte that JSON refuses in a string as the JSON of `\xNN`. A line break and a
+/// tab stay, since JSON takes them between its values, and CBMC escapes them in a string.
+fn with_legal_bytes(arena: Allocator, text: []const u8) Allocator.Error![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var index: usize = 0;
+    while (index < text.len) {
+        const len = legal_len(text[index..]);
+        if (len == 0) try out.print(arena, "\\\\x{x:0>2}", .{text[index]}) else try out.appendSlice(arena, text[index..][0..len]);
+        index += @max(len, 1);
+    }
+    return out.items;
+}
+
+/// The bytes of the character that starts `text`, or 0 when JSON refuses its first byte.
+fn legal_len(text: []const u8) usize {
+    switch (text[0]) {
+        '\n', '\r', '\t', ' '...0x7f => return 1,
+        else => {},
+    }
+    const len = std.unicode.utf8ByteSequenceLength(text[0]) catch return 0;
+    if (len == 1 or len > text.len) return 0;
+    _ = std.unicode.utf8Decode(text[0..len]) catch return 0;
+    return len;
+}
+
+/// The tree of `text`, one JSON text (RFC 8259 §2).
+fn read(arena: Allocator, text: []const u8, features: CpuFeatures) Error!Value {
     // An unescaped string is never longer than the text that holds it.
     const storage = try arena.alloc(u8, text.len);
     var reader: json.TextReader = .init(text, storage, .text, features);
@@ -170,6 +206,14 @@ test "parse keeps a string almost as long as the text" {
     try testing.expectEqualStrings("a\tbcdefgh", root.string);
 }
 
+test "parse gives each byte of a string that JSON refuses as text, and keeps each character" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const root = try parse(arena_state.allocator(), "[\n\t\"a\xffb \x01 \xc3\xba \xe2\x82 \x7f\\n \xed\xa0\x80\", \"\xc3\"]\r\n", .{});
+    try testing.expectEqualStrings("a\\xffb \\x01 \u{fa} \\xe2\\x82 \x7f\n \\xed\\xa0\\x80", root.array[0].string);
+    try testing.expectEqualStrings("\\xc3", root.array[1].string);
+}
+
 test "parse refuses a text that is empty, cut short or not JSON" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -178,6 +222,8 @@ test "parse refuses a text that is empty, cut short or not JSON" {
     try expect_refused(arena, "[{\"a\": 1}");
     try expect_refused(arena, "CBMC version 6.11.0");
     try expect_refused(arena, "[] []");
+    // A report that ends inside a character.
+    try expect_refused(arena, "[\"\xe2\x82");
 }
 
 fn expect_refused(arena: Allocator, text: []const u8) !void {
