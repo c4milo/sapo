@@ -3766,3 +3766,71 @@ Two choices of the build that the proposal did not hold:
   writes one brace. GitHub's page does not say that it reads the two as one, and a replay test that
   a person copies from an alert must compile. A replay test holds no digit after a brace, but the
   message of an assert or a string input can hold `{0}`.
+
+## 62. Gaps that connect-zig showed (2026-12-22)
+
+**owner**: this entry is a proposal. Nothing of it is built.
+
+On 2026-12-22, sapo ran on connect-zig at the commit `9bb5b17`: on its `protobuf` module, the
+runtime of protocol buffers, and on its `connect` module, the core of the RPC protocols. A scratch
+project held the proofs, on x86-64 Linux with CBMC 6.11.0 and MiniSat. The trial found no bug in
+connect-zig.
+
+- Hand proofs passed for the round trips of the wire format: a varint of any `u64`, zigzag, and a
+  value of each of seven scalar kinds. Each took less than 3 s.
+- One automatic set for each of 22 files gave 28 proofs. 18 passed, and 6 had no result after 12 s.
+  4 failed: 2 at an assert that the function's caller must meet, and 2 at an `.unwind` too small.
+- The sets skipped 49 functions. 27 of them take an argument of a type that sapo makes no value of.
+
+One failure was sapo's own. CBMC gave a `bool` of `sapo.any` any byte, and not only 0 and 1, so a
+proof of right code failed. The commit `0833442` fixes it. These gaps remain:
+
+- **A loop invariant frees a `bool` or an enum to a value that the type does not have.** After the
+  loop, a `bool` was neither true nor false, and a `switch` on an enum failed at
+  `[corrupt_switch]`. A user can state the values of an enum in `holds`. No `holds` can state them
+  for a `bool`, because Zig removes `seen == true or seen == false`.
+- **A set makes no value that holds a slice.** At least 22 of the 27 functions take only values and
+  slices, as `[]const Header` does, where a `Header` holds two strings. A set also proves no
+  method of `wire.Reader`, which holds the bytes that it reads. A `sapo_invariant` in the type does
+  not help: sapo then names each method as skipped.
+- **A set proves no method of an enum with no rule.** Decision 33 left out a type with no rule,
+  because each of its fields gets any value. An enum has no field, and each of its values is legal.
+- **The report does not tell what a set left out.** A file whose sets give no proof stops with
+  `ManifestMissing`, and tells the user to build it from sapo's proof root, which the user did. The
+  report names no type that has no rule. `parse_timestamp` passed with texts of up to 6 bytes, but
+  it refuses each text under 20 bytes at its first line.
+
+Tried by hand:
+
+- The driver added `seen == 0 || seen == 1` to the invariant of a loop. The proof of the `bool` then
+  passed, with one check more.
+- Four functions that the sets skip took arguments made with `sapo.any_new_slice`: `find_header`,
+  `origin_permitted`, `deadline_of_query` and `selected`. Each proof passed in less than 2 s.
+- A set over the enum itself, `sapo.automatic(code.Code, .{ .unwind = 20 })`, proves its methods
+  today. 3 of 5 passed, and 2 failed at an assert that the caller must meet.
+
+The questions:
+
+1. What a loop invariant frees. Proposed: the driver adds the legal values of each `bool` and each
+   enum of `.values` to the invariant. The check of the invariant then also covers them, and the
+   user writes nothing. An enum that is not exhaustive keeps any value. The alternative is a line in
+   the guide. It gives a user no way to state a `bool`.
+2. Arguments that hold slices. Proposed: a set makes a struct, an optional or a slice whose parts
+   are values and slices, to a depth of 4. Each slice inside is new memory of up to
+   `.slice_len_max` items, as `sapo.any_new_slice` gives. A type with a rule keeps its rule. The
+   alternative is that a type declares `sapo_any`, as today. That puts sapo's calls in a library
+   that a project may not want to change.
+3. Methods of an enum. Proposed: the set of a module also proves the methods of each enum that the
+   module declares. The new proofs can fail at an assert that the caller must meet, so a project's
+   run can fail after it moves to this version. The alternative keeps a set over each enum.
+4. The report of a set. Proposed: a file with no proof says so, and exits with status 2 as today. A
+   type with functions and no rule gets one line, as a skipped function does. The alternative adds
+   a check that finds each automatic proof that ends before most of its function. Line coverage
+   shows that today, for a second run of CBMC.
+
+What it leaves out:
+
+- A value for a `comptime` parameter that is an enum, such as `comptime kind: Kind`. 7 functions
+  have one, and each also takes a type that must fit the kind.
+- An argument that holds a function pointer or a pointer to one item, which 4 functions take.
+- Text that `std.fmt` writes. 3 proofs that format a number stopped at a limit, as in decision 55.
