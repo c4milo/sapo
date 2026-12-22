@@ -9,6 +9,7 @@ pub const refused_cases = @import("checks_refused.zig").refused_cases;
 
 const checks_replays = @import("checks_replays.zig");
 const checks_sarif = @import("checks_sarif.zig");
+const checks_values = @import("checks_values.zig");
 const excerpts = @import("checks_excerpts.zig");
 
 /// An example file: the count of its proofs, and the line that the report writes for each failure
@@ -187,11 +188,10 @@ pub const feature_examples = [_]CheckedExample{
     } },
     // A read of a byte that `undefined` wrote fails at its Zig line: a field that crosses a return
     // and an argument, and a byte past a copy of a length that the proof sets (decision 58).
-    .{ .file = "examples/undefined.zig", .proofs = 15, .failures = &.{
-        "examples/undefined.zig:36:40: note: [undefined] a read of undefined memory\n",
-        "examples/undefined.zig:62:18: note: [undefined] a read of undefined memory\n",
-        "examples/undefined.zig:125:21: note: [undefined] a read of undefined memory\n",
-    } },
+    .{ .file = "examples/undefined.zig", .proofs = 15, .failures = &checks_values.undefined_reads },
+    // The checks that Zig's C leaves out: a number, a tag name, a `switch` and an error (decision 63).
+    .{ .file = "examples/enum_values.zig", .proofs = 6, .failures = &checks_values.enum_values },
+    .{ .file = "examples/backend.zig", .proofs = 3, .failures = &checks_values.backend_branches },
     // A proof reads the private declarations of each file of a module, through the copy that
     // `.private_imports` opens. The report names the module's own file (decision 51).
     .{ .file = "examples/private_import.zig", .module = text_module, .private_imports = &.{"text"}, .proofs = 5, .failures = &.{

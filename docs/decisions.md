@@ -3853,8 +3853,8 @@ What it leaves out:
 ## 63. The two safety checks that the C leaves out (2026-12-22)
 
 **Ruled** on 2026-12-22: the owner took each proposal below. The build reads the lists that Zig
-writes, and this decision comes before question 2 of decision 62. Nothing of it is built yet. The
-guide names the gap ([Check names](guide.md#check-names)).
+writes, and this decision comes before question 2 of decision 62. Built on the same day, as "What
+the build does" at the end of this entry says.
 
 sapo gives PROVED for code that panics. The example of an enum for decision 62 showed it. Its method
 gave `@enumFromInt(8)` for an `enum(u8)` whose names are 1 to 7. A native program panics there with
@@ -3914,3 +3914,52 @@ The questions:
 
 What it costs: a second compile of each proof file. A proof that passed can fail, and the failure is
 true.
+
+What the build does:
+
+- The proposal named two checks. The IR showed a third with the same cause: the check of a corrupt
+  value at a `switch` with an `else`, and at each `continue` to a labeled `switch`. The C keeps the
+  check of a `switch` with no `else`, or with `inline else`. sapo puts back all of them, as
+  `corrupt_switch`.
+- `add_proofs` makes two objects of one root: the C, and LLVM IR for the same target. The driver
+  takes the IR as `--ir=<file.ll>`, which it requires.
+- The two compiles must hold the same code, and code can branch on `builtin.zig_backend`. The first
+  build of this decision gave PROVED for a conversion in the branch of the C backend, since the IR
+  held the other branch. It also failed each function that only the C held. So `sapo zig-lib` writes
+  a Zig library of links, and one file of its own, `std/builtin.zig`. There the name
+  `CompilerBackend.stage2_llvm`, which Zig's generated `builtin` reads, gives `.stage2_c`. The
+  alternatives were a module `builtin` of sapo's, which Zig refuses, and a failure at each branch
+  on the backend, which fails correct proofs. `examples/backend.zig` holds the shapes.
+- `builtin.object_format` still differs, `.c` in one compile and `.elf` in the other, and no file of
+  Zig's library decides it. A conversion in a branch that only `.c` takes has no check. No source
+  that sapo saw has such a branch.
+- The driver joins the two by place and by type, not by the text of a statement alone. The C also
+  makes an enum of a number with no check in Zig: a read from a packed struct, and code under
+  `@setRuntimeSafety(false)`. The IR holds no check for them, so sapo writes none.
+- For question 3, the rule reads from the other side. A check of the IR that finds no statement in
+  the C fails the proof at its place. A function of the C that the IR lacks fails as
+  `missing_checks`. Each message starts with `sapo cannot`.
+- An enum with a tag of more than 64 bits always fails so. No enum of the projects that sapo saw has
+  one.
+- C keeps an error and a `u16` in one type. So a copy of a `u16` at the place of an `@errorCast` is
+  checked as an error, and can fail with no fault. The alternative was to check the first copy
+  alone, and that could miss the right one.
+
+What showed that it holds:
+
+- The sweep of 38 functions again: each one that panics fails its proof, and the one that returns is
+  PROVED.
+- 61 shapes of code around these checks, as the operand of a call, a field, an optional, an inline
+  function, a generic function and a loop. A native ReleaseSafe program ran each shape on all 256
+  values of a byte. sapo proved the values that return and failed the values that panic, for 60
+  shapes. The one left is the enum with a tag of 100 bits, which fails on each value.
+- Names of functions, enums and errors that are no identifiers, and names longer than the 100 bytes
+  at which the C backend cuts them.
+- Automatic sets over nine modules of connect-zig, with 17 proofs: 10 are PROVED, 3 fail at an
+  assertion of connect-zig's own, and 4 reach a limit of 12 s. No message starts with `sapo cannot`.
+- 51 mutations of the new code. A test or an example fails for each one.
+
+What it cost, on a machine with 4 CPUs: each of the two compiles takes 0.06 s to 0.25 s for three
+examples. A module of connect-zig that imports the codecs of stdx takes 4 s with an empty cache,
+against 2 s for the C. The first compile with a new version of sapo also reads Zig's library again,
+since its path is new.

@@ -7,10 +7,10 @@ inputs at once. It compiles a proof to C with Zig's C backend, and
 [CBMC](https://github.com/diffblue/cbmc), the C Bounded Model Checker, turns the C into a formula
 for a SAT solver. When a check can fail, sapo prints the Zig line and the inputs that make it fail.
 
-Each Zig safety check that a proof reaches, but [two](#what-a-proof-does-not-cover), is a property:
-a statement that CBMC proves for every input, or refutes with one input. An integer overflow, an
-index out of bounds, a null unwrap, an `unreachable` and a `std.debug.assert` are each a property,
-and so is each `sapo.assert`. A proof needs no assertion to find a crash.
+Each Zig safety check that a proof reaches is a property: a statement that CBMC proves for every
+input, or refutes with one input. An integer overflow, an index out of bounds, a null unwrap, an
+`unreachable` and a `std.debug.assert` are each a property, and so is each `sapo.assert`. A proof
+needs no assertion to find a crash.
 
 The latest release is [v0.1.0](https://github.com/c4milo/sapo/releases/tag/v0.1.0). This README
 describes main, which holds features that came after it. sapo needs Zig 0.16.0 and CBMC, and was
@@ -202,6 +202,7 @@ proof that the function is correct, and a proof with `.should_fail` that finds t
 | Check an offset and a length from untrusted input | `offset + len <= total` overflows, or it wraps and accepts a range past the end | Compare the check with a reference in a wider type | [`bounds.zig`](examples/bounds.zig) |
 | Compute the size of a table before it reserves memory | `header + count * size` wraps to a small number | Compare the total with a total in a wider type | [`bounds.zig`](examples/bounds.zig) |
 | Align an address or an offset | `address + alignment - 1` overflows near the top of the address space | Assert each property that a caller relies on | [`align.zig`](examples/align.zig) |
+| Make an enum of a byte from outside the program | `@enumFromInt` of a number that no value has, or a cast of the bytes to a struct with an enum | Try each byte; sapo puts back the checks that Zig's C leaves out | [`enum_values.zig`](examples/enum_values.zig) |
 | Parse a decimal number from text | A parser that wraps accepts "65536" as 0 | Compare with a reference in a wider type, and format each value, then parse it back | [`parse_integer.zig`](examples/parse_integer.zig) |
 | Encode and decode a varint (LEB128) | A lenient decoder accepts two forms of one value | Decode any bytes, encode the value again, and require the same bytes | [`varint.zig`](examples/varint.zig) |
 | Search sorted values | An off-by-one misses a value, or the loop does not end | Compare with a linear scan; `[unwind]` finds a loop that does not end | [`binary_search.zig`](examples/binary_search.zig) |
@@ -294,10 +295,6 @@ particular:
   each one. [`examples/architecture.zig`](examples/architecture.zig) holds a proof whose result
   depends on it: a `c_char` is signed on x86-64 and unsigned on aarch64.
 - Code under `@setRuntimeSafety(false)` has no checks, so it has no properties.
-- Two of Zig's safety checks are missing, because Zig 0.16.0's C backend leaves them out: a number
-  with no name that `@enumFromInt` or `@tagName` takes, and an error outside the set of
-  `@errorCast`. A proof can pass where the program panics there. The guide tells when
-  ([Check names](docs/guide.md#check-names)), and decision 63 proposes the checks.
 - A read of memory that the code set to `undefined` is a failure only with `.undefined_reads`, and
   the guide lists the reads that it does not check
   ([Reads of undefined memory](docs/guide.md#reads-of-undefined-memory)).
@@ -325,9 +322,11 @@ particular:
 A verdict depends on the programs that give it. A fault in one of them can hide a failure, or
 report a failure that is not there. A proof trusts each one:
 
-- Zig 0.16.0's compiler and its C backend. The proof checks the C that the backend writes, in
-  Debug. A release build of your program comes from another backend, often in another mode. So
-  sapo trusts that the C and your build both have the behavior of the Zig.
+- Zig 0.16.0's compiler, its C backend and its LLVM backend. The proof checks the C that the C
+  backend writes, in Debug, with the safety checks that only the LLVM backend writes
+  ([Values with no name](docs/guide.md#values-with-no-name)). A release build of your program comes
+  from another backend, often in another mode. So sapo trusts that the C and your build both have
+  the behavior of the Zig.
 - `zig cc`, which runs the preprocessor on the C of each proof and of CBMC's library.
 - sapo's library and driver. They give each input, write a property at each check, and read
   CBMC's result ([`docs/design.md`](docs/design.md) §1).

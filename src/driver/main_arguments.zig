@@ -11,13 +11,15 @@ const preprocess = @import("preprocess.zig");
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
 pub const usage =
-    \\usage: sapo verify --c=<file.c> --zig-lib=<dir> [option]...
+    \\usage: sapo verify --c=<file.c> --ir=<file.ll> --zig-lib=<dir> [option]...
     \\
     \\Proves each proof of a proof build: the C that the Zig C backend wrote from sapo's proof
     \\root. A build makes it with add_proofs from sapo's build.zig.
     \\
     \\options:
     \\  --c=<file.c>        the C of the proof build
+    \\  --ir=<file.ll>      the LLVM IR of the proof build, which holds the safety checks that
+    \\                      Zig's C backend leaves out
     \\  --zig-lib=<dir>     Zig's lib directory, which holds zig.h and std
     \\  --memory-slots=<dir>
     \\                      the slots of memory that every run of sapo shares; add_proofs
@@ -66,6 +68,8 @@ pub const usage =
 
 pub const Arguments = struct {
     c_path: []const u8 = "",
+    /// The LLVM IR of the same proofs, which holds the checks that the C leaves out (decision 63).
+    ir_path: []const u8 = "",
     zig_lib: []const u8 = "",
     /// The directory of the slots of memory that every driver shares (decision 20).
     memory_slots: []const u8 = "",
@@ -125,6 +129,7 @@ pub const ArgumentError = error{
     ExpectedVerify,
     UnknownArgument,
     MissingC,
+    MissingIr,
     MissingZigLib,
     MissingMemorySlots,
     InvalidNumber,
@@ -147,6 +152,7 @@ pub fn parse_arguments(arena: Allocator, given: []const []const u8) ArgumentErro
         } else try parse_path(&arguments, argument);
     }
     if (arguments.c_path.len == 0) return error.MissingC;
+    if (arguments.ir_path.len == 0) return error.MissingIr;
     if (arguments.zig_lib.len == 0) return error.MissingZigLib;
     if (arguments.memory_slots.len == 0) return error.MissingMemorySlots;
     arguments.modules = modules.items;
@@ -159,6 +165,8 @@ pub fn parse_arguments(arena: Allocator, given: []const []const u8) ArgumentErro
 fn parse_path(arguments: *Arguments, argument: []const u8) ArgumentError!void {
     if (value_of(argument, "--c=")) |value| {
         arguments.c_path = value;
+    } else if (value_of(argument, "--ir=")) |value| {
+        arguments.ir_path = value;
     } else if (value_of(argument, "--zig-lib=")) |value| {
         arguments.zig_lib = value;
     } else if (value_of(argument, "--memory-slots=")) |value| {
@@ -227,6 +235,7 @@ pub fn reason_of(failure: ArgumentError) ?[]const u8 {
         error.ExpectedVerify => "the first argument must be the command verify",
         error.UnknownArgument => "an argument is not an option sapo knows",
         error.MissingC => "--c=<file.c> is missing",
+        error.MissingIr => "--ir=<file.ll> is missing",
         error.MissingZigLib => "--zig-lib=<dir> is missing",
         error.MissingMemorySlots => "--memory-slots=<dir> is missing",
         error.InvalidNumber => "--object-bits and --timeout take a number, and --jobs a number above 0",
@@ -289,49 +298,51 @@ test "parse_arguments reads the solver, the jobs and the memory, and refuses 0 f
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const arguments = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--solver=cadical", "--jobs=3", "--memory=512", "--memory-total=2048" });
+    const arguments = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots", "--solver=cadical", "--jobs=3", "--memory=512", "--memory-total=2048" });
     try testing.expectEqual(.cadical, arguments.solver);
     try testing.expectEqual(3, arguments.jobs.?);
     try testing.expectEqual(512, arguments.memory_mib.?);
     try testing.expectEqual(2048, arguments.memory_total_mib.?);
     for ([_][]const u8{ "--jobs=0", "--memory=0", "--memory-total=0" }) |zero| {
-        try testing.expectError(error.InvalidNumber, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", zero }));
+        try testing.expectError(error.InvalidNumber, parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots", zero }));
     }
-    try testing.expectError(error.UnknownSolver, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--solver=bitwuzla" }));
+    try testing.expectError(error.UnknownSolver, parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots", "--solver=bitwuzla" }));
 }
 
-test "parse_arguments refuses arguments without the C, Zig's lib or the memory slots" {
+test "parse_arguments refuses arguments without the C, the LLVM IR, Zig's lib or the memory slots" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const given = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--kissat=/opt/kissat", "--z3=/opt/z3", "--solver=z3", "--zig=/opt/zig" });
+    const given = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots", "--kissat=/opt/kissat", "--z3=/opt/z3", "--solver=z3", "--zig=/opt/zig" });
+    try testing.expectEqualStrings("p.ll", given.ir_path);
     try testing.expectEqualStrings("/slots", given.memory_slots);
     try testing.expectEqualStrings("/opt/kissat", given.kissat_program);
     try testing.expectEqualStrings("/opt/z3", given.z3_program);
     try testing.expectEqual(.z3, given.solver);
     try testing.expectEqualStrings("/opt/zig", given.zig_program);
-    const plain = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" });
+    const plain = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots" });
     try testing.expectEqualStrings("kissat", plain.kissat_program);
     try testing.expectEqualStrings("z3", plain.z3_program);
     try testing.expectEqualStrings("zig", plain.zig_program);
     try testing.expectEqual(null, plain.coverage_path);
-    const alerted = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--sarif=out/p.sarif", "--project=/w" });
+    const alerted = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots", "--sarif=out/p.sarif", "--project=/w" });
     try testing.expectEqualStrings("out/p.sarif", alerted.sarif_path.?);
     try testing.expectEqualStrings("/w", alerted.project);
-    const covered = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--coverage=out/p.lcov" });
+    const covered = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots", "--coverage=out/p.lcov" });
     try testing.expectEqualStrings("out/p.lcov", covered.coverage_path.?);
     try testing.expectEqual(null, plain.cache_directory);
     try testing.expectEqual(0, plain.names.len);
-    const named = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--name=parse", "--name=" });
+    const named = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots", "--name=parse", "--name=" });
     try testing.expectEqual(2, named.names.len);
     try testing.expectEqualStrings("parse", named.names[0]);
     try testing.expectEqualStrings("", named.names[1]);
-    const cached = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots", "--cache=.zig-cache/sapo/results" });
+    const cached = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots", "--cache=.zig-cache/sapo/results" });
     try testing.expectEqualStrings(".zig-cache/sapo/results", cached.cache_directory.?);
-    try testing.expectError(error.ExpectedVerify, parse_arguments(arena, &.{ "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" }));
+    try testing.expectError(error.ExpectedVerify, parse_arguments(arena, &.{ "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots" }));
     try testing.expectError(error.MissingC, parse_arguments(arena, &.{ "verify", "--zig-lib=/lib", "--memory-slots=/slots" }));
-    try testing.expectError(error.MissingZigLib, parse_arguments(arena, &.{ "verify", "--c=p.c", "--memory-slots=/slots" }));
-    try testing.expectError(error.MissingMemorySlots, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib" }));
+    try testing.expectError(error.MissingIr, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" }));
+    try testing.expectError(error.MissingZigLib, parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--memory-slots=/slots" }));
+    try testing.expectError(error.MissingMemorySlots, parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib" }));
 }
 
 test "cbmc_options takes the solver of the proof first, then the solver of the arguments" {

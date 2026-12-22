@@ -24,6 +24,7 @@ const refusals = @import("refusals.zig");
 const cache = @import("cache.zig");
 const names = @import("names.zig");
 const open = @import("open.zig");
+const zig_lib = @import("zig_lib.zig");
 const Runs = main_runs.Runs;
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
@@ -79,6 +80,7 @@ pub fn run(context: *const Context, given: []const []const u8) !u8 {
     if (given.len > 0 and std.mem.eql(u8, given[0], "refusals")) return refusals.run(context.arena, context.io, context.errors, given[1..]);
     if (given.len > 0 and std.mem.eql(u8, given[0], "names")) return names.run(context.arena, context.io, context.errors, given[1..]);
     if (given.len > 0 and std.mem.eql(u8, given[0], "open")) return open.run(context.arena, context.io, context.errors, given[1..]);
+    if (given.len > 0 and std.mem.eql(u8, given[0], "zig-lib")) return zig_lib.run(context.arena, context.io, context.errors, given[1..]);
     const arguments = main_arguments.parse_arguments(context.arena, given) catch |failure| {
         const reason = main_arguments.reason_of(failure) orelse return failure;
         try context.errors.print("sapo: {s}\n\n{s}", .{ reason, main_arguments.usage });
@@ -339,6 +341,13 @@ test {
     _ = @import("report_check.zig");
     _ = @import("report_sarif.zig");
     _ = @import("report_sarif_place.zig");
+    _ = @import("llvm_ir.zig");
+    _ = @import("marks.zig");
+    _ = @import("missing_checks.zig");
+    _ = @import("missing_checks_condition.zig");
+    _ = @import("missing_checks_names.zig");
+    _ = @import("missing_checks_site.zig");
+    _ = @import("missing_checks_statement.zig");
     _ = @import("sarif.zig");
     _ = @import("sarif_rules.zig");
     _ = @import("output_file.zig");
@@ -361,6 +370,7 @@ test "run stops before the first proof when a program that the proofs need does 
         \\
     ;
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "proofs.c", .data = c_text });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proofs.ll", .data = "define void @a() {\n}\n" });
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     var out_buffer: [256]u8 = undefined;
     var errors_buffer: [1024]u8 = undefined;
@@ -370,6 +380,7 @@ test "run stops before the first proof when a program that the proofs need does 
     const status = try run(&context, &.{
         "verify",
         try std.mem.concat(arena, u8, &.{ "--c=", root, "/proofs.c" }),
+        try std.mem.concat(arena, u8, &.{ "--ir=", root, "/proofs.ll" }),
         "--zig-lib=/lib",
         try std.mem.concat(arena, u8, &.{ "--memory-slots=", root, "/slots" }),
         "--cbmc=/no/such/cbmc",
@@ -412,6 +423,7 @@ test "run gives sapo names its arguments, and a verify whose names match no proo
     const status = try run(&context, &.{
         "verify",
         try std.mem.concat(arena, u8, &.{ "--c=", root, "/proofs.c" }),
+        try std.mem.concat(arena, u8, &.{ "--ir=", root, "/proofs.ll" }),
         "--zig-lib=/lib",
         "--memory-slots=/no/such/slots",
         "--cbmc=/no/such/cbmc",

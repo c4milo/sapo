@@ -11,6 +11,11 @@
 4. The build compiles the proof file to C with Zig's C backend, for `x86_64-freestanding-none` in
    Debug, or for `aarch64-freestanding-none` when `.architecture` names it (decision 7). The root of that build is `src/root.zig`, and the proof file is its module
    `proofs`.
+   The build also compiles the proof file to LLVM IR, with the same root for the same target, in
+   Debug. The IR holds safety checks that the C leaves out (§5, decision 63). This compile reads the
+   Zig library that `sapo zig-lib` writes: links to Zig's own, and a `std/builtin.zig` in which the
+   LLVM backend has the C backend's name. So code that branches on `builtin.zig_backend` takes one
+   branch in both compiles.
 5. When `zig build` takes arguments after `--`, the build runs `sapo names` once, on the C of each
    proof file. It stops the build when a part matches no proof (§2, decisions 37 and 54).
 6. The driver reads the manifest of the proofs from the C (§2). With `--name=<part>`, it keeps
@@ -18,9 +23,9 @@
 7. The driver indexes the `.zig` files under the directory of each module's root, and of Zig's
    `std`, to find the Zig function of each C function (§4). `add_proofs` gives it the root of each
    module of the proof file's graph, less the tables that sapo's module imports (decision 50).
-8. The driver rewrites the C: a property at each check call and a comparison of addresses at
-   each order of two pointers (§5), C in place of each `asm` (§6), and a `#line` before each line
-   of a function it found (§4). It writes the result to
+8. The driver rewrites the C: a property at each check call and at each check that only the LLVM IR
+   holds, a comparison of addresses at each order of two pointers (§5), C in place of each `asm`
+   (§6), and a `#line` before each line of a function it found (§4). It writes the result to
    `proofs.sapo.c`.
 9. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
    proof's entry point, `sapo_<name>`, and reads CBMC's JSON (§7). A proof with loop invariants
@@ -368,6 +373,26 @@ shows the inline function's line. Each check keeps its own property; only its po
   same way, with the check names `requires` and `ensures` (§9).
 - A `sapo.cover` call asserts that its condition never holds. CBMC then reports FAILURE when the
   condition can hold, which the report shows as SATISFIED.
+- Zig 0.16.0's C backend cannot test a number against the names of an enum, nor an error against a
+  set, so the C holds no such check (decision 63). `llvm_ir.zig` reads each one from the LLVM IR:
+  - A call of `__zig_is_named_enum_value_<enum>`, a function whose `switch` holds each legal number.
+  - A `switch i16` whose other label is `%Invalid`, with the number of each error of the set. The
+    names of the numbers are the values of the enumeration `anyerror` in the debug metadata.
+  - The place of both: the function, the line from its first line, and the column.
+- `missing_checks.zig` puts each of these checks at a statement of the C. The function, the line and
+  the column of the last `/* file:<line>:<column> */` give the place, and the name of the enum in
+  the comment of its typedef gives the type. The numbers of `__anon_<n>`, `__struct_<n>` and the
+  like differ between two compiles, so both names leave them out. The C name of an error gives its
+  number.
+  - A copy of a number to a local of the enum is an `@enumFromInt`. The check follows it.
+  - A call of `zig_tagName_<enum>` is a `@tagName`. The check of its argument comes before it.
+  - A `switch` of an enum, and each `goto` to a labeled `switch`, takes its check before it.
+  - A copy of a `uint16_t`, or of an error union, is an `@errorCast`. The check follows it, and an
+    error union can also hold 0, no error.
+- A check of the IR that no statement takes becomes `__CPROVER_assert(0, ...)`, at its place, or at
+  the start of its function where the C lacks the place. A function of the C that the IR lacks gets
+  the check `missing_checks`. LLVM drops a function that no proof reaches, so no proof reaches that
+  check.
 - An order of two pointers (§3) compares their addresses: `t<n> = (uintptr_t)<left> <operator>
   (uintptr_t)<right>;` (decision 28). CBMC then adds no `pointer` and no `pointer_arithmetic`
   property for the comparison, as Zig has no safety check of one.
