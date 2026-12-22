@@ -339,6 +339,7 @@ test {
     _ = @import("undefined_place.zig");
     _ = @import("undefined_conditional.zig");
     _ = @import("undefined.zig");
+    _ = @import("undefined_fill.zig");
     _ = @import("undefined_statement.zig");
     _ = @import("rewrite_writer.zig");
     _ = @import("c_text_marks.zig");

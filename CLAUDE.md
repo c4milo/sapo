@@ -128,6 +128,7 @@ does not compile counts as neither.
   file of each set's module and the function that a declaration names, `shapes_read.zig` reads the parameters of its generic functions,
   `rewrite_writer.zig` holds the lines of the C that the rewrite writes, `undefined.zig` writes the C that
   follows one undefined byte (decision 58), `undefined_statement.zig` writes the part of each statement,
+  `undefined_fill.zig` puts it into the loop of a `@memset` of items wider than a byte,
   `undefined_conditional.zig` finds the condition of a read in an arm, `undefined_place.zig` reads the
   places of a statement, `undefined_literal.zig` judges each constant, `undefined_types.zig` reads the
   structs, `c_text_marks.zig` reads a line of the C without these pieces,

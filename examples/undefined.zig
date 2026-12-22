@@ -220,3 +220,32 @@ pub fn proof_table_reads_defined() void {
 }
 
 pub const proof_table_reads_defined_options: sapo.Options = .{ .undefined_reads = true };
+
+/// The lengths of the first `count` messages, each one `header_len` until its header arrives, and
+/// the length at `index`. The C backend writes a `@memset` of `u16` as a loop.
+fn first_len(count: usize, index: usize) u16 {
+    var lens: [buffer_len]u16 = undefined;
+    @memset(lens[0..count], header_len);
+    return lens[index];
+}
+
+pub fn proof_filled_lens_read_defined() void {
+    const count = sapo.any(usize);
+    sapo.assume(count <= buffer_len);
+    const index = sapo.any(usize);
+    sapo.assume(index < count);
+    sapo.assert(first_len(count, index) == header_len, "each message takes the length of a header");
+}
+
+pub const proof_filled_lens_read_defined_options: sapo.Options = .{ .undefined_reads = true, .unwind = buffer_len + 1 };
+
+/// An index past the lengths that the `@memset` wrote reads one that `undefined` wrote.
+pub fn proof_filled_lens_read_past_the_fill() void {
+    const count = sapo.any(usize);
+    sapo.assume(count <= buffer_len);
+    const index = sapo.any(usize);
+    sapo.assume(index < buffer_len);
+    _ = first_len(count, index);
+}
+
+pub const proof_filled_lens_read_past_the_fill_options: sapo.Options = .{ .undefined_reads = true, .unwind = buffer_len + 1, .should_fail = true };

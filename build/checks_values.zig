@@ -6,6 +6,7 @@ pub const undefined_reads = [_][]const u8{
     "examples/undefined.zig:36:40: note: [undefined] a read of undefined memory\n",
     "examples/undefined.zig:62:18: note: [undefined] a read of undefined memory\n",
     "examples/undefined.zig:125:21: note: [undefined] a read of undefined memory\n",
+    "examples/undefined.zig:229:16: note: [undefined] a read of undefined memory\n",
 };
 
 pub const enum_values = [_][]const u8{

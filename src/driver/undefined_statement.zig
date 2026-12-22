@@ -16,6 +16,8 @@ const Place = undefined_place.Place;
 pub const Instrumented = struct {
     before: []const u8 = "",
     after: []const u8 = "",
+    /// The marks around the store of a loop on one line (`undefined_fill.zig`).
+    item: ?struct { before: []const u8, after: []const u8 } = null,
 };
 
 /// The state of one function: its variables, as their declarations arrive.
