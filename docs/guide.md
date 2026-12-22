@@ -2173,9 +2173,9 @@ had no result in 20 s for 6 proofs of 107. `value * percent / 100 <= value` took
 had no result in 30 s. No solver of the four had a result in 30 s for a proof that a quotient times
 the divisor plus the remainder gives the value back.
 
-CBMC 6.11.0 can stop when it reads the inputs of a failure back from Z3, where an input is memory
-of a size that the proof leaves free. The verdict is then `NOT DECIDED`, with `invariant violation
-report` in the text from CBMC. Another solver gives the inputs.
+CBMC 6.11.0 can stop when it reads memory of a size that the proof leaves free back from Z3. The
+verdict is then `NOT DECIDED`, with `invariant violation report` in the text from CBMC. Correct code
+can get it too, most often with `.undefined_reads`. Another solver gives the verdict.
 
 The same example holds each solver to the overflow of `+`, `-` and `*` for integers of 32, 64 and
 128 bits. A solver that gives a wrong answer there fails `zig build examples`.
