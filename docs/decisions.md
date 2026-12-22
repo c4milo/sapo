@@ -3674,3 +3674,64 @@ What the build does:
 - The archive for x86-64 Linux grows from 8.2 MB to 15.3 MB. Z3's program is 26 MB there.
 
 What it leaves out: Z3 as a default, and a choice of the solver by sapo.
+
+## 61. A SARIF file of the failures (2026-12-22)
+
+**owner**: this entry is a proposal. Nothing of it is built.
+
+sapo's report is text. SARIF 2.1.0 is the JSON format of OASIS for the results of analysis tools.
+GitHub reads it, shows each result as an alert, and marks the line in a pull request. Today a user
+who wants this must parse sapo's text.
+
+What a file needs, from GitHub's page "SARIF support for code scanning":
+
+- GitHub reads the file's `tool.driver` with its rules, and for each result `ruleId`, `level`,
+  `message.text`, the first of `locations`, and `codeFlows`. It ignores each property that its page
+  does not name.
+- A location needs a path from the root of the repository, and the line and column of its start and
+  of its end. GitHub matches the path with a file that the repository holds.
+- Two files of one tool for one commit need two categories. `runAutomationDetails.id` names one.
+- GitHub matches a result with the same result of an earlier run by `partialFingerprints`. Its
+  action `upload-sarif` writes them when the file has none.
+- GitHub takes SARIF for public repositories, and for those of an organization that has its Code
+  Security.
+
+Tried by hand: a file with a rule, a result, its inputs and its calls, written by stdx's
+`encode_value` from a Zig struct. The schema of OASIS decided whether it is valid. No file was
+uploaded to GitHub.
+
+- stdx 0.12.0, which sapo pins, writes an optional field with no value as `null`. The schema refuses
+  it.
+- stdx 0.13.0 can leave such a field out, and its file is valid. sapo's tests pass with it.
+
+The proposal:
+
+- `add_proofs` takes `.sarif = true`. The driver then writes
+  `zig-out/sarif/<proof file>.<architecture>.sarif`, as `.coverage` does with its LCOV file
+  (decision 30). It writes the file when a proof fails too. The text report, each verdict and the
+  exit status stay as they are.
+- The name of a rule is the check name of the report, such as `integer_overflow`. The message is
+  the report's, then the name of the proof, the inputs and the replay test. The calls are a code
+  flow, from the proof to the check.
+- A check with no column, such as one of CBMC's own, gets column 1. The end is the end of the line.
+- The category is `sapo/<proof file>.<architecture>/`, so a folder of files uploads as it is.
+- A byte of a message that is not UTF-8 becomes U+FFFD, since JSON holds UTF-8 alone.
+- The guide shows the step of a workflow that uploads the folder, also after a proof fails.
+
+The questions:
+
+- What becomes a result. Proposed: what fails the build, and nothing else. A check that fails is an
+  `error`. A check that CBMC did not decide, a vacuous proof, and a `should_fail` proof that passes
+  are each a `warning`, at the line of the proof where the report names no line. The alternative
+  adds each `note` of the report, such as a cover and the failure that a `should_fail` proof
+  expects. GitHub would then show an alert for a proof that gives the result it should.
+- Where a result points when the check is outside the project, as in Zig's `std`. Proposed: the
+  innermost call in a file under the directory of the build. The message and the code flow name the
+  line of the check. The alternative is the line of the check, as in the text report. The
+  repository holds no such file, so GitHub would have no line to mark.
+- What writes the JSON. Proposed: `encode_value` of stdx 0.13.0, so sapo's pin of stdx moves by one
+  release. The alternative keeps the pin, and writes each member with `TextWriter`. It is more code,
+  and a test must hold each member to the schema's names.
+
+What it leaves out: line coverage, which the LCOV file holds, one file for all the runs of a build,
+and an upload by sapo.
