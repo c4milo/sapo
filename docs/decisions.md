@@ -3852,8 +3852,9 @@ What it leaves out:
 
 ## 63. The two safety checks that the C leaves out (2026-12-22)
 
-**Proposed**, and it waits for the owner's ruling. Nothing of it is built. The guide names the gap
-([Check names](guide.md#check-names)).
+**Ruled** on 2026-12-22: the owner took each proposal below. The build reads the lists that Zig
+writes, and this decision comes before question 2 of decision 62. Nothing of it is built yet. The
+guide names the gap ([Check names](guide.md#check-names)).
 
 sapo gives PROVED for code that panics. The example of an enum for decision 62 showed it. Its method
 gave `@enumFromInt(8)` for an `enum(u8)` whose names are 1 to 7. A native program panics there with
