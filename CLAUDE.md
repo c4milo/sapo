@@ -228,7 +228,8 @@ does not compile counts as neither.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `tools/cbmc_bundle.sh` builds the bundle of CBMC, Kissat and Z3 for the machine that runs it
   (decisions 23, 60 and 64), and gives CBMC the change of `tools/cbmc_9161.patch`.
-  `.github/workflows/bundle.yml` runs it on three machines and puts each bundle on a release. `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
+  `.github/workflows/bundle.yml` runs it on three machines and puts each bundle on a release.
+  `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
   `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on sapo,
   to check where its build takes CBMC from. Its `build.zig` holds the step of the README's Install,
   which the README quotes. `.github/workflows/bundle_check.yml` runs it on the three machines.
@@ -258,8 +259,9 @@ does not compile counts as neither.
   needs git, cmake, ninja, make, patch, flex, bison 3, python3 and xz, and zig on Linux. To make a
   release, start the workflow `bundle` with the tag
   `bundle-cbmc-<version>-<changes>-kissat-<version>-z3-<version>`, where the changes are `sapo1`,
-  the value of `cbmc_changes` in the script. Then pin each bundle in `build.zig.zon` with the hash that `zig fetch <archive>` prints. The workflow refuses a tag whose release holds a
-  file, so a new bundle needs a new tag.
+  the value of `cbmc_changes` in the script. Then pin each bundle in `build.zig.zon` with the hash
+  that `zig fetch <archive>` prints. The workflow refuses a tag whose release holds a file, so a new
+  bundle needs a new tag.
 - Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
   `cbmc` on PATH, which the build must take, and with no `cbmc`, `kissat` or `z3` on PATH, where the
   build must fetch the bundle of the host. Then `zig build verify -- kissat` must prove one proof,
