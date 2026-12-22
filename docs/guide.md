@@ -2175,7 +2175,8 @@ the divisor plus the remainder gives the value back.
 
 CBMC 6.11.0 can stop when it reads memory of a size that the proof leaves free back from Z3. The
 verdict is then `NOT DECIDED`, with `invariant violation report` in the text from CBMC. Correct code
-can get it too, most often with `.undefined_reads`. Another solver gives the verdict.
+can get it too, most often with `.undefined_reads`. The CBMC of the bundle has a change that
+corrects this. With another `cbmc`, on `PATH` or in `.cbmc`, another solver gives the verdict.
 
 The same example holds each solver to the overflow of `+`, `-` and `*` for integers of 32, 64 and
 128 bits. A solver that gives a wrong answer there fails `zig build examples`.

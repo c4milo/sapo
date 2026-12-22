@@ -4052,6 +4052,16 @@ The questions:
    user of a bundle then downloads 13 MB to 16 MB again, and proves again what the cache holds,
    since a key reads the bytes of `cbmc`. The alternative waits for the next change of a bundle.
 
+What the build does:
+
+- `check_trace` of the script gives CBMC the C file, and requires the exit status 10 and a report
+  that is JSON. The C and Z3 are fixed, so the result is too: the CBMC of the bundle before failed
+  it with status 134 in 5 runs of 5, and one with the patch passed in 5 of 5.
+- `tools/bundle_check` holds no proof for this. Whether 6.11.0 stops depends on the model that Z3
+  finds, and a small change of the C moves it. Of five proofs of correct code, two stopped 6.11.0,
+  and one of the two passed under it as a proof of `tools/bundle_check`.
+- The hash in `build.zig.zon` holds each archive to the one whose script ran the check.
+
 What it leaves out:
 
 - A `cbmc` on PATH. It comes before the bundle (decision 23), so it can still stop. The guide keeps
