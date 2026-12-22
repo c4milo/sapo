@@ -24,10 +24,10 @@
             .lazy = true,
         },
         // CBMC 6.11.0, Kissat 4.0.4 and Z3 5.5.0 for aarch64-macos, which tools/cbmc_bundle.sh
-        // built (decisions 23 and 60).
+        // built with one change to CBMC (decisions 23, 60 and 64).
         .cbmc_aarch64_macos = .{
-            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-kissat-4.0.4-z3-5.5.0-aarch64-macos.tar.xz",
-            .hash = "N-V-__8AALOzFAO8TSyNsWLNLoM70DtJl9UgCqGOWf_9yMUz",
+            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0-aarch64-macos.tar.xz",
+            .hash = "N-V-__8AAIa0FAOP8BzlUekPZJBLakrkG7zWrFVFTvMedU82",
             .lazy = true,
         },
         .stdx = .{
