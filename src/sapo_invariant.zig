@@ -52,6 +52,8 @@ pub const LoopInvariant = struct {
     decreases: ?*const anyopaque = null,
     /// The fields of the tuple that `decreases` gives, or 0 when it gives an unsigned integer.
     decreases_fields: u32 = 0,
+    /// The legal values of each of `values`, as `legal_values` writes them (decision 62).
+    legal: []const []const u8,
 };
 
 /// The options of `loop_invariant` but `.decreases`. `.decreases` is a function, so the type of the
@@ -88,6 +90,7 @@ pub fn loop_invariant(comptime function: anytype, comptime holds: anytype, compt
             .loop = typed.loop,
             .values = typed.values,
             .modifies = typed.modifies,
+            .legal = legal_of(@TypeOf(holds)),
         };
         if (@hasField(@TypeOf(options), "decreases")) {
             const decreases = options.decreases;
@@ -96,6 +99,48 @@ pub fn loop_invariant(comptime function: anytype, comptime holds: anytype, compt
         }
         return invariant;
     }
+}
+
+/// The legal values of each value that a function of type `Holds` takes.
+fn legal_of(comptime Holds: type) []const []const u8 {
+    var legal: []const []const u8 = &.{};
+    for (@typeInfo(Holds).@"fn".params) |param| legal = legal ++ .{legal_values(param.type.?)};
+    return legal;
+}
+
+/// The values of `T` as ranges `<low>:<high>` joined by `+`, or nothing when each pattern of the
+/// bits that C keeps for `T` is a value of it. C keeps a `bool`, an enum and an integer of an odd
+/// width in more bits than Zig's type has, and a loop frees each of them (decision 62). A type of
+/// more than 64 bits gives nothing, since C has no literal for its values.
+fn legal_values(comptime T: type) []const u8 {
+    switch (@typeInfo(T)) {
+        .bool => return "0:1",
+        .int => |int| {
+            if (int.bits > 64 or (int.bits >= 8 and std.math.isPowerOfTwo(int.bits))) return "";
+            return std.fmt.comptimePrint("{d}:{d}", .{ std.math.minInt(T), std.math.maxInt(T) });
+        },
+        .@"enum" => |info| {
+            if (!info.is_exhaustive) return legal_values(info.tag_type);
+            if (@typeInfo(info.tag_type).int.bits > 64) return "";
+            return enum_values(info.fields);
+        },
+        else => return "",
+    }
+}
+
+/// The values of an enum's fields. Fields that follow each other with values one apart make one
+/// range.
+fn enum_values(comptime fields: []const std.builtin.Type.EnumField) []const u8 {
+    if (fields.len == 0) return "";
+    @setEvalBranchQuota(1000 + 100 * fields.len);
+    var text: []const u8 = "";
+    var low = fields[0].value;
+    for (fields, 1..) |field, next| {
+        if (next < fields.len and fields[next].value == field.value + 1) continue;
+        text = text ++ (if (text.len == 0) "" else "+") ++ std.fmt.comptimePrint("{d}:{d}", .{ low, field.value });
+        if (next < fields.len) low = fields[next].value;
+    }
+    return text;
 }
 
 /// The options of `options` but `.decreases`. Refuses a field that names no option.
@@ -231,6 +276,22 @@ fn count_falls(index: u32, n: u32, total: u32) u32 {
 fn count_falls_pair(index: u32, n: u32, total: u32) struct { u32, u8 } {
     _ = total;
     return .{ n - index, 0 };
+}
+
+test "legal_values gives the values of a type that C keeps in more bits" {
+    const Sparse = enum(i8) { low = -3, next = -2, zero = 0, high = 100 };
+    const Open = enum(u5) { first, _ };
+    const expect = std.testing.expectEqualStrings;
+    try expect("0:1", comptime legal_values(bool));
+    try expect("0:31", comptime legal_values(u5));
+    try expect("-64:63", comptime legal_values(i7));
+    try expect("0:1099511627775", comptime legal_values(u40));
+    try expect("-3:-2+0:0+100:100", comptime legal_values(Sparse));
+    try expect("0:31", comptime legal_values(Open));
+    try expect("0:2", comptime legal_values(enum { a, b, c }));
+    inline for (.{ u8, i16, u32, i64, u100, f32, ?bool, []const u8, enum(u8) { first, _ }, enum(u80) { first, second } }) |T| {
+        try expect("", comptime legal_values(T));
+    }
 }
 
 test "loop_invariant keeps the decreases and the fields of its tuple" {

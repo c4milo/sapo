@@ -178,3 +178,47 @@ pub fn proof_fill_gives_each_byte() void {
 pub const proof_fill_gives_each_byte_options: sapo.Options = .{ .unwind = filled_len + 1, .loop_invariants = &.{
     sapo.loop_invariant(fill, fill_holds_each_byte, .{ .values = &.{ "index", "bytes", "value" }, .modifies = &.{"bytes"} }),
 } };
+
+const Light = enum { red, green, amber };
+
+/// The light after `count` changes, whether it changed, and the changes modulo 32.
+fn light_after(count: u32) struct { Light, bool, u5 } {
+    var index: u32 = 0;
+    var light: Light = .red;
+    var changed = false;
+    var low: u5 = 0;
+    while (index < count) : (index += 1) {
+        light = switch (light) {
+            .red => .green,
+            .green => .amber,
+            .amber => .red,
+        };
+        changed = true;
+        low +%= 1;
+    }
+    return .{ light, changed, low };
+}
+
+fn light_holds(index: u32, count: u32, light: Light, changed: bool, low: u5) bool {
+    _ = .{ light, changed, low };
+    return index <= count;
+}
+
+/// The invariant says nothing of the light, of the bool and of the `u5`. After the loop each one
+/// holds a value of its type, so the `switch` finds a name.
+pub fn proof_light_has_a_name() void {
+    const light, const changed, const low = light_after(sapo.any(u32));
+    const code: u8 = switch (light) {
+        .red => 1,
+        .green => 2,
+        .amber => 3,
+    };
+    const other = sapo.any(bool);
+    sapo.assert(code >= 1 and code <= 3, "the light has a name");
+    sapo.assert((changed == other) or (changed == !other), "the bool is true or false");
+    sapo.assert(@as(u32, low) + 1 <= 32, "the u5 is below 32");
+}
+
+pub const proof_light_has_a_name_options: sapo.Options = .{ .loop_invariants = &.{
+    sapo.loop_invariant(light_after, light_holds, .{ .values = &.{ "index", "count", "light", "changed", "low" } }),
+} };

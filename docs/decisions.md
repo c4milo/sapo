@@ -3770,7 +3770,15 @@ Two choices of the build that the proposal did not hold:
 ## 62. Gaps that connect-zig showed (2026-12-22)
 
 **Ruled** on 2026-12-22. The owner took the proposed answer to each of the four questions below.
-Nothing of it is built yet.
+Question 1 is built.
+
+What the build does:
+
+- For question 1, the library writes the legal values of each value of `.values` in the manifest,
+  and the driver adds them to the invariant. An integer of an odd width had the same fault as a
+  `bool`, which the trial did not show: a `u5` could hold 200, and Zig removes `low <= 31` from
+  `holds`. So its values are added too. An enum that is not exhaustive takes the values of its tag
+  type. A type of more than 64 bits keeps any value.
 
 On 2026-12-22, sapo ran on connect-zig at the commit `9bb5b17`: on its `protobuf` module, the
 runtime of protocol buffers, and on its `connect` module, the core of the RPC protocols. A scratch
