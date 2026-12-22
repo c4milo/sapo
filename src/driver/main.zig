@@ -11,6 +11,7 @@ const report = @import("report.zig");
 const rewrite = @import("rewrite.zig");
 const stubs = @import("stubs.zig");
 const Locator = @import("locate.zig").Locator;
+const locate_cut = @import("locate_cut.zig");
 const main_runs = @import("main_runs.zig");
 const main_report = @import("main_report.zig");
 const main_rewrite = @import("main_rewrite.zig");
@@ -96,10 +97,13 @@ fn verify(context: *const Context, given: Arguments) !u8 {
     if (!try names_select(context, given, proofs)) return exit_success;
     var arguments = given;
     arguments.architecture = try read_architecture(context, given, c_text) orelse return exit_unusable;
+    const found = try main_rewrite.read_ir(context, arguments) orelse return exit_unusable;
     var locator = try locator_of(context, arguments);
+    // The locator keeps what it finds, so it takes the full names before the first look.
+    locator.full_names = try locate_cut.full_names(context.arena, found.functions);
     // Each fill of sapo's takes a bound of its own (decision 53).
     arguments.fill_loops = try fills.unwindset(context.arena, &locator, c_text);
-    const rewritten_path = try main_rewrite.write_rewritten(context, arguments, &locator, c_text, proofs) orelse
+    const rewritten_path = try main_rewrite.write_rewritten(context, arguments, &locator, c_text, found, proofs) orelse
         return exit_unusable;
     arguments.preprocessor = try preprocess.write_program(context.arena, context.io, work_of(arguments), arguments.zig_program, arguments.architecture);
     arguments.environ_map = try steps_environ(context, arguments.preprocessor);
@@ -310,6 +314,7 @@ test {
     _ = @import("lines.zig");
     _ = @import("literals.zig");
     _ = @import("locate.zig");
+    _ = locate_cut;
     _ = @import("loops.zig");
     _ = @import("main_runs.zig");
     _ = @import("main_prove.zig");

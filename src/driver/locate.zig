@@ -10,8 +10,9 @@ const std = @import("std");
 const Io = std.Io;
 const Ast = std.zig.Ast;
 const Allocator = std.mem.Allocator;
+const locate_cut = @import("locate_cut.zig");
 
-/// The most `.zig` files the locator indexes under all module roots together.
+/// The most `.zig` files that the locator indexes.
 pub const index_files_max = 50_000;
 /// The longest source file the locator reads.
 pub const source_len_max = 16 * 1024 * 1024;
@@ -91,6 +92,8 @@ pub const Locator = struct {
     /// The directory of Zig's standard library. The report passes over its calls to find the
     /// caller of `sapo.allocator` (decision 26).
     library: []const u8 = "",
+    /// The fully qualified names of the functions of the LLVM IR, for a name that the C cuts.
+    full_names: []const locate_cut.FullName = &.{},
 
     /// Indexes the `.zig` files under each directory of `roots`: the directory of each module's
     /// root file.
@@ -138,20 +141,23 @@ pub const Locator = struct {
         try locator.dotted.put(locator.arena, path, dotted);
     }
 
-    /// The function a C function name names, such as `unicode_utf8_encoding_decode__1234`.
-    /// The Zig function of the C function `c_name`. The locator keeps a copy of `c_name`, since
-    /// the report reads names from the arena of a run, which the driver frees after the proof.
+    /// The Zig function of the C function `c_name`, such as `unicode_utf8_encoding_decode__1234`.
     pub fn of_c_name(locator: *Locator, c_name: []const u8) !?Function {
-        if (locator.functions.get(c_name)) |known| return known;
-        const name = strip_generic(strip_index(c_name));
-        const function = try locator.resolve(name);
-        try locator.functions.put(locator.arena, try locator.arena.dupe(u8, c_name), function);
-        return function;
+        return locator.of_name(c_name, locate_cut.is_cut(locator, c_name));
     }
 
     /// The function a fully qualified name names, such as `unicode.utf8.encoding.encode`.
-    pub fn of_fqn(locator: *Locator, fqn: []const u8) !?Function {
-        return locator.of_c_name(try c_ident(locator.arena, fqn));
+    pub fn of_fqn(locator: *Locator, fqn: []const u8) Allocator.Error!?Function {
+        return locator.of_name(try c_ident(locator.arena, fqn), false);
+    }
+
+    /// The locator keeps a copy of `name`, since the report reads names from the arena of a run,
+    /// which the driver frees after the proof.
+    fn of_name(locator: *Locator, name: []const u8, is_cut: bool) !?Function {
+        if (locator.functions.get(name)) |known| return known;
+        const function = if (is_cut) try locate_cut.function_of(locator, name) else try locator.resolve(strip_generic(strip_index(name)));
+        try locator.functions.put(locator.arena, try locator.arena.dupe(u8, name), function);
+        return function;
     }
 
     fn resolve(locator: *Locator, name: []const u8) !?Function {

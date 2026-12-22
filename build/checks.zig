@@ -192,6 +192,8 @@ pub const feature_examples = [_]CheckedExample{
     .{ .file = "examples/undefined.zig", .proofs = 15, .failures = &checks_values.undefined_reads },
     // The checks that Zig's C leaves out: a number, a tag name, a `switch` and an error (decision 63).
     .{ .file = "examples/enum_values.zig", .proofs = 7, .failures = &checks_values.enum_values },
+    // A name that the C cuts.
+    .{ .file = "examples/report_text.zig", .proofs = 1, .failures = &checks_values.report_text },
     .{ .file = "examples/backend.zig", .proofs = 3, .failures = &checks_values.backend_branches },
     // A proof reads the private declarations of each file of a module, through the copy that
     // `.private_imports` opens. The report names the module's own file (decision 51).

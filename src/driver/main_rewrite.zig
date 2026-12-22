@@ -24,6 +24,7 @@ pub fn write_rewritten(
     arguments: main.Arguments,
     locator: *Locator,
     c_text: []const u8,
+    found: llvm_ir.Checks,
     proofs: []manifest.Proof,
 ) !?[]const u8 {
     const arena = context.arena;
@@ -36,7 +37,7 @@ pub fn write_rewritten(
     };
     const contracted = try rewrite_contract.resolve(arena, c_text, proofs);
     const undefined_reads = resolve_undefined_reads(arguments, proofs);
-    const missing = try missing_checks_of(context, arguments, c_text) orelse return null;
+    const missing = try missing_checks.place(arena, c_text, found);
     var output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, .{ .stubbed = stubbed, .contracted = contracted, .undefined_reads = undefined_reads, .missing = missing });
     // An extern original has no body for the jump, so it takes a definition (decision 52).
     output.text = try std.mem.concat(arena, u8, &.{ output.text, try stubs_extern.definitions(arena, c_text, stubbed) });
@@ -57,21 +58,20 @@ pub fn write_rewritten(
     return rewritten_path;
 }
 
-/// The safety checks that the C leaves out, from the LLVM IR of the same proofs (decision 63), or
-/// null when the driver cannot read them.
-fn missing_checks_of(context: *const main.Context, arguments: main.Arguments, c_text: []const u8) !?missing_checks.Placement {
+/// What the driver takes from the LLVM IR of the same proofs: the safety checks that the C leaves out
+/// (decision 63), and the names of the functions. Null when the driver cannot read it.
+pub fn read_ir(context: *const main.Context, arguments: main.Arguments) !?llvm_ir.Checks {
     const text = Io.Dir.cwd().readFileAlloc(context.io, arguments.ir_path, context.arena, .limited(main.c_len_max)) catch |failure| {
         try context.errors.print("sapo: cannot read {s}: {s}\n", .{ arguments.ir_path, @errorName(failure) });
         return null;
     };
-    const found = llvm_ir.read(context.arena, text) catch |failure| switch (failure) {
+    return llvm_ir.read(context.arena, text) catch |failure| switch (failure) {
         error.OutOfMemory => return error.OutOfMemory,
         error.IrMalformed => {
             try context.errors.print("sapo: {s} is no LLVM IR that Zig 0.16.0 writes, so sapo cannot read the safety checks that the C leaves out\n", .{arguments.ir_path});
             return null;
         },
     };
-    return try missing_checks.place(context.arena, c_text, found);
 }
 
 /// Gives each proof's `.undefined_reads` its value: its own, else the arguments' for a proof
@@ -121,7 +121,7 @@ test "write_rewritten prints the refusal of a stub of a private function, and wr
     var errors: Io.Writer = .fixed(&errors_buffer);
     const context: main.Context = .{ .arena = arena, .io = testing.io, .out = &out, .errors = &errors, .features = .{} };
     const arguments: main.Arguments = .{ .c_path = "proofs.c", .work = work };
-    try testing.expectEqual(null, try write_rewritten(&context, arguments, &locator, c_text, &proofs));
+    try testing.expectEqual(null, try write_rewritten(&context, arguments, &locator, c_text, .{ .enums = &.{}, .errors = &.{} }, &proofs));
     try testing.expectEqualStrings("sapo: proof proof_a stubs lines.width, and the C has no function of that path, nor one named width. " ++
         "The C holds only the functions that a proof calls, and no inline function.\n", errors.buffered());
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "proofs.sapo.c", .{}));
@@ -143,7 +143,7 @@ test "resolve_undefined_reads takes the arguments' choice, less for a proof with
     try testing.expectEqual(false, proofs[0].undefined_reads);
 }
 
-test "write_rewritten writes the checks that only the LLVM IR holds, and refuses an IR that it cannot read" {
+test "write_rewritten writes the checks that only the LLVM IR holds, and read_ir refuses an IR that it cannot read" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -188,14 +188,14 @@ test "write_rewritten writes the checks that only the LLVM IR holds, and refuses
     var errors: Io.Writer = .fixed(&errors_buffer);
     const context: main.Context = .{ .arena = arena, .io = testing.io, .out = &out, .errors = &errors, .features = .{} };
     const arguments: main.Arguments = .{ .c_path = "proofs.c", .ir_path = ir_path, .work = work };
-    try testing.expectEqual(null, try write_rewritten(&context, arguments, &locator, c_text, &.{}));
+    try testing.expectEqual(null, try read_ir(&context, arguments));
     try testing.expectStringEndsWith(errors.buffered(), "p.ll: FileNotFound\n");
     errors.end = 0;
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "p.ll", .data = "int main(void);\n" });
-    try testing.expectEqual(null, try write_rewritten(&context, arguments, &locator, c_text, &.{}));
+    try testing.expectEqual(null, try read_ir(&context, arguments));
     try testing.expectStringEndsWith(errors.buffered(), "p.ll is no LLVM IR that Zig 0.16.0 writes, so sapo cannot read the safety checks that the C leaves out\n");
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "p.ll", .data = ir });
-    const path = (try write_rewritten(&context, arguments, &locator, c_text, &.{})).?;
+    const path = (try write_rewritten(&context, arguments, &locator, c_text, (try read_ir(&context, arguments)).?, &.{})).?;
     const text = try Io.Dir.cwd().readFileAlloc(testing.io, path, arena, .limited(1 << 20));
     const legal = "((t0 >= 4LL && t0 <= 4LL))";
     for ([_][]const u8{

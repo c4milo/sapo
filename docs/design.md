@@ -232,7 +232,8 @@ each one. A Zig update must check each fact again.
 
 - A function's C name is its fully qualified name, cut to 100 bytes, then `__` and a number. In
   the name, a letter, a digit and `_` stay; `.` and a space become `_`; each other byte becomes
-  `_` and two hexadecimal digits. A name that starts with a digit takes a `_` in front.
+  `_` and two hexadecimal digits. A name that starts with a digit takes a `_` in front. The LLVM IR
+  of the same proofs holds each name whole.
 - The number after the name of a function or a type can change between two compiles of the same
   inputs: one type ended in `_805306368` in one compile and in `_268435457` in another. With
   `-j1`, three compiles of `examples/basic.zig` gave one C file. So a result in the cache serves
@@ -353,6 +354,8 @@ each one. A Zig update must check each fact again.
 - `locate.zig` maps a C function name to a Zig function. It splits the name into a file prefix and
   a declaration path, tries the longest file prefix first, and walks the declarations of that file
   with `std.zig.Ast`. It knows the files of each module of the proof file's graph and of `std`.
+  `locate_cut.zig` finds the function of a name that the C cuts, by the whole names of the LLVM IR.
+  When the names of two functions start with the cut name, the report gives the line of the C.
   A C name holds no module. When two modules hold a file at one path from their roots, the
   locator takes the first file that holds the name (decision 50).
 - `lines.zig` holds the position of each statement. A `/* file:L:C */` comment sets the line, from
