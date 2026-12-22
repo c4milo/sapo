@@ -3797,6 +3797,9 @@ What the build does:
 - 8 of the 27 stay skipped. 5 take a type that holds a pointer to one item or to a function, and
   one a type that holds an array of slices. 2 take a type of 5 levels, as `?RpcError`: an optional
   of a struct of a slice of structs of slices.
+- The limit stays at 4 levels, as the owner ruled on 2026-12-22, after the build. A limit of 5 adds
+  proofs of those 2 functions. But `encode_status` takes the same type with one level less, and its
+  proof already reaches its limit.
 - A pointer or a slice of more alignment than its item, as `*align(16) u32`, stopped the compile of
   the whole set. The set now skips the function, and the report names it.
 - The build breaks no function of the trial: each one that had a result before has the same one.
