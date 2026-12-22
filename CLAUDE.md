@@ -89,7 +89,7 @@ does not compile counts as neither.
   `sapo_automatic_generic.zig` makes the instances of each generic function in the walk,
   `sapo_automatic_instance.zig` plans and calls each instance from the shapes of its parameters,
   `sapo_automatic_contract.zig` finds the contract of each function of a set and refuses one that
-  the set does not check,
+  the set does not check, `sapo_automatic_value.zig` makes the arguments that hold slices,
   `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type, and `sapo_composite.zig`
   makes the values of composite types and marks the shape of each one for the report, and its `fill`
   gives each element of a storage any value. `sapo_quantifier.zig` holds `sapo.forall` and

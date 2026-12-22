@@ -6,6 +6,7 @@
 const std = @import("std");
 const sapo = @import("sapo.zig");
 const sapo_type = @import("sapo_type.zig");
+const sapo_automatic_value = @import("sapo_automatic_value.zig");
 const sapo_automatic_walk = @import("sapo_automatic_walk.zig");
 const sapo_automatic_generic = @import("sapo_automatic_generic.zig");
 const sapo_automatic_contract = @import("sapo_automatic_contract.zig");
@@ -100,14 +101,22 @@ pub fn AutomaticWith(comptime Module: type, comptime options: AutomaticOptions, 
 }
 
 /// How a proof makes one argument. A sentinel slice is a `[:s]T`, and a sentinel many is a
-/// `[*:s]T` (decision 40).
+/// `[*:s]T` (decision 40). A slice whose elements hold slices is a value (decision 62).
 const Kind = enum { value, one, slice, sentinel_slice, sentinel_many, allocator };
 
 fn kind_of(comptime T: type) ?Kind {
     if (T == std.mem.Allocator) return .allocator;
-    if (@typeInfo(T) != .pointer) return if (value_supported(T)) .value else null;
+    if (@typeInfo(T) == .pointer) return kind_of_pointer(T);
+    return if (sapo_automatic_value.is_supported(T)) .value else null;
+}
+
+fn kind_of_pointer(comptime T: type) ?Kind {
     const pointer = @typeInfo(T).pointer;
-    if (!value_supported(pointer.child)) return null;
+    if (!sapo_automatic_value.is_supported(pointer.child) or !sapo_automatic_value.points_to_natural(T)) return null;
+    if (!sapo_automatic_value.is_plain(pointer.child)) {
+        if (pointer.size == .one) return .one;
+        return if (sapo_automatic_value.is_supported(T)) .value else null;
+    }
     // A `[*]T` has no length, and a `[*c]T` can be null, so they stay skipped.
     if (pointer.sentinel_ptr != null) return switch (pointer.size) {
         .slice => .sentinel_slice,
@@ -119,31 +128,6 @@ fn kind_of(comptime T: type) ?Kind {
         .slice => .slice,
         else => null,
     };
-}
-
-/// Whether `sapo.any` gives a value of `T`. A type that makes its own values gives one
-/// (decision 32).
-fn value_supported(comptime T: type) bool {
-    if (sapo_type.has_any(T)) return true;
-    return switch (@typeInfo(T)) {
-        .void, .bool, .int, .@"enum" => true,
-        .float => |float| float.bits != sapo.x87_float_bits,
-        .@"struct" => |info| info.backing_integer != null or fields_supported(info.fields),
-        .array => |array| value_supported(array.child),
-        .vector => |vector| value_supported(vector.child),
-        .optional => |optional| value_supported(optional.child),
-        .error_union => |error_union| @typeInfo(error_union.error_set).error_set != null and value_supported(error_union.payload),
-        .@"union" => |info| info.tag_type != null and fields_supported(info.fields),
-        else => false,
-    };
-}
-
-fn fields_supported(comptime fields: anytype) bool {
-    for (fields) |field| {
-        const is_comptime = @hasField(@TypeOf(field), "is_comptime") and field.is_comptime;
-        if (!is_comptime and !value_supported(field.type)) return false;
-    }
-    return true;
 }
 
 /// The reason of a generic function, whose instances the walk makes in its place (decision 34).
@@ -184,6 +168,22 @@ fn Storage(comptime F: type, comptime slice_len_max: usize) type {
     return std.meta.Tuple(&types);
 }
 
+/// The arrays that the slices inside each argument point into. They stay apart from `Storage`, so an
+/// argument of bytes shares no object with an array of pointers.
+fn HeldStorage(comptime F: type, comptime slice_len_max: usize) type {
+    const params = @typeInfo(F).@"fn".params;
+    var types: [params.len]type = undefined;
+    for (params, &types) |param, *Array| {
+        const T = param.type.?;
+        Array.* = switch (kind_of(T).?) {
+            .value => sapo_automatic_value.Storage(T, slice_len_max),
+            .one => sapo_automatic_value.Storage(@typeInfo(T).pointer.child, slice_len_max),
+            else => void,
+        };
+    }
+    return std.meta.Tuple(&types);
+}
+
 /// The proof of the call `Call`: `body` runs it in a test, and `run` is the C entry of a proof
 /// build. `Call.F` is the type of a function of the arguments that the proof makes, and
 /// `Call.positions` holds the place of each of them among the parameters of the function.
@@ -199,17 +199,19 @@ pub fn Entry(comptime Call: type, comptime slice_len_max: usize, comptime name: 
         }
 
         pub fn body() void {
+            @setEvalBranchQuota(sapo_automatic_value.branches_max);
             const F = Call.F;
             var storage: Storage(F, slice_len_max) = undefined;
+            var held: HeldStorage(F, slice_len_max) = undefined;
             var arguments: std.meta.ArgsTuple(F) = undefined;
             inline for (@typeInfo(F).@"fn".params, 0..) |param, index| {
                 mark(argument_number(Call, index));
                 const T = param.type.?;
                 switch (comptime kind_of(T).?) {
-                    .value => arguments[index] = sapo.any(T),
+                    .value => arguments[index] = sapo_automatic_value.any(T, slice_len_max, &held[index]),
                     .allocator => arguments[index] = sapo.allocator,
                     .one => {
-                        storage[index] = sapo.any(@typeInfo(T).pointer.child);
+                        storage[index] = sapo_automatic_value.any(@typeInfo(T).pointer.child, slice_len_max, &held[index]);
                         arguments[index] = &storage[index];
                     },
                     .slice => arguments[index] = sapo.any_slice(@typeInfo(T).pointer.child, &storage[index]),

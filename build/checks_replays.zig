@@ -25,6 +25,7 @@ pub const replays = [_]struct { file: []const u8, test_name: []const u8, panic: 
     .{ .file = "examples/inputs.zig", .test_name = "replay proof_refund", .panic = "panic: integer overflow" },
     .{ .file = "examples/type_values.zig", .test_name = "replay automatic_narrow", .panic = "panic: sapo: narrow breaks the invariant of argument 1" },
     .{ .file = "examples/type_methods.zig", .test_name = "replay automatic_Counter_add", .panic = "panic: sapo: Counter.add breaks the invariant of argument 1" },
+    .{ .file = "examples/automatic_slices.zig", .test_name = "replay automatic_pseudo_count", .panic = "panic: index out of bounds: index 0, len 0" },
     .{ .file = "examples/generic.zig", .test_name = "replay automatic_last_u8", .panic = "panic: integer overflow" },
     .{ .file = "examples/aliases.zig", .test_name = "replay automatic_midpoint_u8", .panic = "panic: integer overflow" },
     .{ .file = "examples/floats.zig", .test_name = "replay proof_percent_byte", .panic = "panic: integer part of floating point value out of bounds" },

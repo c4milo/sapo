@@ -310,6 +310,8 @@ particular:
 - A proof runs on one thread. sapo does not check code that runs on several threads.
 - A value that the `sapo_any` of its type does not make, or that its `sapo_invariant` refuses, is
   not checked.
+- An automatic proof gives each pointer and each slice memory of its own. A call whose arguments
+  share memory, or whose argument holds two slices of one memory, is not checked.
 - A proof that passes because its assumptions remove each input checks nothing. A `sapo.cover`
   shows it, and [line coverage](docs/guide.md#line-coverage) shows each line that no input
   reaches.

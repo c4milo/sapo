@@ -7,6 +7,7 @@ const std = @import("std");
 /// The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one.
 pub const refused_cases = @import("checks_refused.zig").refused_cases;
 
+const checks_automatic = @import("checks_automatic.zig");
 const checks_replays = @import("checks_replays.zig");
 const checks_sarif = @import("checks_sarif.zig");
 const checks_values = @import("checks_values.zig");
@@ -406,27 +407,9 @@ pub const feature_examples = [_]CheckedExample{
     },
     // One set over a module proves the functions of each type that states a rule, and names each
     // proof after the path of its function (decision 33).
-    .{
-        .file = "examples/type_methods.zig",
-        .proofs = 8,
-        .failed = 3,
-        .failures = &.{
-            "sapo: automatic_Counter_init: PROVED in ",
-            "examples/type_methods_counters.zig:20: error: [type_invariant] Counter.add breaks the invariant of argument 1\n",
-            "    input type_methods_counters.Counter = .{ .count = ",
-            " at argument 2 of Counter.add\n    replay:",
-            "    sapo.replay(counters_proofs.proof(\"Counter.add\"), &.{",
-            "sapo: automatic_Counter_left: PROVED in ",
-            "sapo: automatic_Window_init: PROVED in ",
-            "sapo: automatic_Window_first: PROVED in ",
-            "examples/type_methods_counters.zig:55: error: [type_invariant] Window.drop breaks the invariant of argument 1\n",
-            "    input type_methods_counters.Window = sapo_any(\"",
-            // An enum needs no rule, and a type with none gets one line (decision 62).
-            "sapo: automatic_Weekday_is_weekend: PROVED in ",
-            "examples/type_methods_counters.zig:77:47: error: [integer_overflow] integer overflow\n",
-            "sapo: automatic_Rectangle: skipped, since the type declares no sapo_invariant and no sapo_any, so its 2 functions take no proof\n",
-        },
-    },
+    .{ .file = "examples/type_methods.zig", .proofs = 8, .failed = 3, .failures = &checks_automatic.type_methods },
+    // Arguments that hold slices, and a type whose rule needs no `sapo_any` (decision 62).
+    .{ .file = "examples/automatic_slices.zig", .proofs = 5, .failed = 2, .failures = &checks_automatic.slices },
     // The report names the line that an assume keeps each input from, and the body that a
     // contract's stub replaces. A proof that checks a contract runs the steps of a goto program
     // (decision 30).

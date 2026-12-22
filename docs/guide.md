@@ -399,7 +399,8 @@ examples/automatic_bytes.zig:15:15: error: [integer_overflow] integer overflow
 - An argument is a value that `sapo.any` gives, a pointer `*T` or `*const T` to one, or a slice
   `[]T` or `[]const T` of up to `.slice_len_max` of them. A `[:s]T` and a `[*:s]T` hold up to
   `.slice_len_max` of them before their sentinel, as
-  [Pointers with a sentinel](#pointers-with-a-sentinel) shows. An argument of type
+  [Pointers with a sentinel](#pointers-with-a-sentinel) shows. A value can also hold slices, as
+  [Arguments that hold slices](#arguments-that-hold-slices) shows. An argument of type
   `std.mem.Allocator` takes `sapo.allocator`, and the proof frees a slice that the function
   returns from it.
 - The set proves a generic function for each choice of its types, as
@@ -453,6 +454,44 @@ with CBMC 6.11.0 and MiniSat. 26 proofs passed, and 3 failed:
   `indexOfIgnoreCasePosLinear`.
 - `orderIgnoreCaseZ` and `boundedOrderIgnoreCaseZ` take `[*:0]const u8`, and both proofs passed.
 
+### Arguments that hold slices
+
+A header holds two strings, so a function of `[]const Header` takes a slice of structs of slices.
+The set makes each part of the argument
+([`examples/automatic_slices_headers.zig`](../examples/automatic_slices_headers.zig)):
+
+```zig
+/// How many headers have a name that starts with a colon. The slip: a name can be empty.
+pub fn pseudo_count(headers: []const Header) usize {
+    var count: usize = 0;
+    for (headers) |header| {
+        if (header.name[0] == ':') count += 1;
+    }
+    return count;
+}
+```
+
+```text
+sapo: automatic_pseudo_count: FAILED in 1.08 s, 93 checks, 72 MiB
+examples/automatic_slices_headers.zig:21:24: error: [index_out_of_bounds] index out of bounds
+    input []const automatic_slices_headers.Header = .{ .{ .name = ":", .value = "" }, .{ .name = "", .value = "" } } at argument 1 of pseudo_count
+```
+
+- The set makes a struct, an optional or a slice whose parts are values and slices. Each slice
+  inside has its own length, up to `.slice_len_max`, and memory that no other slice shares.
+- The set makes up to 4 levels of structs, optionals and slices. `[]const Header` has 3: the
+  slice, the struct and the string. The report names a function with a deeper argument as skipped.
+- The set makes no array and no union that holds a slice, and no value that holds a pointer to one
+  item or to a function.
+- A field gets any value of its type. So a list can get a length above its capacity, which its own
+  code never makes, and a proof of a method can then fail. State the rule in a `sapo_invariant`, as
+  the next section shows, or name the function in `.exclude`.
+- A function that frees such a slice fails, as one that frees a slice argument does, since
+  `sapo.allocator` did not give the memory. Prove a `deinit` with a hand proof that allocates.
+- Each level multiplies the inputs of a proof. When a proof stops at a limit, give the set a
+  smaller `.slice_len_max`. On a machine of 4 x86-64 cores, a proof of up to 2 headers took 2.8 s
+  with `std.ascii.eqlIgnoreCase`, and 14 s with `std.mem.eql`, which reads whole words.
+
 ## Types that state their values
 
 A struct, an enum or a union can tell sapo how to make its values, as Kani's `Arbitrary` and
@@ -462,7 +501,9 @@ A struct, an enum or a union can tell sapo how to make its values, as Kani's `Ar
   can take a `*const T` in place of a `T`. `sapo.any(T)` gives any value in each field, and then
   keeps only the values that the rule takes.
 - `pub fn sapo_any() T` makes the values of the type. `sapo.any(T)` calls it, and then keeps the
-  values that the rule takes. A type that holds a slice or a pointer declares it.
+  values that the rule takes. A type that holds a pointer declares it. So does a type that holds a
+  slice, when a hand proof calls `sapo.any(T)`. An automatic set makes its slices, as
+  [Arguments that hold slices](#arguments-that-hold-slices) shows.
 
 A range states its rule ([`examples/type_values_ranges.zig`](../examples/type_values_ranges.zig)):
 

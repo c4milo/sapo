@@ -82,6 +82,11 @@ inline fn mark(comptime prefix: []const u8, comptime text: []const u8) void {
     call();
 }
 
+/// Marks the field `name` of a struct, before its value.
+pub inline fn mark_field(comptime name: []const u8) void {
+    mark(field_prefix, name);
+}
+
 /// Starts the value of a `T` of the kind `kind`.
 pub inline fn begin(comptime kind: Kind, comptime T: type) void {
     mark(mark_prefix ++ @tagName(kind) ++ "_", @typeName(T));
@@ -111,7 +116,7 @@ pub inline fn any_struct(comptime T: type) T {
         begin(if (info.is_tuple) .list else .@"struct", T);
         inline for (info.fields) |field| {
             if (field.is_comptime) continue;
-            if (!info.is_tuple) mark(field_prefix, field.name);
+            if (!info.is_tuple) mark_field(field.name);
             @field(value, field.name) = sapo.any(field.type);
         }
     }

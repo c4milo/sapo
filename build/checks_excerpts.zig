@@ -16,6 +16,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/automatic.zig",
     "examples/automatic_bytes.zig",
     "examples/automatic_contracts.zig",
+    "examples/automatic_slices_headers.zig",
     "examples/sentinel.zig",
     "examples/sentinel_strings.zig",
     "examples/floats.zig",
