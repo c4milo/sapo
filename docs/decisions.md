@@ -4646,6 +4646,7 @@ pass and the length after the last one.
 | A `for` over two slices and `4..`, one over `0..limit` with a `break`, and one that writes each item | PROVED in 0.9 s to 1.4 s |
 | `std.mem.findScalarPos`, any start, up to 128 bytes, an invariant for each loop | PROVED in 471 s, 967 MiB |
 | The same with an invariant for the first loop alone | PROVED in 590 s, 1,086 MiB |
+| The same for up to 512 bytes, with an invariant for the first loop alone | no result in 600 s |
 
 The runs of the search shared the machine with other proofs. Today the check of that function covers any
 start for up to 40 bytes, in 86 s. For 128 bytes it had no result in four minutes.
