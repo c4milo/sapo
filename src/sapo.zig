@@ -110,6 +110,7 @@ const sapo_type = @import("sapo_type.zig");
 const sapo_composite = @import("sapo_composite.zig");
 const sapo_private = @import("sapo_private.zig");
 const sapo_quantifier = @import("sapo_quantifier.zig");
+const sapo_std_contracts = @import("sapo_std_contracts.zig");
 const proof_build = sapo_replay.proof_build;
 const replay_next = sapo_replay.replay_next;
 
@@ -122,6 +123,8 @@ pub const Contract = sapo_contract.Contract;
 pub const ContractCheck = sapo_contract.ContractCheck;
 pub const Place = sapo_contract.Place;
 pub const places_max = sapo_contract.places_max;
+/// The contracts of functions of the standard library that sapo holds (decision 65).
+pub const std_contracts = sapo_std_contracts;
 pub const LoopInvariant = sapo_invariant.LoopInvariant;
 pub const LoopInvariantOptions = sapo_invariant.LoopInvariantOptions;
 pub const loop_invariant = sapo_invariant.loop_invariant;
