@@ -8,6 +8,7 @@ const cbmc_process = @import("cbmc_process.zig");
 const cbmc_contracts = @import("cbmc_contracts.zig");
 const cbmc_steps = @import("cbmc_steps.zig");
 const cbmc_trace = @import("cbmc_trace.zig");
+const bit_cast_check = @import("bit_casts.zig").check_name;
 const checks = @import("checks.zig");
 const invariants = @import("invariants.zig");
 const contract_check = @import("contract_check.zig");
@@ -286,7 +287,10 @@ fn parse_property(arena: Allocator, entry: json.Value) !Property {
         .status = status_of(string_of(entry, "status") orelse ""),
         .trace = &.{},
     };
-    parse_description(&property, description);
+    if (checks.described(description)) |named| {
+        property.check, property.column, property.message = named;
+    }
+    if (std.mem.eql(u8, property.check, bit_cast_check) and property.status == .failure) property.status = .unknown;
     cbmc_contracts.rename(&property);
     // A reach check's trace can be most of the JSON, and the report writes none (decision 38).
     if (checks.is_reach(property.check)) return property;
@@ -308,16 +312,6 @@ pub fn place_of(entry: json.Value) Place {
         .line = number_of(location, "line"),
         .function = string_of(location, "function") orelse "",
     };
-}
-
-/// Reads the description of one of sapo's checks, `<check>|<column>|<message>`, into `property`.
-/// Another description stays the message.
-fn parse_description(property: *Property, description: []const u8) void {
-    const first = std.mem.indexOfScalar(u8, description, '|') orelse return;
-    const second = std.mem.indexOfScalarPos(u8, description, first + 1, '|') orelse return;
-    property.check = description[0..first];
-    property.column = std.fmt.parseInt(u32, description[first + 1 .. second], 10) catch 0;
-    property.message = description[second + 1 ..];
 }
 
 /// The class in a CBMC property id, `<function>.<class>.<number>`.

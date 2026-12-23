@@ -1,6 +1,7 @@
 //! The lines that the report writes for the examples of values that no type holds: reads of
 //! undefined memory (decision 58), and values that an enum or an error set does not name (decision
-//! 63). It also holds those of the copies of a free length (decision 65). `checks.zig` reads them.
+//! 63). It also holds those of the copies of a free length (decision 65), and of the casts of vectors
+//! (decision 70). `checks.zig` reads them.
 
 pub const undefined_reads = [_][]const u8{
     "examples/undefined.zig:36:40: note: [undefined] a read of undefined memory\n",
@@ -14,6 +15,15 @@ pub const copies = [_][]const u8{
     "examples/copies.zig:146:35: note: [precondition_instance] memcpy source region readable\n",
     "examples/copies.zig:161:19: note: [precondition_instance] memcpy destination region writeable\n",
     "examples/copies.zig:175:38: note: [precondition_instance] memcpy src/dst overlap\n",
+};
+
+/// The cast to a float is not decided, and it is no failure of the code (decision 70).
+pub const bit_casts = [_][]const u8{
+    "sapo: proof_index_of_finds_the_first: PROVED in ",
+    "sapo: proof_items_of_other_widths: PROVED in ",
+    "examples/bit_cast.zig:59:16: note: [assert] only the first lane counts\n",
+    "sapo: proof_a_cast_to_a_float_is_not_decided: NOT DECIDED in ",
+    "examples/bit_cast.zig:95: error: [bit_cast] sapo cannot write this @bitCast of a vector, which Zig's C gets wrong (not decided)\n",
 };
 
 pub const enum_values = [_][]const u8{

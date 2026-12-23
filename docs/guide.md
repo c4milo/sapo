@@ -142,6 +142,8 @@ The report names each check that fails:
 - `unwind` is a loop that can run more passes than `.unwind` allows, or a copy of more items than
   `.copy_len_max` allows. See [Copies of a free length](#copies-of-a-free-length).
 - `assembly` is inline assembly that sapo cannot model.
+- `bit_cast` is a `@bitCast` of a vector that sapo cannot write. It is never a failure: the proof that
+  reaches it is NOT DECIDED. See [Bit casts of vectors](#bit-casts-of-vectors).
 - `no-body` is a call of a function with no body in the C, such as an `extern` function with no
   stub. See [Stubs of extern functions](#stubs-of-extern-functions).
 - `leak` is memory of `sapo.allocator` that the proof did not free. The report puts it at the
@@ -991,6 +993,37 @@ pub const proof_line_len_finds_the_first_end_options: sapo.Options = .{ .unwind 
 - A fill of integers of 8, 16, 32 or 64 bits takes a storage of any length. A fill of another type,
   such as a `bool`, an enum or a struct, runs a pass for each element, and fails at `[unwind]` past
   4,096 of them.
+
+### Bit casts of vectors
+
+A fast scan compares many bytes at once, and `@bitCast` gives it a bit for each lane
+([`examples/bit_cast.zig`](../examples/bit_cast.zig)):
+
+```zig
+    while (at + block_len <= bytes.len) : (at += block_len) {
+        const block: Block = bytes[at..][0..block_len].*;
+        const equal: u16 = @bitCast(block == wanted);
+        if (equal != 0) return at + @ctz(equal);
+    }
+```
+
+Bit `i` of `equal` is lane `i`. Zig 0.16's C backend gets this cast wrong, and sapo reads its C. So sapo
+writes the cast as Zig defines it. Before that, a proof could pass for wrong code: `equal <= 1` was
+PROVED.
+
+- sapo writes a cast between a vector of bools, or of integers such as `u4` and `u24`, and one of
+  these: an integer or a packed struct of up to 128 bits, an array of bytes, or another vector.
+- It does not write a cast to or from another type, such as a float. A proof that reaches one is NOT
+  DECIDED:
+
+  ```text
+  sapo: proof_a_cast_to_a_float_is_not_decided: NOT DECIDED in 0.45 s, 12 checks, 36 MiB
+  examples/bit_cast.zig:95: error: [bit_cast] sapo cannot write this @bitCast of a vector, which Zig's C gets wrong (not decided)
+  ```
+
+- Cast the vector, and not a pointer to it. Zig gives a `@Vector(16, bool)` 2 bytes of memory, and its C
+  gives it 16. So a read of a vector of bools through a `*const u16` is wrong in a proof, and sapo does
+  not see it.
 
 ## Long inputs
 
