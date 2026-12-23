@@ -11,6 +11,19 @@ pub fn result_of(comptime clause_function: anytype) type {
     return @typeInfo(@TypeOf(clause_function)).@"fn".return_type.?;
 }
 
+/// The type of the function that a path names: the result and the arguments that the `ensures` of
+/// `Spec` takes. With `old`, the value of `old` stands between them.
+pub fn function_type_of(comptime Spec: type) type {
+    if (!@hasDecl(Spec, "ensures")) @compileError("sapo.Contract: the contract of a path declares ensures, which gives the types of the function");
+    const params = @typeInfo(@TypeOf(Spec.ensures)).@"fn".params;
+    const before_len = if (@hasDecl(Spec, "old")) 2 else 1;
+    if (params.len < before_len) @compileError("sapo.Contract: ensures of the contract of a path takes the result, and the value of old when the spec declares it");
+    var types: [params.len - before_len]type = undefined;
+    for (&types, params[before_len..]) |*T, param| T.* = param.type.?;
+    const parameters = types;
+    return @Fn(&parameters, &@splat(.{}), params[0].type.?, .{});
+}
+
 /// The clauses that a spec declares.
 const clause_names = [_][]const u8{ "requires", "ensures", "modifies", "old", "decreases" };
 

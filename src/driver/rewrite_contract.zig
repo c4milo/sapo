@@ -43,8 +43,7 @@ pub fn resolve(arena: Allocator, text: []const u8, proofs: []const manifest.Proo
     var contracted: std.ArrayList(Contracted) = .empty;
     for (proofs) |proof| {
         if (proof.contract_places == null) continue;
-        const pointer = try std.mem.concat(arena, u8, &.{ contract_check.function_prefix, proof.name });
-        const name = stubs.pointee(text, pointer) orelse continue;
+        const name = try contract_check.function_of(arena, text, proof) orelse continue;
         if (contains(contracted.items, name)) continue;
         const function = try c_text.find(arena, text, name) orelse continue;
         try contracted.append(arena, .{ .name = name, .definition = function.definition });
@@ -235,6 +234,12 @@ test "resolve finds each function under a contract once, and passes over a proof
     try testing.expectEqual(1, contracted.len);
     try testing.expectEqualStrings(walk.name, contracted[0].name);
     try testing.expectEqualStrings(walk.definition, contracted[0].definition);
+    // The proof root points at a placeholder, and the path names the function (decision 65).
+    var by_path = proofs[2..3].*;
+    by_path[0].contract_function = walk.name;
+    const named = try resolve(arena, text, &by_path);
+    try testing.expectEqual(1, named.len);
+    try testing.expectEqualStrings(walk.name, named[0].name);
 }
 
 test "dispatched gives the function of a dispatcher, and keeps another name" {

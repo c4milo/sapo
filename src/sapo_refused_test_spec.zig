@@ -53,4 +53,56 @@ pub const cases = struct {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.Contract(twice, Spec).stub} };
     };
+
+    /// The contract of a path takes the types of the function from `ensures` (decision 65).
+    pub const spec_path_no_ensures = struct {
+        const Spec = struct {
+            pub fn requires(value: u8) bool {
+                return value < 100;
+            }
+        };
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.Contract("bytes.twice", Spec).stub} };
+    };
+
+    pub const spec_path_no_result = struct {
+        const Spec = struct {
+            pub fn old() u8 {
+                return 0;
+            }
+            pub fn ensures(result: u8) bool {
+                return result > 0;
+            }
+        };
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.Contract("bytes.twice", Spec).stub} };
+    };
+
+    const Doubled = struct {
+        pub fn ensures(result: u8, value: u8) bool {
+            return result >= value;
+        }
+    };
+
+    pub const spec_path_name = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.Contract("twice", Doubled).stub} };
+    };
+
+    pub const spec_generic = struct {
+        fn wide(value: anytype) @TypeOf(value) {
+            return value;
+        }
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .stubs = &.{sapo.Contract(wide, Doubled).stub} };
+    };
+
+    /// A set finds the function of each contract by its address, and a path has none.
+    pub const spec_path_in_set = struct {
+        pub const module = sapo.automatic(struct {
+            pub fn plain(value: u8) u8 {
+                return value;
+            }
+        }, .{ .contracts = &.{sapo.Contract("bytes.twice", Doubled).checked} });
+    };
 };

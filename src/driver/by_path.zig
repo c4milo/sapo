@@ -15,6 +15,10 @@ const report = @import("report.zig");
 /// The most functions that a refusal names as functions the path may mean.
 pub const candidates_max = 8;
 
+/// The words before a C definition's result type that do not change its type: the storage class,
+/// and the hint of a cold function (design §3).
+const attribute_words = [_][]const u8{ "static", "zig_cold" };
+
 /// A function that the C defines: its C name and its definition line.
 pub const Definition = struct {
     name: []const u8,
@@ -59,11 +63,13 @@ pub const Search = struct {
 pub const Use = enum {
     stub,
     loop_invariant,
+    contract,
 
     fn verb(use: Use) []const u8 {
         return switch (use) {
             .stub => "stubs",
             .loop_invariant => "gives a loop invariant to",
+            .contract => "checks the contract of",
         };
     }
 
@@ -71,6 +77,7 @@ pub const Use = enum {
         return switch (use) {
             .stub => "stub_private",
             .loop_invariant => "loop_invariant_private",
+            .contract => "sapo.Contract",
         };
     }
 };
@@ -80,13 +87,19 @@ pub const Request = struct {
     proof: []const u8,
     use: Use,
     path: []const u8,
+    /// The C types of the function, for a contract, whose proof may not reach the function.
+    types: []const u8 = "",
 };
 
 /// The function that `request.path` names. When the C holds several, it is the one that the proof
-/// reaches. On a refusal it sets `refusal` and gives null.
+/// reaches, or for a contract the one with its C types. On a refusal it sets `refusal` and gives
+/// null.
 pub fn function_of(arena: Allocator, search: Search, request: Request, refusal: *[]const u8) Allocator.Error!?Definition {
     const all = try matching(arena, search.defined, search.locator, request.path);
-    const matches = if (all.len > 1) try reached_of(arena, search.text, request.proof, all) else all;
+    const matches = if (all.len < 2) all else switch (request.use) {
+        .stub, .loop_invariant => try reached_of(arena, search.text, request.proof, all),
+        .contract => try typed(arena, request.types, all),
+    };
     if (matches.len == 1) return matches[0];
     refusal.* = if (matches.len == 0) try refuse_none(arena, search, request) else try refuse_many(arena, matches, request);
     return null;
@@ -98,6 +111,15 @@ fn reached_of(arena: Allocator, text: []const u8, proof: []const u8, all: []cons
     var found: std.ArrayList(Definition) = .empty;
     for (all) |definition| {
         if (names.contains(definition.name)) try found.append(arena, definition);
+    }
+    return if (found.items.len == 0) all else found.items;
+}
+
+/// The definitions of `all` whose C types are `types`, or `all` when none has them.
+fn typed(arena: Allocator, types: []const u8, all: []const Definition) Allocator.Error![]const Definition {
+    var found: std.ArrayList(Definition) = .empty;
+    for (all) |definition| {
+        if (std.mem.eql(u8, try prototype(arena, definition), types)) try found.append(arena, definition);
     }
     return if (found.items.len == 0) all else found.items;
 }
@@ -178,10 +200,33 @@ fn refuse_many(arena: Allocator, matches: []const Definition, request: Request) 
     var names: std.ArrayList([]const u8) = .empty;
     for (matches[0..@min(matches.len, candidates_max)]) |match| try names.append(arena, match.name);
     const list = try std.mem.join(arena, ", ", names.items);
+    const scope = if (request.use == .contract) "of its types in the file" else "in the proof";
     return std.fmt.allocPrint(arena, "proof {s} {s} {s}, which names {d} functions of the C: {s}. " ++
-        "{s} takes a function with one instance in the proof, and the C defines a generic function once for each instance", .{
-        request.proof, request.use.verb(), request.path, matches.len, list, request.use.caller(),
+        "{s} takes a function with one instance {s}, and the C defines a generic function once for each instance", .{
+        request.proof, request.use.verb(), request.path, matches.len, list, request.use.caller(), scope,
     });
+}
+
+/// The C types of a definition, as `<result> (<parameter>, <parameter>)`, without the words of
+/// `attribute_words`.
+pub fn prototype(arena: Allocator, definition: Definition) Allocator.Error![]const u8 {
+    const at = std.mem.indexOf(u8, definition.line, definition.name).?;
+    var words: std.ArrayList([]const u8) = .empty;
+    var head = std.mem.tokenizeScalar(u8, definition.line[0..at], ' ');
+    while (head.next()) |word| {
+        if (!is_attribute(word)) try words.append(arena, word);
+    }
+    const function: c_text.Function = .{ .name = definition.name, .definition = definition.line, .lines = &.{} };
+    var types: std.ArrayList([]const u8) = .empty;
+    for (try c_text.parameters(arena, function)) |parameter| try types.append(arena, parameter.type_name);
+    return std.fmt.allocPrint(arena, "{s} ({s})", .{ try std.mem.join(arena, " ", words.items), try std.mem.join(arena, ", ", types.items) });
+}
+
+fn is_attribute(word: []const u8) bool {
+    for (attribute_words) |attribute| {
+        if (std.mem.eql(u8, word, attribute)) return true;
+    }
+    return false;
 }
 
 // Tests.
@@ -284,4 +329,15 @@ test "function_of takes the path of a file under each root that holds it" {
             try testing.expectEqualStrings(case[1], found.name);
         }
     }
+}
+
+test "prototype keeps the result type, and drops static and the hint of a cold function" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // Lines that Zig 0.16.0 writes for a cold function and a `noreturn` one (design §3).
+    const cold = "static zig_cold uint8_t hint_cold__212(uint8_t const a0) {";
+    try testing.expectEqualStrings("uint8_t (uint8_t)", try prototype(arena, .{ .name = "hint_cold__212", .line = cold }));
+    const never = "static zig_cold zig_noreturn void hint_never__214(uint8_t const a0) {";
+    try testing.expectEqualStrings("zig_noreturn void (uint8_t)", try prototype(arena, .{ .name = "hint_never__214", .line = never }));
 }

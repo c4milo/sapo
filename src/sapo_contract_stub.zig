@@ -71,7 +71,10 @@ pub fn check_function(comptime Function: type, comptime use: Use) void {
         .@"fn" => |known| known,
         else => @compileError("sapo: a stub replaces a function, not a " ++ @typeName(Function)),
     };
-    if (info.is_generic or info.is_var_args) @compileError("sapo: a stub cannot replace a generic function");
+    if (info.is_generic or info.is_var_args) @compileError(switch (use) {
+        .stub => "sapo: a stub cannot replace a generic function; name it by its path with sapo.stub_private",
+        .contract => "sapo.Contract: a contract takes a generic function by its path, not by its name",
+    });
     if (info.params.len > parameters_max) @compileError("sapo: a stub replaces a function of at most 8 parameters");
     // Zig's calling convention costs no more branches: a file can hold 500 stubs in one
     // declaration of options, within Zig's quota.
@@ -87,6 +90,68 @@ fn check_calling_convention(comptime calling_convention: std.builtin.CallingConv
         .stub => if (!is_c) @compileError("sapo: a stub replaces a function with Zig's calling convention or C's"),
         .contract => @compileError("sapo.Contract: a contract states a function with Zig's calling convention"),
     }
+}
+
+/// A function with the parameters of `Function` that passes its arguments to `body` as a tuple.
+pub fn stand_in_of(
+    comptime Function: type,
+    comptime body: fn (std.meta.ArgsTuple(Function)) @typeInfo(Function).@"fn".return_type.?,
+) Function {
+    const params = @typeInfo(Function).@"fn".params;
+    const R = @typeInfo(Function).@"fn".return_type.?;
+    const P = struct {
+        fn at(comptime index: usize) type {
+            return params[index].type.?;
+        }
+    };
+    return switch (params.len) {
+        0 => struct {
+            fn call() R {
+                return body(.{});
+            }
+        }.call,
+        1 => struct {
+            fn call(a0: P.at(0)) R {
+                return body(.{a0});
+            }
+        }.call,
+        2 => struct {
+            fn call(a0: P.at(0), a1: P.at(1)) R {
+                return body(.{ a0, a1 });
+            }
+        }.call,
+        3 => struct {
+            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2)) R {
+                return body(.{ a0, a1, a2 });
+            }
+        }.call,
+        4 => struct {
+            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2), a3: P.at(3)) R {
+                return body(.{ a0, a1, a2, a3 });
+            }
+        }.call,
+        5 => struct {
+            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2), a3: P.at(3), a4: P.at(4)) R {
+                return body(.{ a0, a1, a2, a3, a4 });
+            }
+        }.call,
+        6 => struct {
+            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2), a3: P.at(3), a4: P.at(4), a5: P.at(5)) R {
+                return body(.{ a0, a1, a2, a3, a4, a5 });
+            }
+        }.call,
+        7 => struct {
+            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2), a3: P.at(3), a4: P.at(4), a5: P.at(5), a6: P.at(6)) R {
+                return body(.{ a0, a1, a2, a3, a4, a5, a6 });
+            }
+        }.call,
+        8 => struct {
+            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2), a3: P.at(3), a4: P.at(4), a5: P.at(5), a6: P.at(6), a7: P.at(7)) R {
+                return body(.{ a0, a1, a2, a3, a4, a5, a6, a7 });
+            }
+        }.call,
+        else => unreachable,
+    };
 }
 
 // Tests.

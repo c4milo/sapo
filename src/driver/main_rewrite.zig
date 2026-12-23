@@ -15,6 +15,7 @@ const stubs_extern = @import("stubs_extern.zig");
 const invariants = @import("invariants.zig");
 const by_path = @import("by_path.zig");
 const contract_check = @import("contract_check.zig");
+const contract_path = @import("contract_path.zig");
 const copies = @import("copies.zig");
 const undefined_program = @import("undefined.zig");
 const Locator = @import("locate.zig").Locator;
@@ -33,17 +34,14 @@ pub fn write_rewritten(
     const work = main.work_of(arguments);
     const rewritten_path = try std.fs.path.join(arena, &.{ work, "proofs.sapo.c" });
     var finder: stubs.Finder = .{ .locator = locator, .cwd = try std.process.currentPathAlloc(context.io, arena) };
-    const stubbed = stubs.resolve(arena, c_text, &finder, proofs) catch |failure| switch (failure) {
-        error.StubMissing, error.StubRefused => return refuse(context, finder.refusal),
-        error.OutOfMemory => return error.OutOfMemory,
-    };
+    const jumped = try resolve_jumps(context, c_text, &finder, found, proofs) orelse return null;
     const contracted = try rewrite_contract.resolve(arena, c_text, proofs);
     const undefined_reads = resolve_undefined_reads(arguments, proofs);
     const bounded = try resolve_copies(arena, c_text, proofs);
     const missing = try missing_checks.place(arena, c_text, found);
-    var output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, .{ .stubbed = stubbed, .contracted = contracted, .undefined_reads = undefined_reads, .copies = bounded, .missing = missing });
+    var output = try rewrite.rewrite(arena, locator, c_text, rewritten_path, .{ .stubbed = jumped, .contracted = contracted, .undefined_reads = undefined_reads, .copies = bounded, .missing = missing });
     // An extern original has no body for the jump, so it takes a definition (decision 52).
-    output.text = try std.mem.concat(arena, u8, &.{ output.text, try stubs_extern.definitions(arena, c_text, stubbed) });
+    output.text = try std.mem.concat(arena, u8, &.{ output.text, try stubs_extern.definitions(arena, c_text, jumped) });
     var refusal: []const u8 = "";
     const search: by_path.Search = .{ .text = output.text, .defined = try by_path.definitions(arena, output.text), .locator = locator, .cwd = finder.cwd };
     for (proofs) |*proof| {
@@ -63,6 +61,29 @@ pub fn write_rewritten(
     try Io.Dir.cwd().createDirPath(context.io, work);
     try Io.Dir.cwd().writeFile(context.io, .{ .sub_path = rewritten_path, .data = output.text });
     return rewritten_path;
+}
+
+/// The functions whose body takes a jump: each one that a proof stubs, and the placeholder of each
+/// contract that names its function by a path (decisions 15 and 65). Gives each proof the macros of
+/// its jumps. Null after a refusal.
+fn resolve_jumps(context: *const main.Context, c_text: []const u8, finder: *stubs.Finder, found: llvm_ir.Checks, proofs: []manifest.Proof) !?[]const []const u8 {
+    const arena = context.arena;
+    const stubbed = stubs.resolve(arena, c_text, finder, proofs) catch |failure| switch (failure) {
+        error.StubMissing, error.StubRefused => return refuse_jumps(context, finder.refusal),
+        error.OutOfMemory => return error.OutOfMemory,
+    };
+    var refusal: []const u8 = "";
+    const search: by_path.Search = .{ .text = c_text, .defined = try by_path.definitions(arena, c_text), .locator = finder.locator, .cwd = finder.cwd };
+    const placeholders = contract_path.resolve(arena, search, &found.types, proofs, &refusal) catch |failure| switch (failure) {
+        error.IrMalformed => return refuse_jumps(context, "the LLVM IR of the proofs holds a type that sapo cannot read"),
+        error.OutOfMemory => return error.OutOfMemory,
+    } orelse return refuse_jumps(context, refusal);
+    return try std.mem.concat(arena, []const u8, &.{ stubbed, placeholders });
+}
+
+fn refuse_jumps(context: *const main.Context, refusal: []const u8) !?[]const []const u8 {
+    _ = try refuse(context, refusal);
+    return null;
 }
 
 /// What the driver takes from the LLVM IR of the same proofs: the safety checks that the C leaves out

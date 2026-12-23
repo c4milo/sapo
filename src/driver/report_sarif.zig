@@ -59,7 +59,7 @@ pub const Results = struct {
     fn add_checks(results: *Results, proof: manifest.Proof, properties: []const cbmc.Property) !void {
         const locator = results.places.locator;
         const written: report_check.Written = try .init(results.arena, locator, properties);
-        const replays = proof.stubs == 0 and !report_check.calls_no_body(properties);
+        const replays = proof.takes_replay() and !report_check.calls_no_body(properties);
         for (properties) |property| {
             if (!try written.holds(locator, property)) continue;
             const said = report_check.said_of(property);

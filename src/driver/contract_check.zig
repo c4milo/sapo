@@ -48,7 +48,9 @@ pub const Error = error{ContractRefused} || Allocator.Error;
 pub fn resolve(arena: Allocator, text: []const u8, proofs: []manifest.Proof, refusal: *[]const u8) Error!void {
     for (proofs) |*proof| {
         const places_len = proof.contract_places orelse continue;
-        const contract = try of_proof(arena, text, proof.name, places_len, refusal);
+        const function = try function_of(arena, text, proof.*) orelse
+            return refuse(arena, refusal, "proof {s}: the C holds no pointer to the function under its contract", .{proof.name});
+        const contract = try of_proof(arena, text, proof.name, function, places_len, refusal);
         const inner_export = try std.mem.concat(arena, u8, &.{ rewrite_contract.inner_prefix, proof.name });
         const inner = stubs.pointee(text, inner_export) orelse
             return refuse(arena, refusal, "proof {s}: the C holds no pointer to the stand-in of the inner calls of its contract", .{proof.name});
@@ -58,11 +60,15 @@ pub fn resolve(arena: Allocator, text: []const u8, proofs: []manifest.Proof, ref
     }
 }
 
-/// The C contract of the proof `name`, whose contract has `places_len` places.
-pub fn of_proof(arena: Allocator, text: []const u8, name: []const u8, places_len: u32, refusal: *[]const u8) Error!FunctionContract {
-    const function_export = try std.mem.concat(arena, u8, &.{ function_prefix, name });
-    const function = stubs.pointee(text, function_export) orelse
-        return refuse(arena, refusal, "proof {s}: the C holds no pointer to the function under its contract", .{name});
+/// The C name of the function under the contract of `proof`: the one that a path named, or the one
+/// that the proof root points at.
+pub fn function_of(arena: Allocator, text: []const u8, proof: manifest.Proof) Allocator.Error!?[]const u8 {
+    if (proof.contract_function.len > 0) return proof.contract_function;
+    return stubs.pointee(text, try std.mem.concat(arena, u8, &.{ function_prefix, proof.name }));
+}
+
+/// The C contract of the proof `name` for its `function`, with `places_len` places.
+pub fn of_proof(arena: Allocator, text: []const u8, name: []const u8, function: []const u8, places_len: u32, refusal: *[]const u8) Error!FunctionContract {
     const definition = try c_text.find(arena, text, function) orelse
         return refuse(arena, refusal, "proof {s}: the C holds no definition of {s}", .{ name, function });
     const contract = try std.mem.concat(arena, u8, &.{ contract_prefix, name });
@@ -130,7 +136,7 @@ test "of_proof names each place of the contract in its assigns clause" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     var refusal: []const u8 = "";
-    const contract = try of_proof(arena_state.allocator(), fill_c, "proof_a", 2, &refusal);
+    const contract = try of_proof(arena_state.allocator(), fill_c, "proof_a", "p_fill__213", 2, &refusal);
     try testing.expectEqualStrings("p_fill__213", contract.function);
     try testing.expectEqualStrings("sapo_contract_proof_a", contract.contract);
     try testing.expectEqualStrings("static void sapo_contract_proof_a(struct slice_u8_186 const a0, uint32_t *const a1) " ++
@@ -142,7 +148,7 @@ test "of_proof gives a contract with no places no assigns clause" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     var refusal: []const u8 = "";
-    const contract = try of_proof(arena_state.allocator(), fill_c, "proof_a", 0, &refusal);
+    const contract = try of_proof(arena_state.allocator(), fill_c, "proof_a", "p_fill__213", 0, &refusal);
     try testing.expectEqualStrings("static void sapo_contract_proof_a(struct slice_u8_186 const a0, uint32_t *const a1) __CPROVER_requires(1);\n", contract.declaration);
 }
 
@@ -151,7 +157,8 @@ test "of_proof refuses a contract whose function or places the C does not hold" 
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var refusal: []const u8 = "";
-    try testing.expectError(error.ContractRefused, of_proof(arena, fill_c, "proof_b", 0, &refusal));
+    var proofs = [_]manifest.Proof{.{ .name = "proof_b", .unwind = null, .should_fail = false, .contract_places = 0 }};
+    try testing.expectError(error.ContractRefused, resolve(arena, fill_c, &proofs, &refusal));
     try testing.expectEqualStrings("proof proof_b: the C holds no pointer to the function under its contract", refusal);
     const without_places =
         \\#define root_Pointers_function__1 sapo_contract_function_proof_a
@@ -159,8 +166,18 @@ test "of_proof refuses a contract whose function or places the C does not hold" 
         \\static void p_fill__213(struct slice_u8_186 const a0, uint32_t *const a1) {
         \\}
     ;
-    try testing.expectError(error.ContractRefused, of_proof(arena, without_places, "proof_a", 1, &refusal));
+    try testing.expectError(error.ContractRefused, of_proof(arena, without_places, "proof_a", "p_fill__213", 1, &refusal));
     try testing.expectEqualStrings("proof proof_a: the C holds no pointer to the places of its contract", refusal);
+}
+
+test "function_of gives the function of a path before the one that the proof root points at" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var proof: manifest.Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false };
+    try testing.expectEqualStrings("p_fill__213", (try function_of(arena, fill_c, proof)).?);
+    proof.contract_function = "lines_read__7";
+    try testing.expectEqualStrings("lines_read__7", (try function_of(arena, fill_c, proof)).?);
 }
 
 test "resolve gives a C contract only to each proof that checks one" {
