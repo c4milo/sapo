@@ -498,7 +498,8 @@ it. CBMC has no release for macOS, and its releases for Linux are Debian package
 proof took more steps than `zig fetch`.
 
 Decision 60 adds Z3 to each bundle, and its version to the name of the bundle and of the release.
-Decision 64 gives CBMC a change, and adds `sapo1` to the name.
+Decision 64 gives CBMC a change, and adds `sapo1` to the name. Decision 66 gives it a second one, and
+the name then has `sapo2`.
 
 The owner made four rulings, through the question prompt:
 
@@ -4223,7 +4224,8 @@ What it leaves out:
 
 ## 66. A second change to CBMC in sapo's bundles (2026-12-23)
 
-**Proposed** on 2026-12-23. The owner has not ruled yet.
+**Ruled** on 2026-12-23. The owner took each proposed answer: the bundles hold this change too, under a
+new name, and they are built now.
 
 A loop with an invariant can call a function that holds a loop of its own. When that inner loop has
 no invariant, CBMC 6.11.0 fails each write to a local of the inner loop as `[modifies]`. The code is
@@ -4261,7 +4263,7 @@ proofs of two such functions:
 
 The questions:
 
-1. What sapo does about it. Proposed: each bundle holds this change too, as decision 64 did for the
+1. What sapo does about it. Proposed, and ruled: each bundle holds this change too, as decision 64 did for the
    first one. `tools/cbmc_9164.patch` holds it, and the script stops when it no longer applies. The
    alternatives:
    - Wait for a release of CBMC with the change. It costs nothing. Until then, a user gives each inner
@@ -4269,13 +4271,21 @@ The questions:
    - The driver drops the check of a write to a local of a called function, since such a write is
      always allowed. This helps a user whose own `cbmc` is on PATH too. But sapo then overrules a
      failed check of CBMC, and a mistake there hides a fault.
-2. The check of a bundle. Proposed: `tools/bundle_check` gets the proof of correct code above. It
+2. The check of a bundle. Proposed, and ruled: `tools/bundle_check` gets the proof of correct code above. It
    fails under 6.11.0 in each run, so the bundle cannot lack the change by accident.
-3. The name. Proposed: `cbmc-6.11.0-sapo2-kissat-4.0.4-z3-5.5.0`, for the archive and the release.
-4. When. Proposed: now, since proofs of parsers need it. Each user of a bundle downloads 13 MB to
+3. The name. Proposed, and ruled: `cbmc-6.11.0-sapo2-kissat-4.0.4-z3-5.5.0`, for the archive and the release.
+4. When. Proposed, and ruled: now, since proofs of parsers need it. Each user of a bundle downloads 13 MB to
    16 MB again, and proves again what the cache holds.
 
 What it leaves out:
 
 - A `cbmc` on PATH, which comes before the bundle. The guide names the case and the invariant that
   avoids it.
+
+What the build does:
+
+- `check_inner_loop` of `tools/cbmc_bundle.sh` gives CBMC a C file with a loop and an invariant. The
+  loop calls a function that holds a loop with none. The code is correct, so CBMC must prove it. The
+  bundle before fails it, and one with the patch passes. The script then writes the archive.
+- `goto-instrument` reads the C of CBMC's library with a `gcc` from PATH. The check gives it one that
+  runs the compiler of the builds.

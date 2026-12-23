@@ -240,7 +240,8 @@ does not compile counts as neither.
 - `tools/cognitive_complexity.zig`: the entry point of pepegrillo's complexity scorer.
   `tools/file_length.zig` configures pepegrillo's file-length rule.
 - `tools/cbmc_bundle.sh` builds the bundle of CBMC, Kissat and Z3 for the machine that runs it
-  (decisions 23, 60 and 64), and gives CBMC the change of `tools/cbmc_9161.patch`.
+  (decisions 23, 60, 64 and 66), and gives CBMC the changes of `tools/cbmc_9161.patch` and
+  `tools/cbmc_9164.patch`.
   `.github/workflows/bundle.yml` runs it on three machines and puts each bundle on a release.
   `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
   `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on sapo,
@@ -271,7 +272,7 @@ does not compile counts as neither.
 - Bundle: `tools/cbmc_bundle.sh <work-dir> <output-dir>` builds the bundle for this machine. It
   needs git, cmake, ninja, make, patch, flex, bison 3, python3 and xz, and zig on Linux. To make a
   release, start the workflow `bundle` with the tag
-  `bundle-cbmc-<version>-<changes>-kissat-<version>-z3-<version>`, where the changes are `sapo1`,
+  `bundle-cbmc-<version>-<changes>-kissat-<version>-z3-<version>`, where the changes are `sapo2`,
   the value of `cbmc_changes` in the script. Then pin each bundle in `build.zig.zon` with the hash
   that `zig fetch <archive>` prints. The workflow refuses a tag whose release holds a file, so a new
   bundle needs a new tag.
