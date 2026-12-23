@@ -2164,6 +2164,33 @@ examples/copies.zig:21:66: note: [unwind] a copy here can take more items than t
 - A proof with no `.copy_len_max` copies as before. Set it when a proof with such a copy is slow or
   stops at its memory limit.
 
+## A memset of your own
+
+A module can export a `memset` of its own, one that writes vectors for example. `examples/own_memset.zig`
+exports `fill`:
+
+```zig
+comptime {
+    @export(&fill, .{ .name = "memset" });
+}
+```
+
+A program then runs `fill` for each `@memset`. A proof does not: sapo gives `fill` a name of its own in
+the C, and each `@memset` takes CBMC's model. The model sets each byte and nothing else, and it has no
+loop that `.unwind` must bound. So prove that the function does the same, for each length up to a limit:
+
+```zig
+pub const proof_fill_is_a_memset_options: sapo.Options = .{ .unwind = store_len + 1 };
+/// `fill` sets each byte of the slice to `value`, and changes no byte after it.
+pub fn proof_fill_is_a_memset() void {
+```
+
+- The same holds for an exported `memcpy` and `memmove`, and for an `extern` declaration of one of the
+  three.
+- Without a proof of its own, a slip in the exported function stays unseen: no other proof runs it.
+- Another function that a module exports, such as a `strlen`, keeps its name, and each call of that name
+  runs the module's function.
+
 ## Reads of undefined memory
 
 In Debug, Zig writes the byte 0xaa into memory that a program sets to `undefined`. A read of that

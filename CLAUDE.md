@@ -134,7 +134,8 @@ does not compile counts as neither.
   `undefined_fill.zig` puts it into the loop of a `@memset` of items wider than a byte,
   `undefined_conditional.zig` finds the condition of a read in an arm, `undefined_place.zig` reads the
   places of a statement, `undefined_literal.zig` judges each constant, `undefined_types.zig` reads the
-  structs, `memory_call.zig` reads a `memset`, a `memcpy` or a `memmove`, `copies.zig` puts a
+  structs, `memory_call.zig` reads a `memset`, a `memcpy` or a `memmove`, `own_exports.zig` gives an exported
+  `memset` its own name (decision 68), `copies.zig` puts a
   copy of each item before each copy of a slice (decision 65), `c_text_marks.zig` reads a line of the C without
   these pieces,
   `c_text.zig` reads functions and statements from the C, `loops.zig` finds a function's loops
@@ -169,7 +170,8 @@ does not compile counts as neither.
   proofs of private functions in `pub const proofs`, `examples/private_stub.zig` shows a stub of a
   private function of another file, with the module `examples/private_stub_lines.zig`, `examples/architecture.zig` shows a proof
   whose result depends on the architecture, `examples/memory.zig` shows proofs over an
-  allocator of `std`, `examples/allocator.zig` shows proofs over `sapo.allocator`,
+  allocator of `std`, `examples/own_memset.zig` shows a module that exports its own `memset`,
+  `examples/allocator.zig` shows proofs over `sapo.allocator`,
   `examples/report_text.zig` shows a long name and a message with bytes that are no text,
   `examples/coverage.zig` shows line coverage, `examples/std_unicode.zig` shows proofs of
   `std`, `examples/automatic.zig` shows automatic proofs of `examples/automatic_bytes.zig`,
