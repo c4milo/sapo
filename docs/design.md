@@ -296,7 +296,13 @@ each one. A Zig update must check each fact again.
   `>` or `>=`. A comparison of two `[*c]` pointers writes one, and the check of a `@memcpy` writes
   two. Each operand is a local or a parameter of a pointer type, or a cast to a pointer type, as
   in `(void*)t11`.
-- A vector is a struct with one field, `array`, so one vector assigns to another in C.
+- A vector is a struct with one field, `array`, so one vector assigns to another in C. A comment after
+  the struct gives its Zig type: `struct vec_16_bool_4927 { bool array[16]; }; /* @Vector(16, bool) */`.
+- A `@bitCast` that is no cast of a pointer is `memcpy(&t34, &t33, 2);`. The first name is a local, and
+  the second one is a local, a parameter or a constant. An item of a vector has a byte or more in C, so
+  the copy is wrong for bools and for integers that do not fill their C type. `bit_casts.zig` writes
+  each item from its bits (decision 70). The C type of a packed struct is a `typedef` of an integer,
+  `bitpack__<name>`.
 - A tuple is a struct whose fields are `f0`, `f1` and on, in order. A function that gives a tuple
   writes each field through a local pointer: `t1 = (uint32_t *)&t0.f0;`, then `(*t1) = t2;`.
   `examples/loop_termination.zig` pins both facts: the `.decreases` of a tuple names `f0` and

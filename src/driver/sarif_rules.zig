@@ -5,6 +5,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const assembly = @import("assembly.zig");
+const bit_casts = @import("bit_casts.zig");
 const cbmc_contracts = @import("cbmc_contracts.zig");
 const checks = @import("checks.zig");
 const report_check = @import("report_check.zig");
@@ -25,6 +26,7 @@ const named = [_]Named{
     .{ .id = undefined_check, .text = "a read of a byte that undefined wrote" },
     .{ .id = report_check.unwind_check, .text = "a loop that can run more passes than .unwind allows, or a copy of more items than .copy_len_max allows" },
     .{ .id = assembly.assembly_check, .text = "inline assembly that sapo cannot model" },
+    .{ .id = bit_casts.check_name, .text = "a @bitCast of a vector that sapo cannot write" },
     .{ .id = report_check.no_body_check, .text = "a call of a function with no body, such as an extern function with no stub" },
     .{ .id = report_place.leak_check, .text = report_place.leak_message },
     .{ .id = checks.requires_check, .text = "a call that breaks the requires of a contract" },

@@ -4,6 +4,7 @@
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
+const bit_casts = @import("bit_casts.zig");
 const cbmc = @import("cbmc.zig");
 const cbmc_contracts = @import("cbmc_contracts.zig");
 const manifest = @import("manifest.zig");
@@ -124,14 +125,14 @@ fn steps_environ(context: *const Context, preprocessor: []const u8) Allocator.Er
     return environ;
 }
 
-/// The C of the proof build, with each exported `memset` under its own name (decision 68), or null
-/// when the driver cannot read it.
+/// The C of the proof build, with each exported `memset` under its own name (decision 68) and each
+/// `@bitCast` of a vector as Zig defines it (decision 70), or null when the driver cannot read it.
 fn read_c(context: *const Context, arguments: Arguments) !?[]const u8 {
     const c_text = Io.Dir.cwd().readFileAlloc(context.io, arguments.c_path, context.arena, .limited(c_len_max)) catch |failure| {
         try context.errors.print("sapo: cannot read {s}: {s}\n", .{ arguments.c_path, @errorName(failure) });
         return null;
     };
-    return try own_exports.renamed(context.arena, c_text);
+    return try bit_casts.written(context.arena, try own_exports.renamed(context.arena, c_text));
 }
 
 /// The proofs of the manifest in `c_text`, or null when it holds none, or none that the arguments
@@ -329,6 +330,7 @@ test {
     _ = main_arguments;
     _ = main_programs;
     _ = own_exports;
+    _ = bit_casts;
     _ = @import("pointer_order.zig");
     _ = @import("copies.zig");
     _ = @import("report_check.zig");

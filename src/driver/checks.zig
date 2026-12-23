@@ -74,6 +74,15 @@ pub const reach_check = "reach";
 /// of the function that the proof calls, or empty when the driver did not find the call.
 pub const reach_call_check = "reach_call";
 
+/// The check name, the column and the message of the description of one of sapo's checks,
+/// `<check>|<column>|<message>`. Null for another description.
+pub fn described(description: []const u8) ?struct { []const u8, u32, []const u8 } {
+    const first = std.mem.indexOfScalar(u8, description, '|') orelse return null;
+    const second = std.mem.indexOfScalarPos(u8, description, first + 1, '|') orelse return null;
+    const column = std.fmt.parseInt(u32, description[first + 1 .. second], 10) catch 0;
+    return .{ description[0..first], column, description[second + 1 ..] };
+}
+
 const panic_prefix = "sapo_panic_";
 const debug_assert_prefix = "debug_assert__";
 const cover_prefix = "sapo_cover_";

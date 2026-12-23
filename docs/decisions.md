@@ -4472,7 +4472,8 @@ The questions:
 
 ## 70. Bit casts of vectors of bools (2026-12-23)
 
-**Proposed** on 2026-12-23. The owner has not ruled yet.
+**Ruled** on 2026-12-23. The owner took each proposed answer: the driver writes the cast right, and the
+release v0.2.0 waits for it.
 
 sapo can say PROVED for wrong code when the code casts a vector of bools to an integer. A fast scan does
 this often: it compares 16 bytes at once and takes the bits of the result with `@bitCast`.
@@ -4500,14 +4501,34 @@ and the scan above was PROVED in 3.7 s.
 
 The questions:
 
-1. What sapo does about it. Proposed: the driver writes the cast in the C as Zig defines it. Bit 0 of the
-   integer is the first bit of lane 0. This is for a cast between an integer or a packed struct of up to
+1. What sapo does about it. Proposed, and ruled: the driver writes the cast in the C as Zig defines it.
+   Bit 0 of the integer is the first bit of lane 0. This is for a cast between an integer or a packed struct of up to
    128 bits and a vector whose items are bools or integers that fill no whole bytes. A cast of such a
    vector that the driver cannot write is NOT DECIDED, and names its line. The alternatives:
    - Each such cast is NOT DECIDED. No verdict is wrong then, but no fast scan has a proof.
    - Leave it, and let the guide say so. A wrong PROVED stays possible.
-2. When. Proposed: before the release v0.2.0, since the fault gives wrong verdicts. The alternative is a
+2. When. Proposed, and ruled: before the release v0.2.0, since the fault gives wrong verdicts. The alternative is a
    release now, with the fault named in its notes, and the fix in the next one.
+
+What the build does:
+
+- `bit_casts.zig` reads the Zig type of each vector and each array from the comment after its struct. A cast
+  with a vector whose item does not fill its C type becomes one assignment. Each item of the result is the
+  bits of the operand at its place. So `u24` counts too: it fills three bytes, and its C type has four.
+- It writes more than the proposal said: an array of bytes and another vector, of any count of bits. An
+  integer or a packed struct has 128 bits at most.
+- Another type, such as a float, takes a check in place of the cast, `[bit_cast]`. CBMC's failure of it is
+  read as "not decided", so the proof is NOT DECIDED unless another check fails.
+- The proofs of `examples/bit_cast.zig` compare the casts with shifts of the integer, for bools, `u4`, `i4`,
+  `u12`, `u24` and 128 lanes.
+
+What stays wrong:
+
+- A read of a vector of bools through a pointer to an integer. Zig gives the vector a bit for each lane in
+  memory, and the C a byte. The guide says to cast the vector.
+- A packed struct over a signed integer that does not fill its C type, such as `packed struct(i5)`. The C
+  writes the sign into the bits above it after a `@bitCast`, and not when the code gives its fields. So `==` is
+  false for two equal values. No vector is needed for it, so it is a fault of its own.
 
 ## 71. Vector operations in a loop with an invariant (2026-12-23)
 
