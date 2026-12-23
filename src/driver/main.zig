@@ -5,6 +5,7 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const bit_casts = @import("bit_casts.zig");
+const lanes = @import("lanes.zig");
 const cbmc = @import("cbmc.zig");
 const cbmc_contracts = @import("cbmc_contracts.zig");
 const manifest = @import("manifest.zig");
@@ -331,6 +332,7 @@ test {
     _ = main_programs;
     _ = own_exports;
     _ = bit_casts;
+    _ = lanes;
     _ = @import("pointer_order.zig");
     _ = @import("copies.zig");
     _ = @import("report_check.zig");

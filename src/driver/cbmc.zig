@@ -11,6 +11,7 @@ const cbmc_trace = @import("cbmc_trace.zig");
 const bit_cast_check = @import("bit_casts.zig").check_name;
 const checks = @import("checks.zig");
 const invariants = @import("invariants.zig");
+const lanes = @import("lanes.zig");
 const contract_check = @import("contract_check.zig");
 const rewrite_remainder = @import("rewrite_remainder.zig");
 const preprocess = @import("preprocess.zig");
@@ -82,6 +83,8 @@ pub const Options = struct {
     fill_loops: []const []const u8 = &.{},
     /// Whether CBMC checks each path apart, with `--paths lifo` (decision 55).
     paths: bool = false,
+    /// Whether the C of the proof holds the lanes of vectors written out (decision 71).
+    lanes_written_out: bool = false,
 };
 
 /// The solvers a proof can choose, as Kani's `#[kani::solver]` names them. CBMC 6.11.0 links
@@ -145,6 +148,7 @@ pub fn argv(arena: Allocator, options: Options) Allocator.Error![]const []const 
     if (try cbmc_contracts.unwindset(arena, options)) |set| try arguments.appendSlice(arena, &.{ "--unwindset", set });
     if (options.unwind != null or options.goto_path != null) try arguments.append(arena, "--unwinding-assertions");
     if (options.paths) try arguments.appendSlice(arena, &.{ "--paths", "lifo" });
+    if (options.lanes_written_out) try arguments.appendSlice(arena, &lanes.whole_arrays);
     try arguments.appendSlice(arena, &.{ "--object-bits", try std.fmt.allocPrint(arena, "{d}", .{options.object_bits}) });
     try append_solver(arena, &arguments, options);
     return arguments.items;
@@ -375,14 +379,16 @@ test "argv names the architecture of the C as CBMC's --arch takes it" {
     try testing.expect(std.mem.indexOf(u8, joined, " --arch arm64 --os linux ") != null);
 }
 
-test "argv checks each path apart for a proof with .paths alone" {
+test "argv checks paths apart with .paths alone, and takes whole arrays with written out lanes alone" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const merged = try std.mem.join(arena, " ", try argv(arena, .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .features = .{} }));
-    try testing.expect(std.mem.indexOf(u8, merged, "--paths") == null);
+    try testing.expect(std.mem.indexOf(u8, merged, "--paths") == null and std.mem.indexOf(u8, merged, "--max-field") == null);
     const apart = try std.mem.join(arena, " ", try argv(arena, .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .paths = true, .features = .{} }));
     try testing.expect(std.mem.indexOf(u8, apart, " --paths lifo ") != null);
+    const lanes_out = try std.mem.join(arena, " ", try argv(arena, .{ .c_path = "p.c", .zig_lib = "/lib", .entry = "sapo_proof_a", .lanes_written_out = true, .features = .{} }));
+    try testing.expect(std.mem.indexOf(u8, lanes_out, " --max-field-sensitivity-array-size 0 ") != null);
 }
 
 test "argv names the solver as CBMC's --sat-solver takes it" {

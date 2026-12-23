@@ -42,6 +42,9 @@ pub const Proof = struct {
     loop_invariants: []const LoopInvariant = &.{},
     /// The loop contracts of the invariants. The driver makes them from the C after it rewrites it.
     contracts: []const @import("invariants.zig").Contract = &.{},
+    /// Whether the driver wrote out the lanes of a vector operation in a function of these contracts
+    /// (decision 71).
+    lanes_written_out: bool = false,
     /// The count of the places of the contract that the proof checks, or null for a proof that
     /// checks none (decision 22).
     contract_places: ?u32 = null,

@@ -4476,3 +4476,80 @@ What stays wrong:
 - A packed struct over a signed integer that does not fill its C type, such as `packed struct(i5)`. The C
   writes the sign into the bits above it after a `@bitCast`, and not when the code gives its fields. So `==` is
   false for two equal values. No vector is needed for it, so it is a fault of its own.
+
+## 71. Vector operations in a loop with an invariant (2026-12-23)
+
+**Ruled** on 2026-12-23. The owner took each proposed answer: "Build it".
+
+A loop with an invariant that holds a `@Vector` operation is NOT DECIDED. The C backend writes the
+operation as a loop over its lanes, and CBMC takes no loop without a contract inside one with a contract.
+The report then holds `goto-instrument failed:` and no cause.
+
+A trial wrote each lane out as a statement of its own, in the function of the invariant alone. CBMC then
+took the loop. An operation in a function that the loop calls, such as `std.simd.firstTrue`, needed no
+change. The scan of the trial finds the first zero byte, 16 bytes a step, with an invariant about any
+one place. The same scan was also unrolled, with no invariant, as sapo does today:
+
+| Bytes | With an invariant | Unrolled |
+| --- | --- | --- |
+| 256 | 18 s, 387 MiB | 1.9 s, 97 MiB |
+| 1,024 | 34 s, 546 MiB | 15 s, 603 MiB |
+| 2,048 | 83 s, 867 MiB | 100 s, 1,863 MiB |
+| 4,096 | 161 s, 1,497 MiB | stops at 4,096 MiB |
+| 10,000 | no result in 600 s | not run |
+
+- An invariant is worth its cost from about 2,048 bytes. Below that, the guide should say to unroll.
+- Two slips failed at their lines: a step of 17 bytes at `[loop_invariant]`, and a read past the end at
+  `[index_out_of_bounds]`.
+- A scan with `@bitCast` and `@ctz`, and one with `std.simd.firstTrue`, took 39 s to 49 s for 256 bytes under
+  CaDiCaL, and had no result in a minute under MiniSat.
+- The runs with an invariant had `--max-field-sensitivity-array-size 0`. CBMC otherwise follows each item
+  of a short array apart, and the lanes make many. At 256 bytes, the proof took 26 s without it. An
+  unrolled scan got slower with it, from 1.9 s to 5.2 s.
+
+The questions:
+
+1. What sapo does. Proposed, and ruled: the driver writes the lanes out in a function whose loop has an invariant, and
+   in no other function. Decision 53 dropped this for every function, because a loop that is unrolled
+   repeats the lanes in each pass. A loop with an invariant is read once. The alternatives:
+   - No change, a text that names the line of the vector operation, and a guide that says to unroll the scan
+     and give its contract to the parser. A scan then has a proof for up to about 2,048 bytes.
+   - Unroll the loops over the lanes with `goto-instrument` first. In the trial of decision 65, that took
+     134 s for 64 bytes.
+2. The option of CBMC. Proposed, and ruled: sapo passes it to a proof whose lanes it wrote out, and to no other proof.
+   The alternative is an option of a proof, which each such proof must then set.
+3. The example. Proposed, and ruled: a scan with `@bitCast` and `@ctz` in a parser of name and value strings, the shape
+   of a fast parser of a wire protocol, once decision 70 is built. The alternative is a scan alone.
+
+What the build does:
+
+- `lanes.zig` finds the function of each loop invariant, and writes the body of each loop over lanes there
+  once for each lane. It does so after the rewrite, and before the driver makes the contracts. A loop over
+  lanes that it cannot read stops the run with a refusal.
+- One text of the C serves each proof of a file. So another proof that unrolls the same function reads the
+  lanes written out too. It does not take the option of CBMC.
+- `examples/vector_invariant.zig` checks the contract of a search with `@bitCast` and `@ctz` from any start.
+  It also proves a reader of pairs of strings with the stub of that contract.
+- A trial of 13 kinds of vector operations in one loop was PROVED, and it failed with one wrong claim. An
+  overflow in one lane failed at the line of the operation.
+
+The trial of the proposal also read each block byte by byte, which cost time. Without that, the scan from the
+first byte took:
+
+| Bytes | With an invariant | Unrolled |
+| --- | --- | --- |
+| 256 | 8.4 s, 331 MiB | 1.9 s, 97 MiB |
+| 1,024 | 14 s, 404 MiB | 15 s, 603 MiB |
+| 2,048 | 25 s, 617 MiB | 100 s, 1,863 MiB |
+| 4,096 | 45 s, 1,027 MiB | stops at 4,096 MiB |
+| 10,000 | 157 s, 2,192 MiB | not run |
+
+So an invariant is worth its cost from about 1,024 bytes. For a search from any start, it is worth it at each
+length: 1,024 bytes took 54 s under Z3, and the unrolled proof had no result for 128 bytes in 85 s.
+
+A second form gave the whole vector in one assignment. The proof took as long, and the slip of the example
+took 5.3 s in place of 7.4 s. That is too little for the second form in the driver.
+
+What stays as it was: CBMC writes a trace for each `sapo.assert` that an input reaches. In a loop with a
+contract, a trace is long. A loop with 13 vector operations and 9 asserts passed the driver's limit of 1 GiB,
+and the run stopped with `StreamTooLong`. One assert of all nine facts was PROVED.

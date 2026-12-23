@@ -13,6 +13,7 @@ const rewrite_contract = @import("rewrite_contract.zig");
 const stubs = @import("stubs.zig");
 const stubs_extern = @import("stubs_extern.zig");
 const invariants = @import("invariants.zig");
+const lanes = @import("lanes.zig");
 const by_path = @import("by_path.zig");
 const contract_check = @import("contract_check.zig");
 const contract_path = @import("contract_path.zig");
@@ -47,6 +48,10 @@ pub fn write_rewritten(
     for (proofs) |*proof| {
         proof.loop_invariants = try by_path.invariants_of(arena, search, proof.*, &refusal) orelse return refuse(context, refusal);
     }
+    output.text = lanes.written(arena, output.text, proofs) catch |failure| switch (failure) {
+        error.LoopShape => return refuse(context, "a vector operation in a function with a loop invariant has a shape in the C that sapo does not read"),
+        error.OutOfMemory => return error.OutOfMemory,
+    };
     invariants.resolve(arena, output.text, locator, proofs, &refusal) catch |failure| switch (failure) {
         error.InvariantRefused => return refuse(context, refusal),
         error.OutOfMemory => return error.OutOfMemory,
