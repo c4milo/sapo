@@ -144,7 +144,7 @@ pub fn storage_of(function: c_text.Function, before: usize, name: []const u8) St
         if (!pointer and !is_debug_comment(line, "dbg_var_val:", name)) continue;
         if (found != null) return .ambiguous;
         const statement = statement_before(function.lines[0..index]) orelse return .unsupported;
-        found = if (pointer) var_storage(statement) else const_storage(statement);
+        found = if (pointer) var_storage(function.lines[0..index], statement) else const_storage(statement);
     }
     return found orelse .missing;
 }
@@ -168,11 +168,42 @@ fn statement_before(lines: []const []const u8) ?[]const u8 {
     return null;
 }
 
-/// `t1 = UINT32_C(0)`: the `var` lives in `t1`.
-fn var_storage(statement: []const u8) Storage {
-    const target = c_text.assignment_target(statement) orelse return .unsupported;
-    if (!c_text.is_local_name(target)) return .unsupported;
-    return .{ .variable = target };
+/// The local of a `var` that `statement`, the last of `lines`, sets.
+///
+/// - `t1 = UINT32_C(0)`: the `var` lives in `t1`.
+/// - `t0.tag = UINT8_C(1)` and `(*t2) = a0`: the last field of a struct, a union, an optional or an
+///   array, which the C backend can set through a pointer into the local.
+/// - `memset(&t0, 0xaa, sizeof(struct p_Pair_1))`: the `var` starts as `undefined`.
+fn var_storage(lines: []const []const u8, statement: []const u8) Storage {
+    const place = filled_place(statement) orelse c_text.assignment_target(statement) orelse return .unsupported;
+    return .{ .variable = local_behind(lines, place) orelse return .unsupported };
+}
+
+/// `t0` of `memset(&t0, 0xaa, 24)`, or null for another statement.
+fn filled_place(statement: []const u8) ?[]const u8 {
+    const prefix = "memset(&";
+    if (!std.mem.startsWith(u8, statement, prefix)) return null;
+    const end = std.mem.indexOfScalarPos(u8, statement, prefix.len, ',') orelse return null;
+    return statement[prefix.len..end];
+}
+
+/// The local that holds `place`. A place through a pointer leads to the place whose address the
+/// pointer last took, in the lines before: `(*t2)` to `t1->at` by `t2 = (uintptr_t *)&t1->at`.
+fn local_behind(lines: []const []const u8, place: []const u8) ?[]const u8 {
+    var current = place;
+    var end = lines.len;
+    while (c_text.local_of_place(current) == null) {
+        const pointer = c_text.pointer_of_place(current) orelse return null;
+        while (end > 0) {
+            end -= 1;
+            const line = std.mem.trim(u8, lines[end], " ;");
+            if (std.mem.eql(u8, c_text.assignment_target(line) orelse continue, pointer)) break;
+        } else return null;
+        const taken = std.mem.trim(u8, lines[end], " ;");
+        const at = std.mem.indexOfScalar(u8, taken, '&') orelse return null;
+        current = taken[at + 1 ..];
+    }
+    return c_text.local_of_place(current);
 }
 
 /// `t7 = (struct slice_u8_1 const *)&t6`: the `const` lives in `t6`.
@@ -310,6 +341,46 @@ test "storage_of finds the local of a var and of a const before the loop" {
     try testing.expectEqual(.missing, storage_of(function, 3, "total"));
 }
 
+test "storage_of finds the local of a var that the C sets field by field" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\static void p_f__1(struct slice_u8_1 const a0) {
+        \\ t1 = (struct p_Pair_1 *)&t9.pair;
+        \\ t1 = (struct p_Pair_1 *)&t0.pair;
+        \\ t2 = (struct slice_u8_1 *)&t1->bytes;
+        \\ (*t2) = a0;
+        \\ t2 = (uintptr_t *)&t1->at;
+        \\ t1 = (struct p_Pair_1 *)&t9.pair;
+        \\#line 4 "/w/p.zig"
+        \\ (*t2) = (uintptr_t)0ul;
+        \\ /* dbg_var_ptr:deep */
+        \\ t1 = (struct p_Pair_1 *)&t8.pair;
+        \\ t3 = &t4.array[(uintptr_t)1ul];
+        \\ (*t3) = (uintptr_t)0ul;
+        \\ /* dbg_var_ptr:items */
+        \\ t5.tag = UINT8_C(1);
+        \\ /* dbg_var_ptr:state */
+        \\ memset(&t6, 0xaa, sizeof(struct p_Pair_1));
+        \\ /* dbg_var_ptr:later */
+        \\ (*t7) = UINT8_C(1);
+        \\ /* dbg_var_ptr:unknown */
+        \\ t7 = a1;
+        \\ (*t7) = UINT8_C(1);
+        \\ /* dbg_var_ptr:outside */
+        \\}
+    ;
+    const function = (try c_text.find(arena, text, "p_f__1")).?;
+    const end = function.lines.len;
+    try testing.expectEqualStrings("t0", storage_of(function, end, "deep").variable);
+    try testing.expectEqualStrings("t4", storage_of(function, end, "items").variable);
+    try testing.expectEqualStrings("t5", storage_of(function, end, "state").variable);
+    try testing.expectEqualStrings("t6", storage_of(function, end, "later").variable);
+    try testing.expectEqual(.unsupported, storage_of(function, end, "unknown"));
+    try testing.expectEqual(.unsupported, storage_of(function, end, "outside"));
+}
+
 test "storage_of refuses a name declared twice, and a statement it does not read" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -320,7 +391,7 @@ test "storage_of refuses a name declared twice, and a statement it does not read
         \\ /* dbg_var_ptr:total */
         \\ t1 = UINT32_C(0);
         \\ /* dbg_var_ptr:total */
-        \\ t2.f0 = UINT32_C(0);
+        \\ p_g__2(t0);
         \\ /* dbg_var_ptr:shaped */
         \\ /* file:2:13 */
         \\ /* dbg_var_val:known */
