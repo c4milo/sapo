@@ -108,6 +108,11 @@ pub const feature_examples = [_]CheckedExample{
         "examples/loop_termination.zig:76: note: [loop_decreases] a pass of the loop does not lower its decreases value\n",
         "    in count_grid at examples/loop_termination.zig:76\n",
     } },
+    // A fill of 10,000 bytes takes one step, past the 4,096 passes of a fill with a loop, and its
+    // last byte has any value (decision 67).
+    .{ .file = "examples/long_input.zig", .proofs = 3, .failures = &.{
+        "examples/long_input.zig:71:15: note: [cover] a record takes the last byte: SATISFIED\n",
+    } },
     // The proofs build the module for their own architecture, in Debug, whatever target and mode
     // the build gives it (decision 48). The solver picks the count, so the check holds its place.
     .{ .file = "examples/module_target.zig", .module = machine_module, .proofs = 4, .failures = &.{

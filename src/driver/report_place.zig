@@ -1,7 +1,7 @@
 //! Where the report puts a property: its own place, or the place of a call that leads to it. A
 //! clause of a contract fails inside sapo's contract code (decision 15). A check of
-//! `sapo.allocator` fails inside the allocator, and a leak fails after the proof returns
-//! (decision 26). A copy of a proof with `.copy_len_max` writes inside sapo's C (decision 65).
+//! `sapo.allocator` fails inside the allocator, and a leak fails after the proof returns (decision
+//! 26). A copy with `.copy_len_max` and a fill write inside sapo's C (decisions 65 and 67).
 
 const std = @import("std");
 const cbmc = @import("cbmc.zig");
@@ -9,6 +9,7 @@ const checks = @import("checks.zig");
 const copies = @import("copies.zig");
 const locate = @import("locate.zig");
 const rewrite_contract = @import("rewrite_contract.zig");
+const rewrite_nondet = @import("rewrite_nondet.zig");
 const Locator = locate.Locator;
 
 /// The deepest call chain that a failure prints.
@@ -23,8 +24,9 @@ pub const leak_message = "the proof ends with memory that it allocated and did n
 /// names after the file, and the externs of the allocator, which the prelude gives a body.
 const allocator_prefix = "sapo_allocator_";
 const allocator_externs = [_][]const u8{ "sapo_malloc", "sapo_free", "sapo_object_size" };
-/// The file of `sapo.allocator`, whose calls the place of a check of the allocator passes over.
+/// The files of `sapo.allocator` and of the fills, whose calls the place of a check passes over.
 const allocator_file = "sapo_allocator.zig";
+const fill_file = "sapo_composite.zig";
 
 /// Where the report puts a property: a path, a line, and a column, or 0 when it has none.
 pub const Place = struct {
@@ -36,7 +38,6 @@ pub const Place = struct {
 /// A call that is under way where a trace fails: the function it entered, and where it was made.
 pub const Call = struct { function: []const u8, path: []const u8, line: u32 };
 
-/// The place that CBMC gives `property`.
 pub fn own(property: cbmc.Property) Place {
     return .{ .path = property.path, .line = property.line, .column = property.column };
 }
@@ -96,7 +97,7 @@ pub fn is_type_invariant(property: cbmc.Property) bool {
 /// The place of `property`. A failed `requires` names the line of the function under contract,
 /// and a failed `ensures` names the call to `check`. A check of the allocator names the line of
 /// its caller outside sapo and Zig's standard library, and a leak names the line of the proof.
-/// A check of an item of a copy names the line of the copy.
+/// A check of an item of a copy names the line of the copy, and one of a fill the line of its caller.
 /// An automatic proof is sapo's code, so its leak, its check of the rule of a type, and a clause
 /// of its contract name the line of the function that it proves (decisions 31, 32 and 39).
 pub fn place_of(locator: *Locator, property: cbmc.Property) !Place {
@@ -106,7 +107,7 @@ pub fn place_of(locator: *Locator, property: cbmc.Property) !Place {
     const calls = active_calls(property.trace, &buffer);
     if (is_clause(property)) return clause_place(calls, property.path) orelse own(property);
     if (is_allocator(property.function)) return caller_place(calls, locator.library) orelse own(property);
-    if (copies.is_copy(property.function)) return caller_place(calls, "") orelse own(property);
+    if (copies.is_copy(property.function) or rewrite_nondet.is_fill(property.function)) return caller_place(calls, "") orelse own(property);
     return own(property);
 }
 
@@ -185,15 +186,16 @@ fn clause_place(calls: []const Call, path: []const u8) ?Place {
     return null;
 }
 
-/// The innermost call made in a Zig file outside the allocator and outside `library`. A call
-/// that the prelude makes is in C, so the search passes over it too.
+/// The innermost call made in a Zig file outside the allocator, the fills and `library`. The search
+/// passes over a call of the prelude too, since it is in C.
 fn caller_place(calls: []const Call, library: []const u8) ?Place {
     var index = calls.len;
     while (index > 0) {
         index -= 1;
         const call = calls[index];
         if (!std.mem.endsWith(u8, call.path, ".zig")) continue;
-        if (std.mem.eql(u8, std.fs.path.basename(call.path), allocator_file)) continue;
+        const file = std.fs.path.basename(call.path);
+        if (std.mem.eql(u8, file, allocator_file) or std.mem.eql(u8, file, fill_file)) continue;
         if (is_inside(call.path, library)) continue;
         return .{ .path = call.path, .line = call.line, .column = 0 };
     }
