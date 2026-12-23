@@ -555,6 +555,15 @@ The alternatives refused:
   slow for a program that allocates as much as CBMC does. sapo did not measure this.
 - Bundles for x86-64 macOS and for Windows. The owner chose the three machines above.
 
+Amended 2026-12-23 by the owner: no workflow runs on macOS. GitHub rarely has a free macOS runner,
+and a job waited for hours or ended with no run.
+
+- The workflows `examples` and `bundle check` run on x86-64 Linux and arm64 Linux.
+- The workflow `bundle` builds the two Linux bundles. A person builds the bundle of arm64 macOS on a
+  Mac with the same script, and adds it to the release. sapo still has the three bundles.
+- On a Mac, a person runs `zig build test examples` and `tools/bundle_check.sh` before a release. A
+  change that breaks sapo on macOS alone stays unseen until then.
+
 ## 24. The driver runs the C preprocessor, without `-m64` (2026-12-18)
 
 Decision 25 amends this decision on the same day. The driver still runs its own step with CBMC's
