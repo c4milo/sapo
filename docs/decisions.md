@@ -4469,3 +4469,86 @@ The questions:
 2. Whether to report it to CBMC. Proposed: yes, by the owner, with the program above and the change. A
    session does not post to CBMC's issues. The alternative is no report. sapo then carries the
    change for as long as it needs CBMC.
+
+## 70. Bit casts of vectors of bools (2026-12-23)
+
+**Proposed** on 2026-12-23. The owner has not ruled yet.
+
+sapo can say PROVED for wrong code when the code casts a vector of bools to an integer. A fast scan does
+this often: it compares 16 bytes at once and takes the bits of the result with `@bitCast`.
+
+```zig
+const equal: u16 = @bitCast(block == wanted);
+if (equal != 0) return at + @ctz(equal);
+```
+
+In Zig, bit `i` of `equal` is lane `i`. Zig 0.16's C backend writes `memcpy(&t34, &t33, 2)`. Its vector of
+bools holds a byte for each lane, so the cast takes the bytes of the first two lanes, and no other lane.
+On 2026-12-23, these verdicts were wrong:
+
+- `mask <= 1` for the mask of 8 free lanes was PROVED. It is false for most values.
+- A right scan of up to 40 bytes with the two lines above FAILED.
+- The cast back, from an integer to 8 lanes, gave seven lanes with any value.
+- A cast of `@Vector(4, u4)` to a `u16` was wrong too. An item of whole bytes, such as `u8`, is right.
+
+The same eight casts were built with LLVM, with Zig's own x86-64 backend and with the C backend. The
+first two gave the same values. The program from the C stopped at a bool with the value 8. So the fault is
+in Zig's C backend, and sapo reads its C. One web search found no report of it.
+
+A trial rewrote each such `memcpy` lane by lane. All eight proofs of the trial then had the right verdict,
+and the scan above was PROVED in 3.7 s.
+
+The questions:
+
+1. What sapo does about it. Proposed: the driver writes the cast in the C as Zig defines it. Bit 0 of the
+   integer is the first bit of lane 0. This is for a cast between an integer or a packed struct of up to
+   128 bits and a vector whose items are bools or integers that fill no whole bytes. A cast of such a
+   vector that the driver cannot write is NOT DECIDED, and names its line. The alternatives:
+   - Each such cast is NOT DECIDED. No verdict is wrong then, but no fast scan has a proof.
+   - Leave it, and let the guide say so. A wrong PROVED stays possible.
+2. When. Proposed: before the release v0.2.0, since the fault gives wrong verdicts. The alternative is a
+   release now, with the fault named in its notes, and the fix in the next one.
+
+## 71. Vector operations in a loop with an invariant (2026-12-23)
+
+**Proposed** on 2026-12-23. The owner has not ruled yet.
+
+A loop with an invariant that holds a `@Vector` operation is NOT DECIDED. The C backend writes the
+operation as a loop over its lanes, and CBMC takes no loop without a contract inside one with a contract.
+The report then holds `goto-instrument failed:` and no cause.
+
+A trial wrote each lane out as a statement of its own, in the function of the invariant alone. CBMC then
+took the loop. An operation in a function that the loop calls, such as `std.simd.firstTrue`, needed no
+change. The scan of the trial finds the first zero byte, 16 bytes a step, with an invariant about any
+one place. The same scan was also unrolled, with no invariant, as sapo does today:
+
+| Bytes | With an invariant | Unrolled |
+| --- | --- | --- |
+| 256 | 18 s, 387 MiB | 1.9 s, 97 MiB |
+| 1,024 | 34 s, 546 MiB | 15 s, 603 MiB |
+| 2,048 | 83 s, 867 MiB | 100 s, 1,863 MiB |
+| 4,096 | 161 s, 1,497 MiB | stops at 4,096 MiB |
+| 10,000 | no result in 600 s | not run |
+
+- An invariant is worth its cost from about 2,048 bytes. Below that, the guide should say to unroll.
+- Two slips failed at their lines: a step of 17 bytes at `[loop_invariant]`, and a read past the end at
+  `[index_out_of_bounds]`.
+- A scan with `@bitCast` and `@ctz`, and one with `std.simd.firstTrue`, took 39 s to 49 s for 256 bytes under
+  CaDiCaL, and had no result in a minute under MiniSat.
+- The runs with an invariant had `--max-field-sensitivity-array-size 0`. CBMC otherwise follows each item
+  of a short array apart, and the lanes make many. At 256 bytes, the proof took 26 s without it. An
+  unrolled scan got slower with it, from 1.9 s to 5.2 s.
+
+The questions:
+
+1. What sapo does. Proposed: the driver writes the lanes out in a function whose loop has an invariant, and
+   in no other function. Decision 53 dropped this for every function, because a loop that is unrolled
+   repeats the lanes in each pass. A loop with an invariant is read once. The alternatives:
+   - No change, a text that names the line of the vector operation, and a guide that says to unroll the scan
+     and give its contract to the parser. A scan then has a proof for up to about 2,048 bytes.
+   - Unroll the loops over the lanes with `goto-instrument` first. In the trial of decision 65, that took
+     134 s for 64 bytes.
+2. The option of CBMC. Proposed: sapo passes it to a proof whose lanes it wrote out, and to no other proof.
+   The alternative is an option of a proof, which each such proof must then set.
+3. The example. Proposed: a scan with `@bitCast` and `@ctz` in a parser of name and value strings, the shape
+   of a fast parser of a wire protocol, once decision 70 is built. The alternative is a scan alone.
