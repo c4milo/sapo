@@ -4365,3 +4365,40 @@ What it leaves out:
   with a zero, is PROVED for each payload of up to 10,000 bytes, in 29 s and 548 MiB.
 - A slip in the fill is caught: 10 mutations of the driver by its unit tests, and 6 of the fill itself
   by the proofs of `examples/long_input.zig` and `examples/undefined.zig`.
+
+
+## 68. Modules that export their own memset (2026-12-23)
+
+**Proposed** on 2026-12-23. The owner has not ruled yet.
+
+A program can export a `memset` of its own. Zig 0.16 gives Linux programs one that writes a byte a
+step, so a module of vector stores in its place is common. Each proof of a file that imports such a
+module is NOT DECIDED:
+
+```text
+sapo: cbmc: function symbol 'memset' redefined with a different type:
+Original: void * (void *, signed int, size_t)
+     New: uint8_t * (uint8_t *, signed int, uintptr_t)
+```
+
+Zig's C backend gives the exported function its C name, by `#define codec_memset__2250 memset` and a
+declaration of `memset` with Zig's types. CBMC holds a declaration of `memset` with C's types, and
+stops. It does not matter whether the proof reaches a `@memset`.
+
+A trial changed those two lines by hand, to a name that sapo gives. The proof of a function that sets
+a slice to 0 was then PROVED, in 0.6 s and 36 MiB.
+
+The questions:
+
+1. What sapo does about it. Proposed: the driver gives the module's function a name of its own in the C,
+   so each `@memset` takes CBMC's model of `memset`. That model writes the byte to each place and
+   nothing else, and it costs no loop. A proof can still call the module's function by its Zig name,
+   and prove that it does the same. The alternatives:
+   - Each `@memset` calls the module's function, as the program does. A slip in that function then fails
+     each proof that reaches it. But each `@memset` becomes a loop that `.unwind` must bound, also the
+     one that writes `undefined`.
+   - Leave it, and let the guide say so. The user then moves the export to the root file of the program,
+     which no proof imports.
+2. Which names. Proposed: `memset`, `memcpy` and `memmove`, the three that the C backend writes itself.
+   The alternative is each name that CBMC declares, such as `strlen`. A module that exports one of those
+   is rare, and the message of CBMC names it.
