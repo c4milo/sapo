@@ -88,3 +88,23 @@ pub fn proof_array_list_copies_as_it_grows() void {
     sapo.assert(list.items[0] == first, "the first item moves with the list");
     sapo.assert(list.items[1] == 2, "the second item follows it");
 }
+
+const Handler = *const fn (u32) u32;
+
+fn twice(value: u32) u32 {
+    return value *% 2;
+}
+
+fn next(value: u32) u32 {
+    return value +% 1;
+}
+
+/// A copy of pointers to functions, which C declares with the name inside the type.
+pub fn proof_copy_pointers_to_functions() void {
+    const table = [_]Handler{ twice, next, twice };
+    var handlers: [table.len]Handler = undefined;
+    const len = sapo.any(usize);
+    sapo.assume(len <= table.len);
+    @memcpy(handlers[0..len], table[0..len]);
+    if (len > 1) sapo.assert(handlers[1](4) == 5, "the second handler gives the next value");
+}

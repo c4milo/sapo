@@ -192,6 +192,7 @@ const Rewriter = struct {
             if (rewriter.undefined_function) |*function| try function.add_local(rewriter.arena, local);
             return rewriter.writer.mapped(rewriter.mapper.position(), line);
         }
+        if (pointer_order.function_pointer(statement)) |name| try rewriter.pointers.append(rewriter.arena, name);
         rewriter.marks = try rewriter.undefined_marks(statement);
         try rewriter.add_missing();
         try rewriter.follow_call_mark(statement);
