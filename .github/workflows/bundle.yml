@@ -1,4 +1,4 @@
-# Decisions 23, 60 and 64: build the bundle of CBMC, Kissat and Z3 that sapo's build fetches, one
+# Decisions 23, 60, 64 and 66: build the bundle of CBMC, Kissat and Z3 that sapo's build fetches, one
 # for each machine, with tools/cbmc_bundle.sh, and put the three on the release that the input `tag`
 # names. A person starts it after a change to the script. build.zig.zon then pins each new bundle by
 # its hash, so a file of a release never changes, and a new bundle needs a new tag.
