@@ -4171,3 +4171,62 @@ What it leaves out:
   saw. For 16 bytes, it takes 134 s today.
 - Packets of more than 2,048 bytes. A free array of 10,000 bytes passes 4 GiB in the trial. The
   build of question 2 must find why.
+
+## 66. A second change to CBMC in sapo's bundles (2026-12-23)
+
+**Proposed** on 2026-12-23. The owner has not ruled yet.
+
+A loop with an invariant can call a function that holds a loop of its own. When that inner loop has
+no invariant, CBMC 6.11.0 fails each write to a local of the inner loop as `[modifies]`. The code is
+correct, so the failure is false. The fault adds failures alone, so it gives no false PROVED. A parser reads each message in such an
+inner loop, so the proof of its outer loop meets this at once.
+
+```zig
+fn sum(items: []const u8) u64 {
+    var total: u64 = 0;
+    for (items) |item| total += item; // [modifies] fails here
+    return total;
+}
+
+fn run(items: []const u8, count: usize) u64 {
+    var last: u64 = 0;
+    var i: usize = 0;
+    while (i < count) : (i += 1) last = sum(items); // this loop has an invariant
+    return last;
+}
+```
+
+CBMC's pull request https://github.com/diffblue/cbmc/pull/9164 treats this case. It was merged on
+2026-09-15, after 6.11.0 of 2026-08-21, and no release holds it. It adds 18 lines to
+`dfcc_cfg_info.cpp` and removes 4.
+
+A trial built `goto-instrument` of CBMC 6.11.0 with this change, on x86-64 Linux, and ran four
+proofs of two such functions:
+
+| proof | the right result | 6.11.0 | with the change |
+|---|---|---|---|
+| correct code | PROVED | `[modifies]`, 6 times | PROVED |
+| the inner loop writes a global that the options do not name | `[modifies]`, once | `[modifies]`, 5 times | `[modifies]`, once |
+| an `.unwind` too small for the inner loop | `[unwind]` | `[modifies]` and `[unwind]` | `[unwind]` |
+| an invariant that a pass breaks | `[loop_invariant]` | `[modifies]` and `[loop_invariant]` | `[loop_invariant]` |
+
+The questions:
+
+1. What sapo does about it. Proposed: each bundle holds this change too, as decision 64 did for the
+   first one. `tools/cbmc_9164.patch` holds it, and the script stops when it no longer applies. The
+   alternatives:
+   - Wait for a release of CBMC with the change. It costs nothing. Until then, a user gives each inner
+     loop an invariant of its own, which passes today, or a stub of the function.
+   - The driver drops the check of a write to a local of a called function, since such a write is
+     always allowed. This helps a user whose own `cbmc` is on PATH too. But sapo then overrules a
+     failed check of CBMC, and a mistake there hides a fault.
+2. The check of a bundle. Proposed: `tools/bundle_check` gets the proof of correct code above. It
+   fails under 6.11.0 in each run, so the bundle cannot lack the change by accident.
+3. The name. Proposed: `cbmc-6.11.0-sapo2-kissat-4.0.4-z3-5.5.0`, for the archive and the release.
+4. When. Proposed: now, since proofs of parsers need it. Each user of a bundle downloads 13 MB to
+   16 MB again, and proves again what the cache holds.
+
+What it leaves out:
+
+- A `cbmc` on PATH, which comes before the bundle. The guide names the case and the invariant that
+  avoids it.

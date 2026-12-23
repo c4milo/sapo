@@ -1379,6 +1379,9 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
   writes other memory.
 - `.decreases` names a function that shows that the loop ends. The next section tells how.
 - A loop inside a loop with an invariant needs an invariant of its own.
+- A function that the loop calls can hold a loop with no invariant. CBMC 6.11.0 then fails each write
+  to a local of that inner loop as `[modifies]`, although the code is correct. Give the inner loop an
+  invariant too, or give the proof a stub of the function.
 
 A failed invariant prints `[loop_invariant]` at the line of the loop. A proof with loop invariants or a
 contract starts at 10 object bits, because CBMC's checks of `modifies` cost about twice as much
