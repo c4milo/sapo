@@ -4404,3 +4404,55 @@ The questions:
 2. Which names. Proposed: `memset`, `memcpy` and `memmove`, the three that the C backend writes itself.
    The alternative is each name that CBMC declares, such as `strlen`. A module that exports one of those
    is rare, and the message of CBMC names it.
+
+## 69. A second stop of CBMC under Z3 (2026-12-23)
+
+**Proposed** on 2026-12-23. The owner has not ruled yet.
+
+Under Z3, a proof can be NOT DECIDED with this text from CBMC:
+
+```text
+sapo: cbmc: --- begin invariant violation report ---
+TODO typecast8 struct_tag -> struct_tag
+```
+
+It is not the stop of decision 64. `proof_lookup_takes_whole_keys` of `examples/composite.zig` reaches it
+when it runs under Z3. This C program does too:
+
+```c
+struct one { unsigned char a[4]; };
+struct two { unsigned char a[4]; };
+static const struct one first = {{ 1, 2, 3, 4 }};
+static const struct one second = {{ 5, 2, 7, 8 }};
+_Bool nondet_bool(void);
+int main(void) {
+  const struct one *pointer = nondet_bool() ? &first : &second;
+  struct two value = *(const struct two *)pointer;
+  __CPROVER_assert(value.a[0] == 1, "the first byte");
+}
+```
+
+A pointer can point to one of two constants of one struct type, and the code reads it as another struct
+type whose members come first in it. Zig's C backend writes such a read for a search among constant
+strings, such as `std.mem.startsWith` with a table of names. CBMC writes the read as a cast from
+struct to struct. Its SAT path takes the cast member by member. Its path to Z3 has no case for it, and
+stops. So the proof has no verdict under Z3, and never a wrong one. Another solver gives a verdict.
+
+CBMC's development version of 2026-12-22 stops too. Two web searches of CBMC's issues found no report
+of it. The nearest is https://github.com/diffblue/cbmc/pull/9191, which corrects a cast from bits to a struct.
+
+A trial added the case to CBMC 6.11.0, about 30 lines that take each member by its name, as the SAT path
+does. Z3 and MiniSat then gave the same verdicts for four small programs, and the proof above failed as
+its `.should_fail` expects, with its input.
+
+The questions:
+
+1. What sapo does about it. Proposed: the change goes into the next bundle that has another reason, with
+   the program above as its check. Until then the guide says that another solver has no such stop. The
+   alternatives:
+   - A new bundle now. Each user downloads 13 MB to 16 MB again, soon after the last two bundles, for a
+     stop that no user reported.
+   - Leave it, and wait for a release of CBMC that has the case.
+2. Whether to report it to CBMC. Proposed: yes, by the owner, with the program above and the change. A
+   session does not post to CBMC's issues. The alternative is no report. sapo then carries the
+   change for as long as it needs CBMC.
