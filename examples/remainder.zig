@@ -1,5 +1,5 @@
 //! Proofs of `@rem` of a float (decision 45). Zig's C backend calls `fmodf`, `fmod`, `fmodq` or
-//! `__fmodh`, and sapo gives each one a body that computes the remainder exactly, as IEEE 754
+//! `__fmodh`, and Sapo gives each one a body that computes the remainder exactly, as IEEE 754
 //! states. So a proof of `@rem` gets the value that Zig gives.
 
 const std = @import("std");

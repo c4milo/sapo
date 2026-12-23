@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# bundle_check.sh: check where a project that depends on sapo takes CBMC from (decision 23). The
+# bundle_check.sh: check where a project that depends on Sapo takes CBMC from (decision 23). The
 # project, tools/bundle_check, holds the step of the README's Install, whose options name no CBMC,
 # no Kissat and no Z3. The script runs `zig build verify` there twice:
 #
@@ -11,10 +11,10 @@
 #    replay test. `zig build verify -- no_such` must stop the build before any run of CBMC
 #    (decision 37).
 #
-# Then a copy of the project names sapo with the README's entry of build.zig.zon, with this commit
+# Then a copy of the project names Sapo with the README's entry of build.zig.zon, with this commit
 # and an unfetched hash in place of its placeholders. With no package on hand, `zig build --help`
 # must stop on the lazy entry. So the entry parses, its `.lazy = true` holds, and the README's step
-# asks for sapo whatever step the build runs.
+# asks for Sapo whatever step the build runs.
 #
 # Each PATH is the host's PATH without each directory that holds a cbmc, a kissat, a z3 or a zig, so
 # the driver must take zig from the build (decision 25). A gcc that fails is first on each PATH.
@@ -60,7 +60,7 @@ readme_entry() {
     inside { print }' "${root}/README.md"
 }
 
-# Writes a copy of tools/bundle_check to $1 whose build.zig.zon names sapo with the README's entry.
+# Writes a copy of tools/bundle_check to $1 whose build.zig.zon names Sapo with the README's entry.
 write_entry_project() {
   local entry line commit
   local commit_placeholder='<commit>' hash_placeholder='<the hash that zig fetch wrote>'
@@ -136,10 +136,10 @@ fi
 mkdir "${work}/no-packages"
 cd "${work}/entry"
 if PATH="${work}/gcc:${host_path}" "$zig" build --help --system "${work}/no-packages" >"${work}/entry.log" 2>&1; then
-  fail "${work}/entry.log" "a build of the README's step ran with no package of sapo"
+  fail "${work}/entry.log" "a build of the README's step ran with no package of Sapo"
 fi
 if ! grep -q "lazy dependency package not found: .*${unfetched_hash}" "${work}/entry.log"; then
-  fail "${work}/entry.log" "Zig did not read the README's entry as a lazy package of sapo"
+  fail "${work}/entry.log" "Zig did not read the README's entry as a lazy package of Sapo"
 fi
 
 if [[ -e "${work}/gcc.log" ]]; then

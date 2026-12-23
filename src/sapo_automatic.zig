@@ -149,7 +149,7 @@ pub fn refusal(comptime F: type) ?[]const u8 {
     if (info.params.len > arguments_max) return std.fmt.comptimePrint("it has more than {d} parameters", .{arguments_max});
     for (info.params) |param| {
         const T = param.type orelse return generic_reason;
-        if (kind_of(T) == null) return "sapo makes no argument of type " ++ @typeName(T);
+        if (kind_of(T) == null) return "Sapo makes no argument of type " ++ @typeName(T);
     }
     return null;
 }
@@ -364,10 +364,10 @@ test "functions gives each public function once, and the reason of each that tak
         no_shapes_reason,
         "it returns noreturn",
         "it returns a type",
-        "sapo makes no argument of type *const fn () void",
+        "Sapo makes no argument of type *const fn () void",
         no_shapes_reason,
-        "sapo makes no argument of type [*c]const u8",
-        "sapo makes no argument of type " ++ @typeName(@typeInfo(@TypeOf(Sample.first)).@"fn".params[0].type.?),
+        "Sapo makes no argument of type [*c]const u8",
+        "Sapo makes no argument of type " ++ @typeName(@typeInfo(@TypeOf(Sample.first)).@"fn".params[0].type.?),
         std.fmt.comptimePrint("it has more than {d} parameters", .{arguments_max}),
     };
     for (reasons, found[1..]) |reason, function| try testing.expectEqualStrings(reason, function.refused.?);
@@ -445,9 +445,9 @@ const Terminated = struct {
 test "the walk makes an argument of a pointer with a sentinel, and of no other many pointer" {
     // Each reason is compared at run time, so a walk that refuses a type fails here.
     try testing.expectEqualStrings("", comptime refusal(@TypeOf(Terminated.measure)) orelse "");
-    try testing.expectEqualStrings("sapo makes no argument of type [*]const u8", comptime refusal(fn ([*]const u8) void) orelse "");
+    try testing.expectEqualStrings("Sapo makes no argument of type [*]const u8", comptime refusal(fn ([*]const u8) void) orelse "");
     // A sentinel of an element type that `sapo.any` does not make takes no argument either.
-    try testing.expectEqualStrings("sapo makes no argument of type [:null]const ?*const u8", comptime refusal(fn ([:null]const ?*const u8) void) orelse "");
+    try testing.expectEqualStrings("Sapo makes no argument of type [:null]const ?*const u8", comptime refusal(fn ([:null]const ?*const u8) void) orelse "");
     // The proof compiles only for a function that the walk takes.
     if (comptime refusal(@TypeOf(Terminated.measure)) == null) try replay_measure();
 }
@@ -463,7 +463,7 @@ fn replay_measure() !void {
 
 test "the walk makes an argument of each float type but the 80-bit one" {
     // CBMC computes an 80-bit float as another type, so a set skips its function (decision 42).
-    try testing.expectEqualStrings("sapo makes no argument of type f80", comptime refusal(fn (f80) void) orelse "");
+    try testing.expectEqualStrings("Sapo makes no argument of type f80", comptime refusal(fn (f80) void) orelse "");
     try testing.expectEqualStrings("", comptime refusal(fn (f16, f32, f64, f128) void) orelse "");
 }
 

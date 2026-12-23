@@ -49,7 +49,7 @@ fn is_call_or_return(entry: json.Value) bool {
     return std.mem.eql(u8, step_type, "function-call") or std.mem.eql(u8, step_type, "function-return");
 }
 
-/// The step of a trace entry, or null for a kind of step that sapo does not read.
+/// The step of a trace entry, or null for a kind of step that Sapo does not read.
 fn parse_step(entry: json.Value) ?Step {
     const step_type = cbmc.string_of(entry, "stepType") orelse return null;
     const place = cbmc.place_of(entry);

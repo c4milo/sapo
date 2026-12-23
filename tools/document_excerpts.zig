@@ -1,4 +1,4 @@
-//! document_excerpts: holds each Zig block of sapo's documents to the file that it quotes. A block
+//! document_excerpts: holds each Zig block of Sapo's documents to the file that it quotes. A block
 //! quotes a file as it is: its lines are a run of the file's lines, whole and in order, less one
 //! indent that each line of the run shares. A blank line of the block matches a blank line of the
 //! file. So a document cannot show code that the build does not compile, or that no check runs.

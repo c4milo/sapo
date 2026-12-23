@@ -1,7 +1,7 @@
 //! Where the report puts a property: its own place, or the place of a call that leads to it. A
-//! clause of a contract fails inside sapo's contract code (decision 15). A check of
+//! clause of a contract fails inside Sapo's contract code (decision 15). A check of
 //! `sapo.allocator` fails inside the allocator, and a leak fails after the proof returns (decision
-//! 26). A copy with `.copy_len_max` and a fill write inside sapo's C (decisions 65 and 67).
+//! 26). A copy with `.copy_len_max` and a fill write inside Sapo's C (decisions 65 and 67).
 
 const std = @import("std");
 const cbmc = @import("cbmc.zig");
@@ -15,7 +15,7 @@ const Locator = locate.Locator;
 /// The deepest call chain that a failure prints.
 pub const calls_max = 32;
 
-/// CBMC's class of the check that `--memory-leak-check` adds, and sapo's name and message for it.
+/// CBMC's class of the check that `--memory-leak-check` adds, and Sapo's name and message for it.
 pub const memory_leak_class = "memory-leak";
 pub const leak_check = "leak";
 pub const leak_message = "the proof ends with memory that it allocated and did not free";
@@ -53,7 +53,7 @@ const contract_file = "sapo_contract.zig";
 const contract_steps = [_][]const u8{ "before_call", "after_call", "inner", "abstraction" };
 
 /// Whether `function` is a step of a contract around its function or in its place. The report
-/// passes over it, as the rewrite does, since it is sapo's code.
+/// passes over it, as the rewrite does, since it is Sapo's code.
 pub fn is_contract_step(function: locate.Function) bool {
     if (!std.mem.eql(u8, std.fs.path.basename(function.path), contract_file)) return false;
     for (contract_steps) |name| {
@@ -72,7 +72,7 @@ fn marker_step(trace: []const cbmc.Step) ?usize {
 
 /// The index, among the calls under way at the failure of `trace`, of the call of the function
 /// that an automatic proof proves: the depth of the call of `call_marker`, since the proof calls
-/// that function next. The calls outside it are sapo's own. A trace with no marker gives 0.
+/// that function next. The calls outside it are Sapo's own. A trace with no marker gives 0.
 pub fn first_call(trace: []const cbmc.Step) usize {
     var stack: CallStack = .{};
     for (trace) |step| {
@@ -96,9 +96,9 @@ pub fn is_type_invariant(property: cbmc.Property) bool {
 
 /// The place of `property`. A failed `requires` names the line of the function under contract,
 /// and a failed `ensures` names the call to `check`. A check of the allocator names the line of
-/// its caller outside sapo and Zig's standard library, and a leak names the line of the proof.
+/// its caller outside Sapo and Zig's standard library, and a leak names the line of the proof.
 /// A check of an item of a copy names the line of the copy, and one of a fill the line of its caller.
-/// An automatic proof is sapo's code, so its leak, its check of the rule of a type, and a clause
+/// An automatic proof is Sapo's code, so its leak, its check of the rule of a type, and a clause
 /// of its contract name the line of the function that it proves (decisions 31, 32 and 39).
 pub fn place_of(locator: *Locator, property: cbmc.Property) !Place {
     const automatic_clause = is_clause(property) and marker_step(property.trace) != null;
@@ -339,7 +339,7 @@ test "place_of puts a leak at the line of the proof" {
     const property = failed_property(memory_leak_class, "", 0, "__CPROVER__start", &trace);
     try expect_place(.{ .path = "/w/proofs.zig", .line = 38, .column = 0 }, try place_of(&locator, property));
     // An automatic proof puts the leak at the function that it calls after the marker, and not
-    // at sapo's proof.
+    // at Sapo's proof.
     const sealed: locate.Function = .{ .name = "sealed", .path = "/w/bytes.zig", .decl_line = 12, .last_line = 20, .source = undefined, .node = undefined };
     try locator.functions.put(arena, "bytes_sealed__2", sealed);
     const automatic = [_]cbmc.Step{
@@ -409,7 +409,7 @@ test "place_of puts an ensures of an automatic proof at its function, past the s
     var other = functions[0][1];
     other.name = "check";
     try testing.expect(!is_contract_step(other) and !is_contract_step(functions[1][1]));
-    // The stand-in of an inner call is sapo's code too (decision 56).
+    // The stand-in of an inner call is Sapo's code too (decision 56).
     for ([_][]const u8{ "inner", "abstraction" }) |name| {
         other.name = name;
         try testing.expect(is_contract_step(other));

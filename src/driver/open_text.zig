@@ -16,7 +16,7 @@ pub const name_prefix = "sapo_private";
 pub fn write_accessor(writer: *Io.Writer, file: []const u8) Io.Writer.Error!void {
     try writer.writeAll(
         \\
-        \\// sapo (decision 51): only the copy of this module that a proof build of sapo makes holds
+        \\// Sapo (decision 51): only the copy of this module that a proof build of Sapo makes holds
         \\// the declarations below. They give `sapo.private` the declarations of this file. Each
         \\// parameter and local starts with `sapo_private`, so that it shadows no declaration.
         \\pub fn sapo_private_declaration(comptime sapo_private_path: []const u8, comptime sapo_private_start: usize) type {
@@ -66,7 +66,7 @@ pub const File = struct {
 pub fn write_index(writer: *Io.Writer, root: []const u8, files: []const File) Io.Writer.Error!void {
     try writer.writeAll(
         \\
-        \\// sapo (decision 51): each `.zig` file of the folder of this root, by its path from the
+        \\// Sapo (decision 51): each `.zig` file of the folder of this root, by its path from the
         \\// folder, with a `.` for each `/` and no `.zig`.
         \\pub const sapo_private_files = struct {
         \\
@@ -77,7 +77,7 @@ pub fn write_index(writer: *Io.Writer, root: []const u8, files: []const File) Io
     try writer.writeAll(
         \\};
         \\
-        \\// sapo (decision 51): the declaration that a path names: the longest name of a file of
+        \\// Sapo (decision 51): the declaration that a path names: the longest name of a file of
         \\// `sapo_private_files` that starts the path, then the declaration of that file.
         \\pub fn sapo_private(comptime sapo_private_path: []const u8) type {
         \\    comptime var sapo_private_file_name: []const u8 = "";

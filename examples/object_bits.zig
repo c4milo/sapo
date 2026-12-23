@@ -1,6 +1,6 @@
 //! Object bits (decisions 10 and 57). CBMC gives each object of a proof a number in the high bits
 //! of a pointer, so a proof with 10 object bits holds 1024 objects. A proof with a contract or
-//! loop invariants starts at 10 bits. When CBMC runs out of objects, sapo runs the proof again at
+//! loop invariants starts at 10 bits. When CBMC runs out of objects, Sapo runs the proof again at
 //! 12 bits, then at 16, and the report names the bits of the run that it gives.
 
 const sapo = @import("sapo");

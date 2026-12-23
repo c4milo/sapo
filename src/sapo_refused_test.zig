@@ -1,4 +1,4 @@
-//! Proof files that sapo refuses when it compiles them (decision 15). `zig build test` compiles
+//! Proof files that Sapo refuses when it compiles them (decision 15). `zig build test` compiles
 //! the proof file of each case on its own, and expects the error that `build.zig` names.
 
 const sapo = @import("sapo");

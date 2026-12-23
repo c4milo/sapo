@@ -13,7 +13,7 @@ const sapo_type = @import("sapo_type.zig");
 /// `[]const Header` has three: the slice, the struct and the slice of its field.
 pub const levels_max = 4;
 
-/// The most comptime branches that sapo takes to read the type of an argument. A struct of a few
+/// The most comptime branches that Sapo takes to read the type of an argument. A struct of a few
 /// dozen fields passes Zig's default quota of 1,000.
 pub const branches_max = 1_000_000;
 
@@ -265,7 +265,7 @@ const Rows = struct {
 test "a proof makes an argument that holds slices, and a pointer to one" {
     try testing.expectEqualStrings("", comptime sapo_automatic.refusal(@TypeOf(Rows.total)) orelse "");
     inline for (.{ [*]const Rows.Row, [*c]Rows.Row, *align(16) Rows.Row, *align(16) u32, []align(16) const u32, *const []const []const []const Rows.Row }) |T| {
-        try testing.expectEqualStrings("sapo makes no argument of type " ++ @typeName(T), comptime sapo_automatic.refusal(fn (T) void) orelse "");
+        try testing.expectEqualStrings("Sapo makes no argument of type " ++ @typeName(T), comptime sapo_automatic.refusal(fn (T) void) orelse "");
     }
     const Set = sapo_automatic.AutomaticWith(Rows, .{ .slice_len_max = 2 }, .{});
     const inputs = [_]u64{ 'a', 'b', 1, 5, 'c', 'd', 2, 6, 2, 1, 'e', 'f', 1, 'g', 'h', 0, 9, 'i', 'j', 0, 8, 1 };

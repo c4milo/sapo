@@ -1,4 +1,4 @@
-//! The loops of sapo's fills (decision 53). `sapo.any_slice`, `sapo.any_sentinel_slice`,
+//! The loops of Sapo's fills (decision 53). `sapo.any_slice`, `sapo.any_sentinel_slice`,
 //! `sapo.any_new_slice`, `sapo.any_new_sentinel_slice` and `sapo.any` of an array or a vector give
 //! each element of their storage any value through `fill` of `sapo_composite.zig`, a function of
 //! its own. An automatic proof gives the elements that hold slices theirs through `fill` of

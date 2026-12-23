@@ -4,7 +4,7 @@
 //! CBMC gives a goal to each basic block, and names the lines of each block from the `#line`
 //! that the driver writes before each statement. A line is reached when CBMC reaches some block
 //! that holds it. `--no-assertions` drops each assertion, so a cover does not cut the paths where
-//! its condition holds. Each check of sapo stays an assumption, since the driver writes an
+//! its condition holds. Each check of Sapo stays an assumption, since the driver writes an
 //! assumption after each one.
 
 const std = @import("std");

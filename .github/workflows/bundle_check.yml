@@ -1,5 +1,5 @@
 # Decision 23: tools/bundle_check.sh on each machine that has a bundle. A project that depends on
-# sapo must take CBMC from PATH first, and with no cbmc on PATH it must fetch the bundle that
+# Sapo must take CBMC from PATH first, and with no cbmc on PATH it must fetch the bundle that
 # build.zig.zon pins and prove with it. No cache holds zig-pkg, so each run downloads the bundle
 # as a user's first build does.
 name: bundle check

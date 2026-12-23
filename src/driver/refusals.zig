@@ -1,5 +1,5 @@
 //! `sapo refusals`: the step of a proof build that finds each instance of a generic function that
-//! Zig refuses, and writes the Zig file that sapo's library imports as `sapo_refusals`
+//! Zig refuses, and writes the Zig file that Sapo's library imports as `sapo_refusals`
 //! (decision 35). Zig stops a build at the first instance that it refuses, and its error names no
 //! instance. So the step compiles each proof file once, to list the instances of its automatic
 //! sets, and then each instance on its own, over the module graph that the build gives.
@@ -28,7 +28,7 @@ pub const usage =
     \\
 ;
 
-/// The text of the file that each compile of the step gives sapo as `sapo_refusals`.
+/// The text of the file that each compile of the step gives Sapo as `sapo_refusals`.
 const no_refusals_text = "//! No refusal: `sapo refusals` gives this file to each of its own compiles.\n";
 
 /// The constant that the root of a list exports: the instances of the sets of a proof file.

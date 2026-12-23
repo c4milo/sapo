@@ -1,4 +1,4 @@
-//! Vacuous proofs (decision 38). A proof whose assumes no input meets checks nothing, so sapo
+//! Vacuous proofs (decision 38). A proof whose assumes no input meets checks nothing, so Sapo
 //! fails it as VACUOUS. Each `sapo.assert` takes a reach check, and so does the call of each
 //! automatic proof.
 

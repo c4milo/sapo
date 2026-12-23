@@ -101,7 +101,7 @@ pub fn write_replay(out: *Io.Writer, arena: Allocator, proof: manifest.Proof, pr
     return true;
 }
 
-/// The checks whose place is in Zig source: sapo's, and CBMC's own in code that maps to Zig. A
+/// The checks whose place is in Zig source: Sapo's, and CBMC's own in code that maps to Zig. A
 /// reach check is no check of the code, so the count leaves it out (decision 38).
 fn zig_checks(outcome: cbmc.Outcome) usize {
     var count: usize = 0;

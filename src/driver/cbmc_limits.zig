@@ -76,7 +76,7 @@ pub fn memory_text(arena: Allocator, memory_mib: u32, paths: bool) Allocator.Err
 }
 
 /// Why a run gave no result, when CBMC wrote no error that says it.
-pub const no_report_message = "CBMC ended with no report that sapo can read";
+pub const no_report_message = "CBMC ended with no report that Sapo can read";
 
 /// `errors`, the errors of a run with no result, and `stderr`, what CBMC wrote beside its report. A
 /// run with neither gives `no_report_message`, so each run with no result has a reason.

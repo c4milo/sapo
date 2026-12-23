@@ -5,7 +5,7 @@
 //! `<proof>_options` declaration of type `Options` sits beside it.
 //!
 //! ```zig
-//! const sapo = @import("sapo");
+//! const Sapo = @import("sapo");
 //!
 //! pub fn proof_midpoint_stays_between() void {
 //!     const low = sapo.any(u32);
@@ -77,7 +77,7 @@ pub const Options = struct {
     object_bits: ?u32 = null,
 };
 
-/// The largest `.copy_len_max`: the most passes of a fill of sapo (decision 53).
+/// The largest `.copy_len_max`: the most passes of a fill of Sapo (decision 53).
 pub const copy_len_limit = 4096;
 
 /// The most object bits that CBMC takes on a 64-bit pointer.
@@ -123,7 +123,7 @@ pub const Contract = sapo_contract.Contract;
 pub const ContractCheck = sapo_contract.ContractCheck;
 pub const Place = sapo_contract.Place;
 pub const places_max = sapo_contract.places_max;
-/// The contracts of functions of the standard library that sapo holds (decision 65).
+/// The contracts of functions of the standard library that Sapo holds (decision 65).
 pub const std_contracts = sapo_std_contracts;
 pub const LoopInvariant = sapo_invariant.LoopInvariant;
 pub const LoopInvariantOptions = sapo_invariant.LoopInvariantOptions;

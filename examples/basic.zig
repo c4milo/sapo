@@ -1,4 +1,4 @@
-//! Proofs over small functions, one for each kind of result sapo reports. A proof with
+//! Proofs over small functions, one for each kind of result Sapo reports. A proof with
 //! `should_fail` must fail: `zig build examples` passes only when each proof gives its result.
 
 const std = @import("std");

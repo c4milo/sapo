@@ -1,10 +1,10 @@
-//! sapo's build. A project that proves its code with sapo calls `add_proofs` from its own build:
+//! Sapo's build. A project that proves its code with Sapo calls `add_proofs` from its own build:
 //!
 //! ```zig
-//! const sapo = @import("sapo");
+//! const Sapo = @import("sapo");
 //!
 //! pub fn build(b: *std.Build) void {
-//!     const verify = b.step("verify", "Prove the sapo proofs");
+//!     const verify = b.step("verify", "Prove the Sapo proofs");
 //!     if (b.lazyDependency("sapo", .{})) |dependency| {
 //!         const run = sapo.add_proofs(b, dependency, .{
 //!             .root_source_file = b.path("proofs/codec_proofs.zig"),
@@ -47,7 +47,7 @@ pub const ProofOptions = struct {
     /// that differs by architecture needs a run of `add_proofs` for each one.
     architecture: Architecture = .x86_64,
     /// The CBMC program, a name on PATH or a path. Null takes cbmc from PATH, or, when PATH holds
-    /// none, from the bundle that sapo's build fetches for the host (decision 23).
+    /// none, from the bundle that Sapo's build fetches for the host (decision 23).
     cbmc: ?[]const u8 = null,
     /// The Kissat and the Z3 program, each a name on PATH or a path. CBMC runs one for each proof
     /// that chose it (decisions 13 and 60). Null takes it from CBMC's bundle, or else from PATH.
@@ -85,22 +85,22 @@ pub const ProofOptions = struct {
 /// The solvers of `--solver`, as `sapo.Solver` names them.
 pub const Solver = enum { minisat, cadical, kissat, z3 };
 
-/// The architectures that sapo builds proofs for, by their Zig names.
+/// The architectures that Sapo builds proofs for, by their Zig names.
 pub const Architecture = enum { x86_64, aarch64 };
 
-/// The parts of sapo that `add_proofs` uses: from sapo's own build, or from a dependency on it.
+/// The parts of Sapo that `add_proofs` uses: from Sapo's own build, or from a dependency on it.
 const Parts = struct {
-    /// sapo's own build, whose build.zig.zon names the bundles.
+    /// Sapo's own build, whose build.zig.zon names the bundles.
     owner: *std.Build,
     module: *std.Build.Module,
     proof_root: std.Build.LazyPath,
     driver: *std.Build.Step.Compile,
     /// The parts of a name that narrow the proofs: the arguments after `--` of `zig build`
-    /// (decision 37). sapo's own examples take none, but the checks of the names.
+    /// (decision 37). Sapo's own examples take none, but the checks of the names.
     names: ?names.Names,
 };
 
-/// Adds a run of the sapo driver over the proofs of `options.root_source_file`, and returns it.
+/// Adds a run of the Sapo driver over the proofs of `options.root_source_file`, and returns it.
 /// The run fails when a proof does not give the result it expects. The arguments after `--` of
 /// `zig build` narrow the proofs to those whose names hold one of them (decision 37).
 pub fn add_proofs(b: *std.Build, dependency: *std.Build.Dependency, options: ProofOptions) *std.Build.Step.Run {
@@ -218,7 +218,7 @@ pub fn build(b: *std.Build) void {
     module.addImport(tables.shapes_import, tables.shapes_module(b, driver));
     module.addImport(tables.refusals_import, tables.refusals_module(b, driver, settings.memory_slots_path(b)));
 
-    // Each step below is sapo's own. A project that depends on sapo stops here, before the lint
+    // Each step below is Sapo's own. A project that depends on Sapo stops here, before the lint
     // asks for pepegrillo.
     if (b.pkg_hash.len != 0) return;
 
@@ -319,8 +319,8 @@ fn add_example_proofs(b: *std.Build, parts: Parts, examples_step: *std.Build.Ste
     // The build compiles the proofs for the architecture: each one fails at its own instruction.
     const assembly = add_proofs_with(b, parts, .{ .root_source_file = b.path("examples/assembly.zig"), .architecture = architecture });
     assembly.addCheck(.{ .expect_stdout_match = switch (architecture) {
-        .x86_64 => "examples/assembly.zig:27:5: note: [assembly] inline assembly that sapo cannot model\n",
-        .aarch64 => "examples/assembly.zig:35:5: note: [assembly] inline assembly that sapo cannot model\n",
+        .x86_64 => "examples/assembly.zig:27:5: note: [assembly] inline assembly that Sapo cannot model\n",
+        .aarch64 => "examples/assembly.zig:35:5: note: [assembly] inline assembly that Sapo cannot model\n",
     } });
     examples_step.dependOn(&assembly.step);
     // CBMC must model the `char` of the architecture that the proofs build for.

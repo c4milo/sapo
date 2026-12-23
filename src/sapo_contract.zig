@@ -160,7 +160,7 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
 
         /// The value of `old`, after it keeps the places of `modifies` and the value of
         /// `decreases` for CBMC. It is inline, as `finish` is, so that a trace of `check` holds no
-        /// call of sapo's own.
+        /// call of Sapo's own.
         inline fn start(arguments: Arguments) Old {
             const before = old(arguments);
             places = places_of(targets_len, modifies(arguments));

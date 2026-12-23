@@ -1,6 +1,6 @@
 //! Turns each check call in the C into a CBMC property at that call (decision 4).
 //!
-//! A Zig safety check calls a function of sapo's panic handler, such as
+//! A Zig safety check calls a function of Sapo's panic handler, such as
 //! `sapo_panic_integerOverflow__1295();`. A `std.debug.assert` calls `debug_assert__160(t2);`, and
 //! `sapo.assert` and `sapo.cover` call a symbol that holds their message in hexadecimal. CBMC
 //! reports one property for each assertion in the C, so a call to a shared function would give
@@ -74,7 +74,7 @@ pub const reach_check = "reach";
 /// of the function that the proof calls, or empty when the driver did not find the call.
 pub const reach_call_check = "reach_call";
 
-/// The check name, the column and the message of the description of one of sapo's checks,
+/// The check name, the column and the message of the description of one of Sapo's checks,
 /// `<check>|<column>|<message>`. Null for another description.
 pub fn described(description: []const u8) ?struct { []const u8, u32, []const u8 } {
     const first = std.mem.indexOfScalar(u8, description, '|') orelse return null;
@@ -89,7 +89,7 @@ const cover_prefix = "sapo_cover_";
 
 /// The prefixes of the check symbols that assert their condition, as `src/sapo_check.zig`
 /// declares them, the check name of each, and whether a reach check comes before it. An assert of
-/// sapo's own code takes none, since a proof need not reach each line of sapo (decision 38).
+/// Sapo's own code takes none, since a proof need not reach each line of Sapo (decision 38).
 const asserted = [_]struct { prefix: []const u8, check: []const u8, reach: bool = false }{
     .{ .prefix = "sapo_assert_", .check = assert_check, .reach = true },
     .{ .prefix = "sapo_library_assert_", .check = assert_check },

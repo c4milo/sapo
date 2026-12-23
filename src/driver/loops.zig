@@ -130,7 +130,7 @@ pub const Storage = union(enum) {
     missing,
     /// Two debug comments before the loop name the value.
     ambiguous,
-    /// The statement before the debug comment has a shape that sapo does not read.
+    /// The statement before the debug comment has a shape that Sapo does not read.
     unsupported,
 };
 

@@ -1,4 +1,4 @@
-//! Code that differs by architecture (decision 7). sapo builds the proofs for one architecture,
+//! Code that differs by architecture (decision 7). Sapo builds the proofs for one architecture,
 //! x86-64 unless the `.architecture` of `add_proofs` names aarch64, and CBMC models the same one.
 //! A `c_char` shows the difference: it is signed on x86-64 and unsigned on aarch64.
 

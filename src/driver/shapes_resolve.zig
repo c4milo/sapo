@@ -215,7 +215,7 @@ fn function_of(sources: *Sources, file: File, tree: *const Ast, members: []const
 }
 
 /// The scope whose declaration a name of `scope` names: `scope` when it declares the name, and the
-/// top level of its file otherwise. sapo reads no container between the two.
+/// top level of its file otherwise. Sapo reads no container between the two.
 fn scope_declaring(scope: Scope, name: []const u8) Scope {
     if (member_function(scope.tree, scope.members, name) != null) return scope;
     if (member_init(scope.tree, scope.members, name) != null) return scope;

@@ -1,4 +1,4 @@
-//! The sapo driver: reads the C of a proof build, rewrites it for CBMC, runs CBMC once for each
+//! The Sapo driver: reads the C of a proof build, rewrites it for CBMC, runs CBMC once for each
 //! proof, and reports. `add_proofs` in build.zig runs it; a person can run it by hand too.
 
 const std = @import("std");
@@ -104,7 +104,7 @@ fn verify(context: *const Context, given: Arguments) !u8 {
     var locator = try locator_of(context, arguments);
     // The locator keeps what it finds, so it takes the full names before the first look.
     locator.full_names = try locate_cut.full_names(context.arena, found.functions);
-    // Each fill of sapo's takes a bound of its own (decision 53).
+    // Each fill of Sapo's takes a bound of its own (decision 53).
     arguments.fill_loops = try fills.unwindset(context.arena, &locator, c_text);
     const rewritten_path = try main_rewrite.write_rewritten(context, arguments, &locator, c_text, found, proofs) orelse
         return exit_unusable;
@@ -169,7 +169,7 @@ fn names_select(context: *const Context, arguments: Arguments, proofs: []const m
 }
 
 /// Writes each function of an automatic set that takes no proof, with the reason, when the
-/// arguments name no proof and no part of a name. Returns false when the C holds a list that sapo's root did not write.
+/// arguments name no proof and no part of a name. Returns false when the C holds a list that Sapo's root did not write.
 fn write_skipped(context: *const Context, arguments: Arguments, c_text: []const u8) !bool {
     const skipped = manifest.skipped(context.arena, c_text) catch |failure| switch (failure) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -183,7 +183,7 @@ fn write_skipped(context: *const Context, arguments: Arguments, c_text: []const 
     return true;
 }
 
-/// The architecture that the C was built for, or null when the C names none that sapo proves.
+/// The architecture that the C was built for, or null when the C names none that Sapo proves.
 fn read_architecture(context: *const Context, arguments: Arguments, c_text: []const u8) !?cbmc.Architecture {
     const name = manifest.architecture(context.arena, c_text) catch |failure| switch (failure) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -193,7 +193,7 @@ fn read_architecture(context: *const Context, arguments: Arguments, c_text: []co
         },
     };
     return std.meta.stringToEnum(cbmc.Architecture, name) orelse {
-        try context.errors.print("sapo: the proofs are built for {s}; sapo proves C built for x86_64 or aarch64\n", .{name});
+        try context.errors.print("sapo: the proofs are built for {s}; Sapo proves C built for x86_64 or aarch64\n", .{name});
         return null;
     };
 }
@@ -459,7 +459,7 @@ test "run gives sapo names its arguments, and a verify whose names match no proo
     try testing.expectEqual(0, errors.buffered().len);
 }
 
-test "read_architecture reads the architecture of the C, and refuses one that sapo does not prove" {
+test "read_architecture reads the architecture of the C, and refuses one that Sapo does not prove" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     var out_buffer: [64]u8 = undefined;
@@ -472,7 +472,7 @@ test "read_architecture reads the architecture of the C, and refuses one that sa
     try testing.expectEqual(.aarch64, (try read_architecture(&context, arguments, aarch64)).?);
     const riscv64 = "#define a__1 sapo_architecture\nstruct arr_7_u8_1 const a__1 = {\"riscv64\"};\n";
     try testing.expectEqual(null, try read_architecture(&context, arguments, riscv64));
-    try testing.expectEqualStrings("sapo: the proofs are built for riscv64; sapo proves C built for x86_64 or aarch64\n", errors.buffered());
+    try testing.expectEqualStrings("sapo: the proofs are built for riscv64; Sapo proves C built for x86_64 or aarch64\n", errors.buffered());
     try testing.expectEqual(null, try read_architecture(&context, arguments, "int x;\n"));
 }
 

@@ -3,7 +3,7 @@
 //! that starts wrong, and an attacker can measure that. So the comparison reads every byte, and
 //! keeps the differences in one value with `|=`.
 //!
-//! sapo proves the answer of such a function, not its time. The technique: compare it with the
+//! Sapo proves the answer of such a function, not its time. The technique: compare it with the
 //! plain comparison of the standard library, over each pair of inputs up to a length. A slip
 //! that keeps the answer right for most inputs, such as `=` in place of `|=`, shows up as a
 //! pair of inputs and the line of the failed assertion.

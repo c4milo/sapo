@@ -72,14 +72,14 @@ pub const Held = struct {
         for (0..held_slots.wait_tries_max) |tries| {
             if (try held_slots.take(index, memory_mib)) return;
             if (tries == 0) {
-                try errors.print("sapo: waiting for memory that other runs of sapo hold\n", .{});
+                try errors.print("sapo: waiting for memory that other runs of Sapo hold\n", .{});
                 try errors.flush();
             }
             const pause: Io.Clock.Duration = .{ .raw = .fromMilliseconds(memory_wait_ms), .clock = .awake };
             try pause.sleep(held_slots.io);
         }
         const seconds = held_slots.wait_tries_max * memory_wait_ms / std.time.ms_per_s;
-        try errors.print("sapo: waited {d} s for memory that other runs of sapo hold\n", .{seconds});
+        try errors.print("sapo: waited {d} s for memory that other runs of Sapo hold\n", .{seconds});
         return error.MemoryWaitTooLong;
     }
 
@@ -302,7 +302,7 @@ test "Runs holds the slots of a run until its release, and waits for slots that 
     var errors: Io.Writer = .fixed(&errors_buffer);
     try runs.wait_for_memory(&errors, two_slots);
     unlock.await(testing.io);
-    try testing.expectEqualStrings("sapo: waiting for memory that other runs of sapo hold\n", errors.buffered());
+    try testing.expectEqualStrings("sapo: waiting for memory that other runs of Sapo hold\n", errors.buffered());
     runs.start(options);
     _ = try runs.finish(1);
     runs.release(1);
@@ -330,8 +330,8 @@ test "wait_for_memory stops after its tries while another driver keeps the slots
     var errors: Io.Writer = .fixed(&errors_buffer);
     try testing.expectError(error.MemoryWaitTooLong, runs.wait_for_memory(&errors, memory_slots.slot_mib));
     try testing.expectEqualStrings(
-        \\sapo: waiting for memory that other runs of sapo hold
-        \\sapo: waited 1 s for memory that other runs of sapo hold
+        \\sapo: waiting for memory that other runs of Sapo hold
+        \\sapo: waited 1 s for memory that other runs of Sapo hold
         \\
     , errors.buffered());
 }
@@ -382,7 +382,7 @@ test "start_runs waits for the slots of the first run, and stops at a later run 
     unlock.await(testing.io);
     // Run 0 holds the one slot, so run 1 waits for run 0 to end.
     try testing.expectEqual(1, runs.started);
-    try testing.expectEqualStrings("sapo: waiting for memory that other runs of sapo hold\n", errors.buffered());
+    try testing.expectEqualStrings("sapo: waiting for memory that other runs of Sapo hold\n", errors.buffered());
     _ = try runs.finish(0);
     runs.release(0);
 }

@@ -61,7 +61,7 @@ pub fn script(arena: Allocator, zig: []const u8, architecture: cbmc.Architecture
     const quoted = try std.mem.replaceOwned(u8, arena, zig, "'", "'\\''");
     return std.fmt.allocPrint(arena,
         \\#!/bin/sh
-        \\# The gcc that sapo gives CBMC: zig cc for the architecture of the proofs (decision 25).
+        \\# The gcc that Sapo gives CBMC: zig cc for the architecture of the proofs (decision 25).
         \\exec '{s}' cc -target {s} "$@"
         \\
     , .{ quoted, target(architecture) });

@@ -1,10 +1,10 @@
-//! The tables of the checks of sapo's own build: the error of each refused proof file, the report
-//! lines of each example, and the files that the Zig blocks of the documents quote. Only sapo's own
+//! The tables of the checks of Sapo's own build: the error of each refused proof file, the report
+//! lines of each example, and the files that the Zig blocks of the documents quote. Only Sapo's own
 //! `zig build test` and `zig build examples` read them.
 
 const std = @import("std");
 
-/// The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one.
+/// The proof files of `src/sapo_refused_test.zig`, and the error that Sapo gives each one.
 pub const refused_cases = @import("checks_refused.zig").refused_cases;
 
 const checks_automatic = @import("checks_automatic.zig");
@@ -88,9 +88,9 @@ pub const task_examples = [_]CheckedExample{
     .{ .file = "examples/state_machine.zig", .proofs = 2, .failures = &.{"examples/state_machine.zig:64:24: note: [assert] data comes only after the handshake\n"} },
 };
 
-/// The examples of sapo's features.
+/// The examples of Sapo's features.
 pub const feature_examples = [_]CheckedExample{
-    // The report must put a failed clause of a contract outside sapo's contract code, and a write
+    // The report must put a failed clause of a contract outside Sapo's contract code, and a write
     // that modifies does not name at its Zig line.
     .{ .file = "examples/contract.zig", .proofs = 18, .failures = &checks_contracts.clauses },
     // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
@@ -150,7 +150,7 @@ pub const feature_examples = [_]CheckedExample{
     } },
     // A contract names a private and generic function by its path (decision 65).
     .{ .file = "examples/contract_by_path.zig", .proofs = 4, .failures = &checks_contracts.by_path },
-    // sapo's own contract of a search of the standard library, checked and used (decision 65).
+    // Sapo's own contract of a search of the standard library, checked and used (decision 65).
     .{ .file = "examples/std_contracts.zig", .proofs = 6, .failures = &checks_contracts.std_contracts },
     // A stub gives an extern C function a body in its proof, and the report gives the stub's input
     // at the stub's line. A proof with no stub fails at the call, with a hint (decision 52).
@@ -161,7 +161,7 @@ pub const feature_examples = [_]CheckedExample{
         "examples/extern_stub.zig:14: note: [no-body] no body for callee device_read; give the proof a stub of it with sapo.stub\n",
         "sapo: proof_received_fits: PROVED in ",
     } },
-    // A fill of sapo's runs in full whatever .unwind says, and a vector operation is a loop over
+    // A fill of Sapo's runs in full whatever .unwind says, and a vector operation is a loop over
     // its lanes: an .unwind of the count of lanes fails there (decision 53).
     .{ .file = "examples/vector.zig", .proofs = 3, .failures = &.{
         "sapo: proof_line_len_finds_the_first_end: PROVED in ",
@@ -256,7 +256,7 @@ pub const feature_examples = [_]CheckedExample{
             "    input bool = FALSE at examples/automatic_bytes.zig:42\n",
         },
     },
-    // Contracts in a set: a failed ensures at the line of its function, with no call of sapo's
+    // Contracts in a set: a failed ensures at the line of its function, with no call of Sapo's
     // after the inputs, a requires that no input meets, and a stub that the set's check allows
     // (decision 39).
     .{
@@ -274,13 +274,13 @@ pub const feature_examples = [_]CheckedExample{
         },
     },
     // Automatic proofs of generic functions: a proof for each choice of the types, with the
-    // types in its path, and a skip of a shape that sapo does not read (decision 34).
+    // types in its path, and a skip of a shape that Sapo does not read (decision 34).
     .{
         .file = "examples/generic.zig",
         .proofs = 6,
         .failed = 1,
         .failures = &.{
-            "sapo: automatic_midpoint: skipped, since sapo reads no shape of argument 2\n",
+            "sapo: automatic_midpoint: skipped, since Sapo reads no shape of argument 2\n",
             // The step of decision 35 finds the instance that Zig refuses.
             "sapo: automatic_is_even_i16: skipped, since Zig refuses it: examples/generic_items.zig:20:12: error: remainder division with 'i16' and 'comptime_int': signed integers and floats must use @rem or @mod\n",
             "examples/generic_items.zig:8:28: error: [integer_overflow] integer overflow\n",
@@ -314,7 +314,7 @@ pub const feature_examples = [_]CheckedExample{
             "    input [3]f32 = .{ ",
         },
     },
-    // The remainder of a float: sapo gives `fmodf`, `fmod`, `fmodq` and `__fmodh` an exact body,
+    // The remainder of a float: Sapo gives `fmodf`, `fmod`, `fmodq` and `__fmodh` an exact body,
     // and a proof with an `.unwind` of its own still runs each loop of that body to its end
     // (decision 45). The solver picks the angle, so the check holds the type of the input alone.
     .{

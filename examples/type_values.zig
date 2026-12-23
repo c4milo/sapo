@@ -1,4 +1,4 @@
-//! Types that state how sapo makes their values (decision 32). `sapo.any` keeps the rule of each
+//! Types that state how Sapo makes their values (decision 32). `sapo.any` keeps the rule of each
 //! type. An automatic proof checks the rule of each value that a call changes, and finds the
 //! slips of `narrow` and `skip`.
 

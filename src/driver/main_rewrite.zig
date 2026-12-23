@@ -49,7 +49,7 @@ pub fn write_rewritten(
         proof.loop_invariants = try by_path.invariants_of(arena, search, proof.*, &refusal) orelse return refuse(context, refusal);
     }
     output.text = lanes.written(arena, output.text, proofs) catch |failure| switch (failure) {
-        error.LoopShape => return refuse(context, "a vector operation in a function with a loop invariant has a shape in the C that sapo does not read"),
+        error.LoopShape => return refuse(context, "a vector operation in a function with a loop invariant has a shape in the C that Sapo does not read"),
         error.OutOfMemory => return error.OutOfMemory,
     };
     invariants.resolve(arena, output.text, locator, proofs, &refusal) catch |failure| switch (failure) {
@@ -80,7 +80,7 @@ fn resolve_jumps(context: *const main.Context, c_text: []const u8, finder: *stub
     var refusal: []const u8 = "";
     const search: by_path.Search = .{ .text = c_text, .defined = try by_path.definitions(arena, c_text), .locator = finder.locator, .cwd = finder.cwd };
     const placeholders = contract_path.resolve(arena, search, &found.types, proofs, &refusal) catch |failure| switch (failure) {
-        error.IrMalformed => return refuse_jumps(context, "the LLVM IR of the proofs holds a type that sapo cannot read"),
+        error.IrMalformed => return refuse_jumps(context, "the LLVM IR of the proofs holds a type that Sapo cannot read"),
         error.OutOfMemory => return error.OutOfMemory,
     } orelse return refuse_jumps(context, refusal);
     return try std.mem.concat(arena, []const u8, &.{ stubbed, placeholders });
@@ -101,7 +101,7 @@ pub fn read_ir(context: *const main.Context, arguments: main.Arguments) !?llvm_i
     return llvm_ir.read(context.arena, text) catch |failure| switch (failure) {
         error.OutOfMemory => return error.OutOfMemory,
         error.IrMalformed => {
-            try context.errors.print("sapo: {s} is no LLVM IR that Zig 0.16.0 writes, so sapo cannot read the safety checks that the C leaves out\n", .{arguments.ir_path});
+            try context.errors.print("sapo: {s} is no LLVM IR that Zig 0.16.0 writes, so Sapo cannot read the safety checks that the C leaves out\n", .{arguments.ir_path});
             return null;
         },
     };
@@ -256,7 +256,7 @@ test "write_rewritten writes the checks that only the LLVM IR holds, and read_ir
     errors.end = 0;
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "p.ll", .data = "int main(void);\n" });
     try testing.expectEqual(null, try read_ir(&context, arguments));
-    try testing.expectStringEndsWith(errors.buffered(), "p.ll is no LLVM IR that Zig 0.16.0 writes, so sapo cannot read the safety checks that the C leaves out\n");
+    try testing.expectStringEndsWith(errors.buffered(), "p.ll is no LLVM IR that Zig 0.16.0 writes, so Sapo cannot read the safety checks that the C leaves out\n");
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "p.ll", .data = ir });
     const path = (try write_rewritten(&context, arguments, &locator, c_text, (try read_ir(&context, arguments)).?, &.{})).?;
     const text = try Io.Dir.cwd().readFileAlloc(testing.io, path, arena, .limited(1 << 20));
@@ -264,7 +264,7 @@ test "write_rewritten writes the checks that only the LLVM IR holds, and read_ir
     for ([_][]const u8{
         " t0 = a0; __CPROVER_assert(" ++ legal ++ ", \"invalid_enum_value|0|invalid enum value\"); __CPROVER_assume(" ++ legal ++ ");\n",
         " __CPROVER_assert(" ++ legal ++ ", \"corrupt_switch|0|switch on corrupt value\"); __CPROVER_assume(" ++ legal ++ "); switch (t0) {\n",
-        " /* file:3:5 */\n __CPROVER_assert(0, \"invalid_enum_value|0|sapo cannot check that a value here is one that the enum names\"); __CPROVER_assume(0);\n return t0;\n",
-        "static void p_dropped__11(void) {\n __CPROVER_assert(0, \"missing_checks|0|sapo cannot read the safety checks of this function\"); __CPROVER_assume(0);\n}\n",
+        " /* file:3:5 */\n __CPROVER_assert(0, \"invalid_enum_value|0|Sapo cannot check that a value here is one that the enum names\"); __CPROVER_assume(0);\n return t0;\n",
+        "static void p_dropped__11(void) {\n __CPROVER_assert(0, \"missing_checks|0|Sapo cannot read the safety checks of this function\"); __CPROVER_assume(0);\n}\n",
     }) |expected| try testing.expect(std.mem.indexOf(u8, text, expected) != null);
 }

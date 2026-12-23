@@ -1,4 +1,4 @@
-# sapo design
+# Sapo design
 
 ## 1. What a run does
 
@@ -22,7 +22,7 @@
    only the proofs whose names hold a part. When it keeps none, it writes so and runs no CBMC.
 7. The driver indexes the `.zig` files under the directory of each module's root, and of Zig's
    `std`, to find the Zig function of each C function (§4). `add_proofs` gives it the root of each
-   module of the proof file's graph, less the tables that sapo's module imports (decision 50).
+   module of the proof file's graph, less the tables that Sapo's module imports (decision 50).
 8. The driver rewrites the C: a property at each check call and at each check that only the LLVM IR
    holds, a comparison of addresses at each order of two pointers (§5), C in place of each `asm`
    (§6), and a `#line` before each line of a function it found (§4). It writes the result to
@@ -43,7 +43,7 @@
 - `add_proofs` and `add_replays` build each module of `.imports`, and each module that it imports,
   from a copy with no target and no mode (`build/imports.zig`, decision 48). Zig 0.16.0 gives a
   module that names them its own `-target` and `-O`, and its `builtin` then gives them inside the
-  proofs' compile. A copy takes the target and the mode of the module that imports it. sapo's own
+  proofs' compile. A copy takes the target and the mode of the module that imports it. Sapo's own
   module stays itself, since its tables are outputs of steps that read the module graph.
 - A copy of a module of `.private_imports` takes the root file of an opened copy of its folder
   (`build/open.zig`, decision 51). The build first copies the folder with a `WriteFile` step, whose
@@ -92,7 +92,7 @@
 - `sapo.any(T)` of a struct, an enum or a union that declares `pub fn sapo_any() T` calls it. It
   assumes `sapo_invariant` of each value of such a type that declares it (decision 32).
 - `sapo.any` of a struct, an array, a vector, an optional, an error union, an enum, a union or a
-  type that declares `sapo_any`, and each slice function of sapo, mark the value's shape in the
+  type that declares `sapo_any`, and each slice function of Sapo, mark the value's shape in the
   trace (decision 46). A mark is a call of an extern that takes nothing and gives nothing:
   `sapo_input_<kind>_<type>` before the value, `sapo_input_field_<name>` before each field of a
   struct, `sapo_input_name_<name>` for the name of an enum's tag or of an error, and
@@ -162,7 +162,7 @@
   writes the kinds of that function's parameters under the name of the declaration and the
   holder of its container. It follows each value to `follow_depth_max` steps. It looks up a name
   in the declaration's container, and then at the top level of its file.
-- sapo's build gives its module one run of `sapo shapes`, whose output is the import
+- Sapo's build gives its module one run of `sapo shapes`, whose output is the import
   `sapo_shapes`. `add_proofs` and `add_replays` give that run each proof file and the root file of
   each import. The run has side effects, so it runs on each build, since it reads files that the
   build does not know of. The library's tests import `src/sapo_tables_empty.zig` in its place.
@@ -170,8 +170,8 @@
   of arguments for each run of `add_proofs`. A group holds `--group=<architecture>`, a
   `--module=<index>=<file>` for each module of the proof file's graph, a
   `--dep=<index>:<name>:<index>` for each import, and `--sapo=<index>`. Module 0 is the proof
-  file. The graph leaves out the import `sapo_refusals` of sapo's module, which the step writes.
-  Each compile gives sapo a file with no refusal in its place (`src/driver/refusals_graph.zig`).
+  file. The graph leaves out the import `sapo_refusals` of Sapo's module, which the step writes.
+  Each compile gives Sapo a file with no refusal in its place (`src/driver/refusals_graph.zig`).
 - For each group whose proof file calls `<x>.automatic(...)`, the step compiles a root that
   exports `sapo_instances`, the list that `sapo.instances` writes. Each line holds the set, the
   `@typeName` of its module, and the path of an instance. The list walks the sets without
@@ -272,21 +272,21 @@ each one. A Zig update must check each fact again.
   `zig_extern struct arr_<...> const <name>;`.
 - A string literal is a line `static <type> __anon_<n> = {"<text>"};`.
 - An extern keeps its Zig name. An extern whose name starts with `__` takes the prefix `zig_e_`
-  and an asm label that CBMC does not follow, so sapo's externs do not start with `__`.
+  and an asm label that CBMC does not follow, so Sapo's externs do not start with `__`.
 - zig.h calls a function of compiler-rt for each conversion between an integer and a float, and
   for each cast between two float types. The names are `__fix<f><i>`, `__fixuns<f><i>`,
   `__float<i><f>`, `__floatun<i><f>`, `__extend<f><f>2` and `__trunc<f><f>2`. `<f>` is `hf`,
   `sf`, `df`, `xf` or `tf`, for 16, 32, 64, 80 or 128 bits. `<i>` is `si`, `di` or `ti`, for 32, 64
   or 128 bits. An integer of 8 or 16 bits converts through the function of 32 bits. A cast between
   an `f16` and an `f32` or an `f64` takes or gives the `f16` as `zig_compiler_rt_f16`.
-  CBMC has no body for any of them. Without sapo's bodies, the proofs of `examples/floats.zig` fail
+  CBMC has no body for any of them. Without Sapo's bodies, the proofs of `examples/floats.zig` fail
   at `[no-body]`, so the example pins the calls.
 - `@sin`, `@tan`, `@sqrt` and the other math builtins of an `f32` or an `f64` call the function of
   libc, as `tan` and `tanf`. Those of an `f16`, an `f80` or an `f128` call a function of
   compiler-rt, as `__sinh`, `__tanx` or `sqrtq`. `@rem` of a float calls `fmodf`, `fmod`,
   `__fmodh`, `fmodq` or `__fmodx`. The last three are asm labels, as
   `zig_fmod_f16(zig_f16 x, zig_f16 y) __asm("__fmodh")`. `examples/remainder.zig` pins the four
-  names that sapo gives a body. `@mod` of a float is `lhs - floor(lhs / rhs) * rhs`, with each step
+  names that Sapo gives a body. `@mod` of a float is `lhs - floor(lhs / rhs) * rhs`, with each step
   rounded.
 - `@returnAddress()` is `__builtin_extract_return_addr(__builtin_return_address(0))`, and
   `@frameAddress()` is `__builtin_frame_address(0)`, because `zig cc` has the builtins. CBMC has
@@ -458,7 +458,7 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - An empty template whose outputs are each tied to an input is a barrier. The driver writes a copy
   from each input to its output in its place.
 - An empty template with no outputs changes no value, and stays.
-- Each other `asm` becomes a failed property, `[assembly] inline assembly that sapo cannot model`.
+- Each other `asm` becomes a failed property, `[assembly] inline assembly that Sapo cannot model`.
   A proof that reaches it fails, and names its line.
 
 ## 7. CBMC
@@ -493,7 +493,7 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   models `exp`, `log`, `log2`, `log10` and `pow` by bounds alone, and `exp2` calls `pow`. A proof
   that `@exp(0)` is 1 fails. The library has no `tan`.
 - CBMC 6.11.0's `fmod` gives 0.0 for 7 and 3, for 8.5 and 3, and for -8.5 and 3, also in C with no
-  Zig. It computes `x - (x / y) * y` with each step rounded. So sapo gives `fmod`, `fmodf`, `fmodq`
+  Zig. It computes `x - (x / y) * y` with each step rounded. So Sapo gives `fmod`, `fmodf`, `fmodq`
   and `__fmodh` an exact body of its own (§2, decision 45). The body assumes the bounds of its
   result: its magnitude is less than that of y, and at most that of x.
 - The driver then runs `cbmc <file>.sapo_<name>.i --function sapo_<name> --arch <arch> --os linux
@@ -627,7 +627,7 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   `basicBlockLines`. That maps each file to the functions of the block in it, and each function
   to its lines, as `47,48` or `16-18`. The lines come from the `#line` before each statement (§4).
 - `--no-assertions` drops each assertion, so a cover, `__CPROVER_assert(!(c), ...)`, does not
-  become an assumption that cuts each path where `c` holds. A check of sapo still holds, since the
+  become an assumption that cuts each path where `c` holds. A check of Sapo still holds, since the
   driver writes `__CPROVER_assume` after each assertion (§5).
 - A line is reached when some block that holds it is satisfied. Most blocks that are not satisfied
   are the branch of a check that holds, and each such branch shares its line with a block that
@@ -669,7 +669,7 @@ gives the proof the values that CBMC chose, and the proof runs natively under `z
 - CBMC gives a `bool` all the bits of a byte, and any bit set makes it TRUE. So the replay gives a
   `bool` as 1 or 0, and the report writes it as `TRUE` or `FALSE`, with no bits.
 - `sapo.any` asks the replay in place of CBMC when the build's root has no `sapo_proof_root`, which
-  sapo's proof root declares. `any` of a type wider than 64 bits takes two or more values, as it
+  Sapo's proof root declares. `any` of a type wider than 64 bits takes two or more values, as it
   takes two or more calls from CBMC.
 - In a replay, `assume` and `assert` panic when their condition is false, and `cover` does
   nothing. A replay that takes more values than it holds panics, and so does a proof that ends.
@@ -759,7 +759,7 @@ that a proof has checked (decision 15).
   contract, as it puts a rule of a type: the first function after `sapo_argument_0` that the
   proof calls itself, other than a step of the contract. A call of `sapo_dispatch_<C name>`
   counts as a call of its function. A trail leaves out `before_call`,
-  `after_call`, `inner` and `abstraction` of `sapo_contract.zig`, since they are sapo's code
+  `after_call`, `inner` and `abstraction` of `sapo_contract.zig`, since they are Sapo's code
   (decisions 39 and 56).
 - `sapo.Contract(path, Spec)` names the function by its path (decision 65). The library makes a
   function of the types that `ensures` takes, a placeholder, and the proof root exports it as the
@@ -865,13 +865,13 @@ DFCC's library shows the call of each of its functions in a trace, and hides the
 `memset` does the same. The driver keeps each hidden call and return, and leaves out each
 function whose name starts with `__CPROVER_`, so the call trail of a failure holds Zig's calls.
 
-The report gives DFCC's checks sapo's names: `[loop_invariant]` for the checks before the first
+The report gives DFCC's checks Sapo's names: `[loop_invariant]` for the checks before the first
 pass and after a pass, `[loop_decreases]` for CBMC's check that a pass lowers the `decreases`
 value, of the property class `loop_decreases`, and `[modifies]` for a write outside the
 contract's places. A failure of
 these checks prints no replay.
 
-## 11. What sapo does not check
+## 11. What Sapo does not check
 
 - Code under `@setRuntimeSafety(false)`: Zig writes no check there, so there is no property.
 - The paths that a module takes on an architecture other than the one `.architecture` names, or in

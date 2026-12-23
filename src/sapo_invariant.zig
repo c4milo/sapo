@@ -4,7 +4,7 @@
 //! A loop invariant is a fact that holds when a loop starts and after each pass of the loop. CBMC
 //! checks the two, and then proves the code after the loop for every count of passes, with no
 //! unwind bound. A proof names the invariant in its options, so the code under proof imports
-//! nothing from sapo. Its `.decreases` gives a value that falls on each pass, so CBMC also proves
+//! nothing from Sapo. Its `.decreases` gives a value that falls on each pass, so CBMC also proves
 //! that the loop ends (decision 47):
 //!
 //! ```zig

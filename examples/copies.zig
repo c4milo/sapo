@@ -1,5 +1,5 @@
 //! Proofs of copies whose length an input decides (decision 65). CBMC's own `memcpy` takes much
-//! memory for a copy of a free length. With `.copy_len_max`, sapo copies up to that many items one
+//! memory for a copy of a free length. With `.copy_len_max`, Sapo copies up to that many items one
 //! by one, and a longer copy fails `[unwind]`.
 
 const sapo = @import("sapo");

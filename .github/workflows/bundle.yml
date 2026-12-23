@@ -1,4 +1,4 @@
-# Decisions 23, 60, 64 and 66: build the bundle of CBMC, Kissat and Z3 that sapo's build fetches, one
+# Decisions 23, 60, 64 and 66: build the bundle of CBMC, Kissat and Z3 that Sapo's build fetches, one
 # for each machine, with tools/cbmc_bundle.sh, and put the three on the release that the input `tag`
 # names. A person starts it after a change to the script. build.zig.zon then pins each new bundle by
 # its hash, so a file of a release never changes, and a new bundle needs a new tag.
@@ -34,7 +34,7 @@ jobs:
       # and names the commit whose script builds the files.
       - name: Create the release
         run: |
-          notes="CBMC, Kissat and Z3 for sapo's build, from tools/cbmc_bundle.sh at ${GITHUB_SHA}."
+          notes="CBMC, Kissat and Z3 for Sapo's build, from tools/cbmc_bundle.sh at ${GITHUB_SHA}."
           if count="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.assets | length' 2> /dev/null)"; then
             if [ "$count" != 0 ]; then
               echo "::error::the release ${TAG} holds ${count} files, which build.zig.zon can pin. A new bundle needs a new tag."
@@ -88,9 +88,9 @@ jobs:
               ;;
           esac
           echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
-      # sapo's tests and examples run with the programs of the archive first on PATH. The runner
+      # Sapo's tests and examples run with the programs of the archive first on PATH. The runner
       # holds no other CBMC.
-      - name: Prove sapo's examples with the bundle
+      - name: Prove Sapo's examples with the bundle
         run: |
           mkdir "$RUNNER_TEMP/unpacked"
           tar -xJf "$ARCHIVE" -C "$RUNNER_TEMP/unpacked"

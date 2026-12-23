@@ -18,7 +18,7 @@ const c_reader = @import("c_text.zig");
 /// The name of the check at a cast that the driver does not write.
 pub const check_name = "bit_cast";
 /// What stands before a cast that the driver does not write: the check, and the end of the path.
-const refusal = "__CPROVER_assert(0, \"" ++ check_name ++ "|0|sapo cannot write this @bitCast of a vector, which Zig's C gets wrong\"); __CPROVER_assume(0); ";
+const refusal = "__CPROVER_assert(0, \"" ++ check_name ++ "|0|Sapo cannot write this @bitCast of a vector, which Zig's C gets wrong\"); __CPROVER_assume(0); ";
 
 /// The widest integer of the C.
 const word_bits_max = 128;

@@ -92,7 +92,7 @@ pub fn unwindset(arena: Allocator, options: cbmc.Options) Allocator.Error!?[]con
     return try std.mem.join(arena, ",", parts.items);
 }
 
-/// Gives a property of DFCC the check and the message of sapo's report.
+/// Gives a property of DFCC the check and the message of Sapo's report.
 pub fn rename(property: *cbmc.Property) void {
     for (named_classes) |named| {
         if (!std.mem.eql(u8, property.check, named.class)) continue;
@@ -102,7 +102,7 @@ pub fn rename(property: *cbmc.Property) void {
     }
     if (std.mem.eql(u8, property.check, "unwind") and std.mem.startsWith(u8, property.id, library_prefix)) {
         property.check = modifies_check;
-        property.message = "CBMC's write set holds more places than sapo unwound its loop for; report this to sapo";
+        property.message = "CBMC's write set holds more places than Sapo unwound its loop for; report this to Sapo";
     }
 }
 
@@ -213,7 +213,7 @@ fn append_new(arena: Allocator, functions: *std.ArrayList([]const u8), function:
 
 const testing = std.testing;
 
-test "rename gives each property of DFCC a check and a message of sapo" {
+test "rename gives each property of DFCC a check and a message of Sapo" {
     var property: cbmc.Property = .{ .id = "f.loop_invariant_step.1", .check = "loop_invariant_step", .column = 0, .message = "Check invariant after step for loop f.0", .path = "", .line = 6, .function = "f", .status = .failure, .trace = &.{} };
     rename(&property);
     try testing.expectEqualStrings("loop_invariant", property.check);

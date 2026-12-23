@@ -1,4 +1,4 @@
-//! The limits that sapo refuses in the options of a proof or of an automatic set, and the text of
+//! The limits that Sapo refuses in the options of a proof or of an automatic set, and the text of
 //! some options in the manifest that the driver reads.
 
 const std = @import("std");

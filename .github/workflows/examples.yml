@@ -1,4 +1,4 @@
-# sapo's tests and the proofs of examples/, for x86-64 and for aarch64, on each machine that has a
+# Sapo's tests and the proofs of examples/, for x86-64 and for aarch64, on each machine that has a
 # bundle (decision 23). No runner holds a cbmc, so the build fetches the bundle of the host, and
 # each proof runs on the CBMC that a user's first build gets. zig cc reads the C, and a gcc that
 # fails is first on PATH, so a step that runs gcc fails the job (decision 25).

@@ -1,9 +1,9 @@
 //! Inline assembly in the C of a proof build (decision 9). CBMC runs no assembly: it gives each
 //! output of an `__asm` statement any value, and reports nothing. So the driver writes C in place
 //! of the one form it can model, and a failed property in place of each other form. A proof that
-//! reaches assembly sapo cannot model then fails, and the report names the Zig line of the `asm`.
+//! reaches assembly Sapo cannot model then fails, and the report names the Zig line of the `asm`.
 //!
-//! The form sapo models is a barrier: an empty template, and each output tied to an input, as in
+//! The form Sapo models is a barrier: an empty template, and each output tied to an input, as in
 //! `__asm("": [ret]"=x"(t39): [block]"0"(t9));`. Code writes it to keep the optimizer from moving
 //! a value across it. It copies each input to the output it is tied to, so the driver writes the
 //! copies. An empty template with no output changes no value, and stays as it is.
@@ -15,10 +15,10 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-/// The check name of a failed property at assembly that sapo cannot model.
+/// The check name of a failed property at assembly that Sapo cannot model.
 pub const assembly_check = "assembly";
 /// The message of that property.
-pub const assembly_message = "inline assembly that sapo cannot model";
+pub const assembly_message = "inline assembly that Sapo cannot model";
 
 /// The most sections of an `asm` statement: the template, the outputs, the inputs and the
 /// clobbers. A statement may end after any of them.
@@ -171,7 +171,7 @@ test "an empty template with no output stays as it is" {
 test "an instruction, or an output tied to no input, becomes a failed property" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const failed = "__CPROVER_assert(0, \"assembly|9|inline assembly that sapo cannot model\"); __CPROVER_assume(0);";
+    const failed = "__CPROVER_assert(0, \"assembly|9|inline assembly that Sapo cannot model\"); __CPROVER_assume(0);";
     try testing.expectEqualStrings(failed, (try rewrite_for_test(&arena_state, "__asm(\"vpshufb %[i], %[t], %[r]\": [r]\"=v\"(t3): [t]\"v\"(t1), [i]\"v\"(t2):);")).?);
     try testing.expectEqualStrings(failed, (try rewrite_for_test(&arena_state, "__asm(\"\": [ret]\"=x\"(t3): [block]\"x\"(t1):);")).?);
     try testing.expectEqualStrings(failed, (try rewrite_for_test(&arena_state, "__asm volatile(\"rdtsc\":::);")).?);

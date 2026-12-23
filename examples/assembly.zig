@@ -1,5 +1,5 @@
 //! Proofs over inline assembly (decision 9). A barrier, an empty template whose output is tied to
-//! its input, copies its input, and sapo models it. Each other `asm` makes the proof fail where it
+//! its input, copies its input, and Sapo models it. Each other `asm` makes the proof fail where it
 //! reaches it.
 
 const builtin = @import("builtin");
@@ -13,7 +13,7 @@ fn kept(value: u32) u32 {
     );
 }
 
-/// The low 32 bits of the CPU's counter: an instruction sapo cannot model.
+/// The low 32 bits of the CPU's counter: an instruction Sapo cannot model.
 fn ticks() u32 {
     return switch (builtin.cpu.arch) {
         .x86_64 => ticks_x86_64(),

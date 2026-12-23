@@ -2,10 +2,10 @@
 
 Sapo proves properties of Zig 0.16 code for every input, up to the bounds of its loops. It is a
 bounded model checker for Zig, as [Kani](https://model-checking.github.io/kani/) is for Rust. A test
-runs the inputs that you write, and a fuzzer runs the inputs that it finds. sapo checks all the
+runs the inputs that you write, and a fuzzer runs the inputs that it finds. Sapo checks all the
 inputs at once. It compiles a proof to C with Zig's C backend, and
 [CBMC](https://github.com/diffblue/cbmc), the C Bounded Model Checker, turns the C into a formula
-for a SAT solver. When a check can fail, sapo prints the Zig line and the inputs that make it fail.
+for a SAT solver. When a check can fail, Sapo prints the Zig line and the inputs that make it fail.
 
 Each Zig safety check that a proof reaches is a property: a statement that CBMC proves for every
 input, or refutes with one input. An integer overflow, an index out of bounds, a null unwrap, an
@@ -13,7 +13,7 @@ input, or refutes with one input. An integer overflow, an index out of bounds, a
 needs no assertion to find a crash.
 
 The latest release is [v0.1.0](https://github.com/c4milo/sapo/releases/tag/v0.1.0). This README
-describes main, which holds features that came after it. sapo needs Zig 0.16.0 and CBMC, and was
+describes main, which holds features that came after it. Sapo needs Zig 0.16.0 and CBMC, and was
 written against CBMC 6.11.0. A commit that changes a verdict, a check name or the report marks its
 subject with `!`.
 
@@ -25,8 +25,8 @@ subject with `!`.
 - [More features](#more-features)
 - [What a proof does not cover](#what-a-proof-does-not-cover)
 - [Trusted base](#trusted-base)
-- [sapo, proof assistants and TLA+](#sapo-proof-assistants-and-tla)
-- [How sapo works](#how-sapo-works)
+- [Sapo, proof assistants and TLA+](#sapo-proof-assistants-and-tla)
+- [How Sapo works](#how-sapo-works)
 
 ## A first proof
 
@@ -99,17 +99,17 @@ fails at the `std.debug.assert`.
 
 1. Make sure that the build can run CBMC:
 
-   - On x86-64 Linux, arm64 Linux and arm64 macOS, sapo's build fetches CBMC 6.11.0, Kissat
+   - On x86-64 Linux, arm64 Linux and arm64 macOS, Sapo's build fetches CBMC 6.11.0, Kissat
      4.0.4 and Z3 5.5.0 the first time that it proves, when `PATH` holds no `cbmc`. The Linux
      programs need glibc 2.28 or newer, and the macOS programs need macOS 13.3 or newer.
    - On another machine, install CBMC from [its releases](https://github.com/diffblue/cbmc/releases)
      or from your package manager, and put `cbmc` on `PATH`. A proof that chooses
      `.solver = .kissat` also needs [Kissat](https://github.com/arminbiere/kissat) on `PATH`, and
      one that chooses `.solver = .z3` needs [Z3](https://github.com/Z3Prover/z3).
-   - A `cbmc` on `PATH` comes first. `cbmc --version` prints its version: sapo was written against
+   - A `cbmc` on `PATH` comes first. `cbmc --version` prints its version: Sapo was written against
      6.11.0.
-   - sapo reads the C with the `zig cc` of your build, so it needs no other C compiler.
-2. Add sapo to `build.zig.zon`:
+   - Sapo reads the C with the `zig cc` of your build, so it needs no other C compiler.
+2. Add Sapo to `build.zig.zon`:
 
    ```sh
    zig fetch --save=sapo git+https://github.com/c4milo/sapo#v0.1.0
@@ -117,7 +117,7 @@ fails at the `std.debug.assert`.
 
    The command writes the commit of the tag `v0.1.0`. To take a feature that came after it, name a
    commit of main in place of the tag. Then add `.lazy = true` to the entry that the command wrote,
-   so that Zig fetches sapo only for a build that asks for it:
+   so that Zig fetches Sapo only for a build that asks for it:
 
    <!-- not an excerpt: zig fetch writes the commit and the hash of this entry -->
    ```zig
@@ -145,8 +145,8 @@ fails at the `std.debug.assert`.
 
    /// `zig build verify`: the proofs of `src/codec_proofs.zig`, and the replay tests in that file.
    fn add_verify_step(b: *std.Build, codec: *std.Build.Module) void {
-       const verify = b.step("verify", "Prove the sapo proofs");
-       // Until Zig has fetched sapo, each call gives null: Zig fetches it and runs `build` again.
+       const verify = b.step("verify", "Prove the Sapo proofs");
+       // Until Zig has fetched Sapo, each call gives null: Zig fetches it and runs `build` again.
        const sapo = b.lazyImport(@This(), "sapo") orelse return;
        const dependency = b.lazyDependency("sapo", .{}) orelse return;
        // The proofs build `codec` for the architecture that CBMC models, and the replay tests build
@@ -161,7 +161,7 @@ fails at the `std.debug.assert`.
    ```
 
    Call `add_verify_step` from `build` after each other step, because the step returns early until
-   Zig has fetched sapo. Each build that calls the step asks for sapo, whatever step it runs.
+   Zig has fetched Sapo. Each build that calls the step asks for Sapo, whatever step it runs.
    Where `PATH` holds no `cbmc`, it also asks for the CBMC bundle. To fetch them only for the
    proofs, call `add_verify_step` only when an option of your build asks for it.
 
@@ -183,7 +183,7 @@ fails at the `std.debug.assert`.
 - The options of a proof are a public declaration named `<proof>_options`, of type
   `sapo.Options`, beside the proof. A proof that keeps each default needs no such declaration.
 
-A proof can pass with nothing checked: an `assume` that no input meets removes every input. sapo
+A proof can pass with nothing checked: an `assume` that no input meets removes every input. Sapo
 puts a reach check before each `sapo.assert`, so such a proof fails as
 [`VACUOUS`](docs/guide.md#vacuous-proofs). A reach check shows only that some input reaches the
 assert. To state which inputs the proof must reach, use `sapo.cover(condition, "message")`. The
@@ -202,12 +202,12 @@ proof that the function is correct, and a proof with `.should_fail` that finds t
 | Check an offset and a length from untrusted input | `offset + len <= total` overflows, or it wraps and accepts a range past the end | Compare the check with a reference in a wider type | [`bounds.zig`](examples/bounds.zig) |
 | Compute the size of a table before it reserves memory | `header + count * size` wraps to a small number | Compare the total with a total in a wider type | [`bounds.zig`](examples/bounds.zig) |
 | Align an address or an offset | `address + alignment - 1` overflows near the top of the address space | Assert each property that a caller relies on | [`align.zig`](examples/align.zig) |
-| Make an enum of a byte from outside the program | `@enumFromInt` of a number that no value has, or a cast of the bytes to a struct with an enum | Try each byte; sapo puts back the checks that Zig's C leaves out | [`enum_values.zig`](examples/enum_values.zig) |
+| Make an enum of a byte from outside the program | `@enumFromInt` of a number that no value has, or a cast of the bytes to a struct with an enum | Try each byte; Sapo puts back the checks that Zig's C leaves out | [`enum_values.zig`](examples/enum_values.zig) |
 | Parse a decimal number from text | A parser that wraps accepts "65536" as 0 | Compare with a reference in a wider type, and format each value, then parse it back | [`parse_integer.zig`](examples/parse_integer.zig) |
 | Encode and decode a varint (LEB128) | A lenient decoder accepts two forms of one value | Decode any bytes, encode the value again, and require the same bytes | [`varint.zig`](examples/varint.zig) |
 | Search sorted values | An off-by-one misses a value, or the loop does not end | Compare with a linear scan; `[unwind]` finds a loop that does not end | [`binary_search.zig`](examples/binary_search.zig) |
 | Queue items in a ring buffer | A push to a full ring writes over the oldest item | Run any sequence of operations on the ring and on a simple model | [`ring_buffer.zig`](examples/ring_buffer.zig) |
-| Compare two secrets in constant time | `=` in place of `\|=` compares the last byte alone | Compare with `std.mem.eql`; sapo proves the answer, not the time | [`constant_time.zig`](examples/constant_time.zig) |
+| Compare two secrets in constant time | `=` in place of `\|=` compares the last byte alone | Compare with `std.mem.eql`; Sapo proves the answer, not the time | [`constant_time.zig`](examples/constant_time.zig) |
 | Run the state machine of a protocol | A state accepts a message too early, so a peer skips the handshake | Feed any sequence of events, and keep ghost state beside the machine | [`state_machine.zig`](examples/state_machine.zig) |
 
 The [guide](docs/guide.md#patterns-of-proofs) shows the patterns of these proofs: a reference, a
@@ -221,7 +221,7 @@ and the most memory that CBMC held. Each failed check follows it, as
 proof with `.should_fail` prints `note` in place of `error`. A line ends with `, from the cache`
 when CBMC did not run, and the [cache](docs/guide.md#the-cache-of-results) gave the result. A line
 ends with `, at 12 object bits` when the proof ran out of
-[objects](docs/guide.md#object-bits) at 10 bits and sapo ran it again.
+[objects](docs/guide.md#object-bits) at 10 bits and Sapo ran it again.
 
 | Verdict | Meaning |
 | --- | --- |
@@ -230,13 +230,13 @@ ends with `, at 12 object bits` when the proof ran out of
 | `FAILED, as should_fail expects` | The proof sets `.should_fail`, and an input makes a check fail. |
 | `PROVED, but should_fail expects a failure` | The proof sets `.should_fail`, and no input makes a check fail. |
 | `VACUOUS` | No input makes a check fail, but no input reaches a `sapo.assert` of the proof, or the call of an automatic proof. Each such assert or call gives a line `[reach]`. |
-| `NOT DECIDED` | CBMC passed its time or memory limit, sapo could not read its result, or CBMC decided no check that fails and left one undecided. |
+| `NOT DECIDED` | CBMC passed its time or memory limit, Sapo could not read its result, or CBMC decided no check that fails and left one undecided. |
 
 | Exit status | Meaning |
 | --- | --- |
 | 0 | Each proof gives the result it expects. |
 | 1 | A proof does not give the result it expects. |
-| 2 | sapo cannot run. An argument, the C of the proofs, a refused stub, a `holds` that writes memory, or a program that does not start stops it. The report says how to install the program. |
+| 2 | Sapo cannot run. An argument, the C of the proofs, a refused stub, a `holds` that writes memory, or a program that does not start stops it. The report says how to install the program. |
 
 The guide lists each [check name](docs/guide.md#check-names). When a proof fails, its report ends
 with a test. The test runs the failure again in a native build, where a debugger can stop at Zig's
@@ -312,7 +312,7 @@ particular:
 - Inline assembly other than a barrier makes a proof fail where the proof reaches it.
 - `sapo.any` makes no value of an 80-bit float. Zig 0.16.0 has no check of a NaN in
   `@intFromFloat`, so no property fails where a NaN is converted ([Floats](docs/guide.md#floats)).
-- A proof runs on one thread. sapo does not check code that runs on several threads.
+- A proof runs on one thread. Sapo does not check code that runs on several threads.
 - A value that the `sapo_any` of its type does not make, or that its `sapo_invariant` refuses, is
   not checked.
 - An automatic proof gives each pointer and each slice memory of its own. A call whose arguments
@@ -332,14 +332,14 @@ report a failure that is not there. A proof trusts each one:
 - Zig 0.16.0's compiler, its C backend and its LLVM backend. The proof checks the C that the C
   backend writes, in Debug, with the safety checks that only the LLVM backend writes
   ([Values with no name](docs/guide.md#values-with-no-name)). A release build of your program comes
-  from another backend, often in another mode. So sapo trusts that the C and your build both have
+  from another backend, often in another mode. So Sapo trusts that the C and your build both have
   the behavior of the Zig.
 - `zig cc`, which runs the preprocessor on the C of each proof and of CBMC's library.
-- sapo's library and driver. They give each input, write a property at each check, and read
+- Sapo's library and driver. They give each input, write a property at each check, and read
   CBMC's result ([`docs/design.md`](docs/design.md) §1).
 - CBMC 6.11.0, with `goto-cc` and `goto-instrument`, and its solver. Its library models `sin`,
   `cos`, `exp`, `log` and the other functions that [Floats](docs/guide.md#floats) names by bounds
-  alone, and sapo models `tan` the same way. A check that reads the value of one can fail on
+  alone, and Sapo models `tan` the same way. A check that reads the value of one can fail on
   correct code, so run the replay test of such a failure.
 - The bundle that the build fetches when `PATH` holds no `cbmc`. `tools/cbmc_bundle.sh` builds it
   from pinned commits, and `build.zig.zon` pins it by its hash. Its CBMC has two changes that no
@@ -347,13 +347,13 @@ report a failure that is not there. A proof trusts each one:
   `tools/cbmc_9164.patch` how it checks a loop with an invariant that calls a function with a loop. A
   `cbmc` on `PATH` takes the place of the bundle's.
 - Your proof. Each `sapo.assume` removes inputs. Each `sapo.stub` replaces a function, and no proof
-  checks the replacement against the function, unless the stub is a contract's. sapo does not
+  checks the replacement against the function, unless the stub is a contract's. Sapo does not
   check that the clauses of a contract write no memory.
 
 A trusted program can be wrong. CBMC 6.11.0 misreads a digit after an octal escape, so a proof of
 `std.unicode.utf8ValidateSlice` failed on a check that holds. The driver now writes each such digit
 as an escape of its own ([`docs/design.md`](docs/design.md) §7). CBMC 6.11.0's `fmod` also gives
-0 for 7 and 3, so sapo gives `@rem` of a float an exact body of its own
+0 for 7 and 3, so Sapo gives `@rem` of a float an exact body of its own
 ([The remainder of a float](docs/guide.md#the-remainder-of-a-float)). A test pins each fact of the
 C that the driver reads (§3), and CI proves each example on three machines.
 
@@ -364,20 +364,20 @@ Three checks of your own lower what a verdict trusts:
 - Ask for [line coverage](docs/guide.md#line-coverage), and read each line that no input reaches.
 - Run the replay test of a failure. It runs the failure again in a native build, with no CBMC.
 
-## sapo, proof assistants and TLA+
+## Sapo, proof assistants and TLA+
 
-sapo, proof assistants and TLA+ check different things. A proof assistant, such as Lean, checks the
+Sapo, proof assistants and TLA+ check different things. A proof assistant, such as Lean, checks the
 proofs that you write in its language. TLA+ is a language for models of a design, and TLC is its
 model checker.
 
-| | sapo | A proof assistant, such as Lean | TLA+ |
+| | Sapo | A proof assistant, such as Lean | TLA+ |
 | --- | --- | --- | --- |
 | What it checks | Your Zig code, as Zig's C backend compiles it | Theorems about definitions that you write in its language | A model of a design |
 | Bounds | The `.unwind` of each loop, and the storage of each slice. A loop invariant removes the bound of its loop. | None: a theorem holds for every value | The sizes in the model's configuration, under TLC |
 | Your work | A proof, in Zig | Each definition, and each proof step by step | A specification, and a configuration for TLC |
 | What it gives | The inputs that make a check fail, such as an overflow, an assertion or a leak | A proof that a property holds for every value | An order of events that breaks an invariant |
 
-- sapo reads no model in another language. A proof is a Zig function that calls your code, and
+- Sapo reads no model in another language. A proof is a Zig function that calls your code, and
   CBMC checks the proof for each value of its inputs. A failure shows the Zig line and the inputs
   that cause it. A contract lets other proofs call its stub in place of the function, so they do
   not run the loops of the function.
@@ -387,14 +387,14 @@ model checker.
   the test requires the Zig to give the same values. The test checks the Zig at those values alone.
 - A TLA+ model states the steps of a design, such as a protocol between replicas. TLC checks each
   state that the steps reach. When an invariant fails, TLC gives the order of messages that breaks
-  it. TLC does not read the code. sapo runs a proof on one thread, so it does not check an order
+  it. TLC does not read the code. Sapo runs a proof on one thread, so it does not check an order
   of events between threads or hosts.
 
-Use them together: TLA+ for the design, a proof assistant for the core definitions, and sapo for
+Use them together: TLA+ for the design, a proof assistant for the core definitions, and Sapo for
 the code that runs.
 
-## How sapo works
+## How Sapo works
 
 [`docs/guide.md`](docs/guide.md) holds each feature in detail. [`docs/design.md`](docs/design.md)
-tells how sapo works, and [`docs/decisions.md`](docs/decisions.md) tells why. sapo is under the
+tells how Sapo works, and [`docs/decisions.md`](docs/decisions.md) tells why. Sapo is under the
 Apache License 2.0, in [`LICENSE`](LICENSE).

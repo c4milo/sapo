@@ -2,7 +2,7 @@
 //! proof (decision 21). For each invariant, the driver finds the loop in the C, the C names of
 //! the values that `holds` takes, the locals that the loop writes, and the memory of `.modifies`.
 //! It checks that `holds` writes only its own locals. It refuses an invariant that it cannot
-//! make into a contract, with a message, and sapo then stops with exit status 2.
+//! make into a contract, with a message, and Sapo then stops with exit status 2.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -200,7 +200,7 @@ const Builder = struct {
         builder.display_name = if (zig_function) |known| known.name else function_name;
         if (zig_function) |known| builder.zig_parameters = try known.parameter_names(builder.arena);
         const all = loops.of_function(builder.arena, builder.function) catch |failure| switch (failure) {
-            error.LoopShape => return builder.refuse("the loops of {s} have a shape in the C that sapo does not read", .{builder.display_name}),
+            error.LoopShape => return builder.refuse("the loops of {s} have a shape in the C that Sapo does not read", .{builder.display_name}),
             error.OutOfMemory => return error.OutOfMemory,
         };
         if (loop_index >= all.len) {
@@ -232,7 +232,7 @@ const Builder = struct {
         for (builder.zig_parameters, 0..) |parameter, position| {
             if (!std.mem.eql(u8, parameter, name)) continue;
             if (builder.zig_parameters.len != builder.c_parameters.len) {
-                return builder.refuse("the C of {s} drops a parameter of a type with no bits, so sapo cannot find {s}", .{ builder.display_name, name });
+                return builder.refuse("the C of {s} drops a parameter of a type with no bits, so Sapo cannot find {s}", .{ builder.display_name, name });
             }
             const c_parameter = builder.c_parameters[position];
             return .{ .c_name = c_parameter.name, .type_name = c_parameter.type_name, .kind = .parameter };
@@ -243,7 +243,7 @@ const Builder = struct {
             .constant => |local| .{ .c_name = local, .type_name = "", .kind = .constant },
             .missing => return builder.refuse("{s} is no parameter of {s}, and no var or const that it declares before the loop", .{ name, builder.display_name }),
             .ambiguous => return builder.refuse("{s} declares two values named {s} before the loop", .{ builder.display_name, name }),
-            .unsupported => return builder.refuse("sapo cannot read the C that keeps {s}", .{name}),
+            .unsupported => return builder.refuse("Sapo cannot read the C that keeps {s}", .{name}),
         };
         const variable = c_text.variable_named(builder.locals, place.c_name) orelse
             return builder.refuse("the C keeps {s} in {s}, which it does not declare", .{ name, place.c_name });

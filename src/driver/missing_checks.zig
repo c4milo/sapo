@@ -15,7 +15,7 @@
 //! A check whose statement this file does not find must not pass in silence. It becomes a check
 //! that fails, at its place in the C, or at the start of its function where the C lacks the place.
 //! A function of the C that the IR lacks gets one too. LLVM drops a function that no proof reaches,
-//! so a proof that reaches the check reaches code whose checks sapo does not know.
+//! so a proof that reaches the check reaches code whose checks Sapo does not know.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -165,7 +165,7 @@ const Placer = struct {
         placer.block_id_next = 0;
         const sites = try placer.functions.sites_of_c_name(placer.arena, name);
         if (sites == null and !is_of_backend(name)) {
-            try placer.put(placer.index, .after, .{ .condition = "0", .name = missing_checks, .message = "sapo cannot read the safety checks of this function" });
+            try placer.put(placer.index, .after, .{ .condition = "0", .name = missing_checks, .message = "Sapo cannot read the safety checks of this function" });
         }
         try placer.hold(sites orelse &.{});
         const parameters = try c_text.parameters(placer.arena, .{ .name = name, .definition = line, .lines = &.{} });
@@ -287,8 +287,8 @@ const Placer = struct {
     fn fail_the_rest(placer: *Placer) Allocator.Error!void {
         for (placer.sites.items) |*site| {
             const check: Check = switch (site.legal) {
-                .names => .{ .condition = "0", .name = invalid_enum_value, .message = "sapo cannot check that a value here is one that the enum names" },
-                .errors => .{ .condition = "0", .name = invalid_error_code, .message = "sapo cannot check that an error here is one of its set" },
+                .names => .{ .condition = "0", .name = invalid_enum_value, .message = "Sapo cannot check that a value here is one that the enum names" },
+                .errors => .{ .condition = "0", .name = invalid_error_code, .message = "Sapo cannot check that an error here is one of its set" },
             };
             for (try site.unchecked_lines(placer.arena)) |line| try placer.put(line, .after, check);
         }

@@ -178,7 +178,7 @@ test "manifest writes a line for each proof of each set, and skipped one for eac
         comptime manifest(Proofs, "proofs"),
     );
     const no_shapes_reason = @import("sapo_automatic_instance.zig").no_shapes_reason;
-    const skips = "automatic_call\tsapo makes no argument of type *const fn () void\nautomatic_zeros\t" ++ no_shapes_reason ++ "\n";
+    const skips = "automatic_call\tSapo makes no argument of type *const fn () void\nautomatic_zeros\t" ++ no_shapes_reason ++ "\n";
     try testing.expectEqualStrings(skips ++ skips, comptime skipped(Proofs));
     try testing.expectEqual(2, (comptime sets(Proofs)).len);
 }

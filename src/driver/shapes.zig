@@ -1,7 +1,7 @@
 //! `sapo shapes`: the step of a proof build that reads the parameters of the generic functions of
-//! each automatic set's module from its source, and writes them as the Zig file that sapo's
+//! each automatic set's module from its source, and writes them as the Zig file that Sapo's
 //! library imports as `sapo_shapes` (decision 34). Zig 0.16's `@typeInfo` gives no type to a
-//! parameter that depends on a `comptime` parameter, so sapo reads the shape of its type here.
+//! parameter that depends on a `comptime` parameter, so Sapo reads the shape of its type here.
 
 const std = @import("std");
 const Io = std.Io;

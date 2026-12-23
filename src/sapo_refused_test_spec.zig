@@ -1,4 +1,4 @@
-//! Proof files whose spec of a contract sapo refuses (decisions 22 and 56). `zig build test`
+//! Proof files whose spec of a contract Sapo refuses (decisions 22 and 56). `zig build test`
 //! compiles each case through `src/sapo_refused_test.zig`, and expects the error that `build.zig`
 //! names.
 

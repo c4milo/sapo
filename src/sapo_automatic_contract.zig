@@ -36,7 +36,7 @@ pub inline fn assume_requires(comptime checked: sapo.ContractCheck, comptime F: 
 }
 
 /// Calls the function of `Call` with `arguments` between the two steps of `checked`, and gives its
-/// result. The proof calls the function itself, so that its trace holds no call of sapo's own
+/// result. The proof calls the function itself, so that its trace holds no call of Sapo's own
 /// between the marker and the function.
 pub inline fn call(comptime checked: sapo.ContractCheck, comptime Call: type, arguments: std.meta.ArgsTuple(Call.F)) Result(Call.F) {
     const Arguments = std.meta.ArgsTuple(Call.F);

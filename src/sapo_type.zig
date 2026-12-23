@@ -1,7 +1,7 @@
-//! The declarations that a type makes for sapo (decision 32). `sapo_any` makes the values of the
+//! The declarations that a type makes for Sapo (decision 32). `sapo_any` makes the values of the
 //! type, and `sapo_invariant` states the rule that each value of the type keeps. `sapo.any` calls
 //! the first and assumes the second. An automatic proof checks the rule of each value that a call
-//! can change. Each one is `pub`, since Zig gives sapo no private declaration of another file.
+//! can change. Each one is `pub`, since Zig gives Sapo no private declaration of another file.
 
 const std = @import("std");
 const sapo = @import("sapo.zig");
