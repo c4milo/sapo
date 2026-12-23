@@ -6,6 +6,7 @@ const Allocator = std.mem.Allocator;
 const json = @import("cbmc_json.zig");
 const cbmc = @import("cbmc.zig");
 const checks = @import("checks.zig");
+const rewrite_nondet = @import("rewrite_nondet.zig");
 const Step = cbmc.Step;
 
 /// The steps of a trace. A hidden call or return stays: CBMC shows the call of its `memset` and
@@ -16,9 +17,31 @@ pub fn parse(arena: Allocator, trace: json.Value) Allocator.Error![]const Step {
     for (trace.array) |entry| {
         if (entry != .object) continue;
         if (cbmc.bool_of(entry, "hidden") and !is_call_or_return(entry)) continue;
-        if (parse_step(entry)) |step| try steps.append(arena, step);
+        const step = parse_step(entry) orelse continue;
+        if (!try append_filled(arena, &steps, entry, step)) try steps.append(arena, step);
     }
     return steps.items;
+}
+
+/// Appends the values of a fill (decision 67), when `step` gives them, and tells whether it does.
+/// CBMC gives the array of a fill as one assignment. Each element becomes the value that a nondet
+/// function of the element's type returned, in order, as a fill with a loop gives them. So the
+/// inputs of the report and the values of a replay read both kinds of fills the same way.
+fn append_filled(arena: Allocator, steps: *std.ArrayList(Step), entry: json.Value, step: Step) Allocator.Error!bool {
+    if (step.kind != .assignment or !std.mem.eql(u8, step.lhs, rewrite_nondet.filled_name)) return false;
+    if (!std.mem.startsWith(u8, step.function, rewrite_nondet.fill_prefix)) return false;
+    const type_name = step.function[rewrite_nondet.fill_prefix.len..];
+    const elements = (entry.get("value") orelse return false).get("elements") orelse return false;
+    if (elements != .array) return false;
+    const lhs = try std.mem.concat(arena, u8, &.{ rewrite_nondet.value_prefix, type_name });
+    try steps.ensureUnusedCapacity(arena, elements.array.len);
+    for (elements.array) |element| {
+        var value = step;
+        value.lhs = lhs;
+        set_value(&value, element.get("value") orelse .null);
+        steps.appendAssumeCapacity(value);
+    }
+    return true;
 }
 
 fn is_call_or_return(entry: json.Value) bool {
@@ -67,10 +90,14 @@ fn parse_call(entry: json.Value, step: Step, kind: Step.Kind) ?Step {
 fn parse_assignment(entry: json.Value, step: Step) ?Step {
     var assignment = with_kind(step, .assignment);
     assignment.lhs = cbmc.string_of(entry, "lhs") orelse return null;
-    const value = entry.get("value") orelse return null;
-    assignment.value = cbmc.string_of(value, "data") orelse "";
-    assignment.binary = cbmc.string_of(value, "binary") orelse "";
+    set_value(&assignment, entry.get("value") orelse return null);
     return assignment;
+}
+
+/// Gives `step` the value that CBMC writes, with no bits when CBMC gives none.
+fn set_value(step: *Step, value: json.Value) void {
+    step.value = cbmc.string_of(value, "data") orelse "";
+    step.binary = cbmc.string_of(value, "binary") orelse "";
 }
 
 fn with_kind(step: Step, kind: Step.Kind) Step {
@@ -82,6 +109,27 @@ fn with_kind(step: Step, kind: Step.Kind) Step {
 // Tests.
 
 const testing = std.testing;
+
+test "parse gives each element of a fill as the value of a nondet function of its type" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const place = "\"sourceLocation\": {\"file\": \"p.c\", \"function\": \"sapo_nondet_fill_i16\", \"line\": \"9\"}";
+    const array = "\"value\": {\"name\": \"array\", \"elements\": [{\"index\": 0, \"value\": {\"binary\": \"0000000000000111\", \"data\": \"7\"}}, " ++
+        "{\"index\": 1, \"value\": {\"binary\": \"1111111111111111\", \"data\": \"-1\"}}]}";
+    const text = "[{\"hidden\": false, \"stepType\": \"assignment\", \"lhs\": \"sapo_filled\", " ++ array ++ ", " ++ place ++ "}, " ++
+        "{\"hidden\": false, \"stepType\": \"assignment\", \"lhs\": \"storage\", " ++ array ++ ", " ++ place ++ "}, " ++
+        "{\"hidden\": false, \"stepType\": \"assignment\", \"lhs\": \"sapo_filled\", " ++ array ++ ", " ++
+        "\"sourceLocation\": {\"file\": \"p.c\", \"function\": \"p_other__4\", \"line\": \"9\"}}]";
+    const steps = try parse(arena, try json.parse(arena, text, .{}));
+    try testing.expectEqual(4, steps.len);
+    for (steps[0..2]) |step| try testing.expectEqualStrings("goto_symex$$return_value$$sapo_nondet_i16", step.lhs);
+    try testing.expectEqualStrings("7", steps[0].value);
+    try testing.expectEqualStrings("1111111111111111", steps[1].binary);
+    try testing.expectEqualStrings("storage", steps[2].lhs);
+    // A local of the code under proof can have the same name.
+    try testing.expectEqualStrings("sapo_filled", steps[3].lhs);
+}
 
 test "parse keeps each call and return, hidden or not, and leaves out CBMC's own functions, the body that DFCC wraps and the failure of a reach check" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);

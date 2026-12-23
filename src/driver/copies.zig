@@ -177,7 +177,7 @@ const check_macros = [_][]const u8{
         "__CPROVER_POINTER_OFFSET(source) + (len) * (size) <= __CPROVER_POINTER_OFFSET(target), \"" ++ region_check ++ "|\" place \"|memcpy src/dst overlap\")",
 };
 /// CBMC's class of the checks that a call of its `memcpy` makes.
-const region_check = "precondition_instance";
+pub const region_check = "precondition_instance";
 
 /// Whether `function` is a C function that copies the items of a slice.
 pub fn is_copy(function: []const u8) bool {

@@ -18,6 +18,7 @@ The [README](../README.md) holds a first proof, the install, and what a proof do
 - [Pointers with a sentinel](#pointers-with-a-sentinel)
 - [Floats](#floats)
 - [Vectors](#vectors)
+- [Long inputs](#long-inputs)
 - [Text that a writer formats](#text-that-a-writer-formats)
 - [Stubs and contracts](#stubs-and-contracts)
 - [Contracts in a set](#contracts-in-a-set)
@@ -935,9 +936,9 @@ examples/remainder.zig:26:16: note: [assert] the wrapped angle is less than 360
 
 ## Vectors
 
-sapo's fills of an input run each pass, whatever `.unwind` says: `any_slice`,
+sapo's fills of an input run in full, whatever `.unwind` says: `any_slice`,
 `any_sentinel_slice`, `any_new_slice`, `any_new_sentinel_slice`, and `any` of an array or a vector
-(decision 53). So `.unwind` bounds the loops of the code under proof alone. Zig's C backend writes
+(decisions 53 and 67). So `.unwind` bounds the loops of the code under proof alone. Zig's C backend writes
 each operation on a `@Vector` as a loop over its lanes, so a proof that reaches one sets `.unwind`
 to the count of lanes plus one. A scan of 128 bytes in chunks of 16 needs 17
 ([`examples/vector.zig`](../examples/vector.zig)):
@@ -987,7 +988,56 @@ pub const proof_line_len_finds_the_first_end_options: sapo.Options = .{ .unwind 
 - An assert over each byte before an index needs a loop with a pass for each byte. An assert at
   any place, `sapo.any(usize)` with an `assume` that it is before the index, covers each place
   with no loop.
-- A fill of more than 4,096 elements fails at `[unwind]`.
+- A fill of integers of 8, 16, 32 or 64 bits takes a storage of any length. A fill of another type,
+  such as a `bool`, an enum or a struct, runs a pass for each element, and fails at `[unwind]` past
+  4,096 of them.
+
+## Long inputs
+
+`any_slice` gives each byte of its storage any value in one step (decision 67). So the length of the
+input adds little to a proof whose loops have invariants. This reader takes a packet of up to 10,000
+bytes, and each record of it has a tag, a length in two bytes, and its content
+([`examples/long_input.zig`](../examples/long_input.zig)):
+
+```zig
+/// The bytes of content of the records with `tag`.
+fn content_len_of(packet: []const u8, tag: u8) error{Truncated}!usize {
+    var reader: Reader = .{ .packet = packet };
+    var len: usize = 0;
+    while (try reader.next()) |record| {
+        if (record.tag == tag) len += record.content.len;
+    }
+    return len;
+}
+```
+
+```zig
+/// The read of any packet of up to 10,000 bytes stays inside it, and ends.
+pub const proof_content_len_of_any_packet_options: sapo.Options = .{ .loop_invariants = &.{
+    sapo.loop_invariant(content_len_of, read_holds, .{ .values = &.{ "reader", "len", "packet" }, .decreases = bytes_left }),
+} };
+pub fn proof_content_len_of_any_packet() void {
+    var storage: [packet_len_max]u8 = undefined;
+    const packet = sapo.any_slice(u8, &storage);
+    const len = content_len_of(packet, sapo.any(u8)) catch return;
+    sapo.assert(len <= packet.len, "the content is inside the packet");
+}
+```
+
+- The proof takes 9.3 s and 292 MiB.
+- A proof over 4,096 free bytes that reads one of them takes 2.4 s and 89 MiB. With a pass for each
+  byte, it took 29.5 s and 1,873 MiB.
+- The parser of [The search for a byte](#the-search-for-a-byte) proves for each payload of up to 10,000
+  bytes in 29 s and 548 MiB.
+- The one step serves integers of 8, 16, 32 and 64 bits, signed or not, since each value of their bits
+  is legal. Each other type keeps a pass for each element.
+- The memory of a loop's passes grows with the square of the length, because CBMC keeps a version of
+  the storage for each write. So a long storage of structs still costs much. Give the proof the bytes
+  of the input, and let the code make the structs.
+- A fill of a part of an array takes more memory than a fill of the whole array, and it grows with the
+  square of the length. `any_sentinel_slice` and `any_new_sentinel_slice` leave out the last element, so
+  each one is such a fill. The proof above takes 6.4 s and 207 MiB with `any_sentinel_slice`.
+- A loop of the code with no invariant still runs a pass for each byte.
 
 ## Text that a writer formats
 
@@ -2317,7 +2367,7 @@ the type that holds it.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `.unwind` | none: CBMC unrolls each loop until it ends | The most passes of each loop of the code under proof. A loop that can run more fails at `[unwind]`. sapo's fills run each pass (see [Vectors](#vectors)). |
+| `.unwind` | none: CBMC unrolls each loop until it ends | The most passes of each loop of the code under proof. A loop that can run more fails at `[unwind]`. sapo's fills run in full (see [Vectors](#vectors)). |
 | `.should_fail` | `false` | The proof must fail. It then prints `note` in place of `error`. |
 | `.reach_checks` | `true` | Whether a `sapo.assert` that no input reaches makes the proof fail as `VACUOUS`. |
 | `.paths` | `false` | Whether CBMC checks each path apart, with `--paths lifo`. See [Text that a writer formats](#text-that-a-writer-formats). |
@@ -2361,7 +2411,8 @@ the type that holds it.
 - A loop runs at most `.unwind` passes, and a proof with a longer loop fails at that loop. With no
   `.unwind`, CBMC unrolls each loop until it ends, and a loop whose count depends on an input does
   not end. A loop invariant removes the bound of its loop. sapo's fills of an input run up to 4,096
-  passes, whatever `.unwind` says (decision 53).
+  passes, whatever `.unwind` says (decision 53). A fill of integers of 8, 16, 32 or 64 bits has no
+  passes (see [Long inputs](#long-inputs)).
 - sapo stops CBMC after 600 s on one proof by default, and reports NOT DECIDED.
   `.timeout_seconds` of `add_proofs` sets another limit.
 - By default, a run of CBMC holds at most 4096 MiB. The runs of all of sapo's builds of one user

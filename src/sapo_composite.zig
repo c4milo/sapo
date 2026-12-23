@@ -148,8 +148,29 @@ pub inline fn any_vector(comptime T: type) T {
 /// Gives each element of `storage` any value. It is a function and not inline, so the driver finds
 /// its loop by its name and gives the loop a bound of its own: a fill runs each pass, whatever
 /// `.unwind` says (decision 53).
+///
+/// In a proof, an integer of 8, 16, 32 or 64 bits takes no loop: each value of its bits is legal, so
+/// one write gives all of them (decision 67). CBMC keeps a version of the storage for each write, so
+/// a loop costs the square of the length. The driver writes the body of the function that is named
+/// for the type, as `sapo_nondet_fill_i16`.
 pub fn fill(comptime T: type, storage: []T) void {
+    if (comptime fills_in_one_step(T)) {
+        const info = @typeInfo(T).int;
+        const name = "sapo_nondet_fill_" ++ @typeName(@Int(info.signedness, info.bits));
+        const call = @extern(*const fn ([*]T, usize) callconv(.c) void, .{ .name = name });
+        return call(storage.ptr, storage.len);
+    }
     for (storage) |*element| element.* = sapo.any(T);
+}
+
+/// Whether each value of the bits that hold a `T` is a value of `T`. A replay takes one value for
+/// each element, so it runs the loop.
+fn fills_in_one_step(comptime T: type) bool {
+    if (!proof_build or @typeInfo(T) != .int) return false;
+    return switch (@typeInfo(T).int.bits) {
+        8, 16, 32, 64 => true,
+        else => false,
+    };
 }
 
 /// Null, or any value of the payload.

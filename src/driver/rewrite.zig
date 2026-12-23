@@ -76,7 +76,7 @@ pub fn rewrite(arena: Allocator, locator: *Locator, c_text: []const u8, out_path
     while (input.next()) |line| : (rewriter.line_index += 1) try rewriter.rewrite_line(line);
     if (rewriter.undefined) |*program| try rewriter.writer.text.appendSlice(arena, try undefined_program.bodies(arena, program));
     if (options.copies) |*types| try rewriter.writer.text.appendSlice(arena, try types.bodies(arena));
-    try rewriter.writer.text.appendSlice(arena, try std.mem.concat(arena, u8, &.{ prelude, try rewrite_nondet.bodies(arena, c_text, prelude) }));
+    try rewriter.writer.text.appendSlice(arena, try std.mem.concat(arena, u8, &.{ prelude, try rewrite_nondet.bodies(arena, c_text, prelude, options.undefined_reads) }));
     rewriter.output.text = rewriter.writer.text.items;
     return rewriter.output;
 }

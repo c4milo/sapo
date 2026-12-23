@@ -13,7 +13,7 @@ const manifest = @import("manifest.zig");
 pub const values_per_line = 8;
 
 /// The variable CBMC assigns the return value of a `sapo_nondet_` function to.
-const value_prefix = "goto_symex$$return_value$$sapo_nondet_";
+const value_prefix = @import("rewrite_nondet.zig").value_prefix;
 
 /// Whether a native run can give the failure again: a Zig safety check, an assert and the check of
 /// the rule of a type after a call can. CBMC's own checks, such as a pointer check or an unwinding

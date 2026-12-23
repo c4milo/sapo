@@ -79,7 +79,7 @@ const Reader = struct {
     /// The prefix of the C name of each nondet function.
     const function_prefix = "sapo_nondet_";
     /// The variable that CBMC assigns the value of a nondet function to.
-    const value_prefix = "goto_symex$$return_value$$sapo_nondet_";
+    const value_prefix = @import("rewrite_nondet.zig").value_prefix;
 
     fn read(reader: *Reader, arena: Allocator, step: cbmc.Step) !void {
         reader.stack.follow(step);

@@ -308,6 +308,10 @@ each one. A Zig update must check each fact again.
   <name>(void);`, as `zig_extern uint8_t sapo_nondet_u7(void);`. A call of it is `t<n> =
   <name>();`. The test of `rewrite_nondet.zig` pins the line that the driver reads, and the proofs
   of `examples/inputs.zig` fail at `[no-body]` without its bodies.
+- An extern function that takes a pointer and a length has the line `zig_extern void
+  sapo_nondet_fill_i16(int16_t *a0, uintptr_t a1);`. A pointer to bytes has `zig_nonstring` after its
+  name: `uint8_t *a0 zig_nonstring`. A test of `rewrite_nondet.zig` pins both lines, and the proofs
+  of `examples/long_input.zig` fail at `[no-body]` without its bodies.
 - A function that `@extern` declares, with no parameters and no result, has the line `zig_extern
   void <name>(void);`, as `zig_extern void sapo_input_end(void);`. A test of `rewrite_nondet.zig`
   pins it, and the proofs of `examples/composite.zig` fail at `[no-body]` without its bodies.
@@ -513,8 +517,14 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   loop of the remainder's bodies and one more, so `n` does not cut them (decision 45). The set also
   gives each loop of a C function of `fill`, in `sapo_composite.zig` and in
   `sapo_automatic_value.zig`, a bound of 4,097. CBMC
-  numbers the loops of a function from 0, so `fills.zig` names them `<function>.<index>`. Each fill
-  of sapo's then runs up to 4,096 passes, whatever `n` is (decision 53).
+  numbers the loops of a function from 0, so `fills.zig` names them `<function>.<index>`. Each such
+  loop then runs up to 4,096 passes, whatever `n` is (decision 53).
+- A fill of integers of 8, 16, 32 or 64 bits has no loop (decision 67). `fill` calls an extern
+  function named for the type, such as `sapo_nondet_fill_u8`, and `rewrite_nondet.zig` writes its
+  body. The body checks that the storage is writeable. It then declares the array `sapo_filled` with no
+  value, and copies it over the storage with `__CPROVER_array_replace`. The trace gives that array as
+  one assignment. `cbmc_trace.zig` splits it into one value for each element, in order, so the report
+  and the replay read it as they read the values of a loop.
 - With `.copy_len_max = n`, each `if (t1.len != 0) memcpy(...)` and `memmove` of the C gets a piece
   before it, under the macro `SAPO_COPY` (`copies.zig`, decision 65). The macro is empty unless the
   proof defines `SAPO_COPY_LEN_MAX`, so one C serves each proof of the file.

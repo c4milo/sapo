@@ -3186,6 +3186,8 @@ at `.unwind = 16` in 2.06 s. With the loops kept, it proves at `.unwind = 17` in
   such bound, since CBMC then unrolls each loop until it ends.
 - A fill of more than 4,096 elements fails at `[unwind]`. So does a fill whose storage has a
   length that the proof sets at run time, after 4,096 passes.
+- Decision 67 gives a fill of integers of 8, 16, 32 or 64 bits no loop, so this bound is for the other
+  types alone.
 
 ### What the build does
 
@@ -4213,10 +4215,84 @@ What it leaves out:
 - The proof that a second walk of the pairs stays inside a packet that the parse took, for each
   length. The walk trusts the parse, and an invariant of one loop cannot state what the other loop
   saw. For 16 bytes, it takes 134 s today.
-- Packets of more than 2,048 bytes. A free array of 10,000 bytes passes 4 GiB in the trial. The
-  cause is sapo's own fill of the array: it writes each element in a pass of its own, and CBMC's memory
-  grows with the square of the length.
+- Packets of more than 2,048 bytes. A free array of 10,000 bytes passed 4 GiB in the trial. The
+  cause was sapo's own fill of the array, which wrote each element in a pass of its own. Decision 67
+  fills it in one step.
 - An invariant of a loop that holds a vector operation, such as the loop of `findScalarPos`. CBMC
   refuses it, since the operation is a loop over its lanes in the C. A trial unwound those loops first,
   with `goto-instrument`. The search was then PROVED for 64 bytes in 134 s, and had no result for 256
   bytes in 600 s. So it helps the contract little, and the check from a fixed start helps more.
+
+## 67. A fill of integers in one step (2026-12-23)
+
+**Ruled** on 2026-12-23. The owner took each proposed answer: integers of 8, 16, 32 and 64 bits are
+filled in one step, the report stays as it is, and the bound of 4,096 stays for the loop alone. Built on
+2026-12-23, as "What the build does" at the end of this entry says.
+
+Decision 65 left one case out: a proof over a long free array passed 4 GiB. Postgres takes a
+startup packet of up to 10,000 bytes, and the longest that a proof of the trial held was 2,048.
+
+The cause is sapo's own fill (decision 53). `sapo.any_slice` writes each element of its storage in a
+pass of its own. CBMC keeps a version of the array for each write, so its memory grows with the
+square of the length. The code under proof has no part in this. These proofs read one byte of the
+slice, on x86-64 Linux:
+
+| free bytes | seconds | MiB |
+|---|---|---|
+| 512 | 1.9 | 82 |
+| 2,048 | 9.3 | 562 |
+| 4,096 | 29.5 | 1,873 |
+
+A trial changed the fill in sapo's C by hand, to one `__CPROVER_havoc_slice` over the storage. The
+same properties hold and fail:
+
+| proof over 4,096 free bytes | each byte | in one step |
+|---|---|---|
+| one read | 46.1 s, 1,903 MiB | 0.9 s, 82 MiB |
+| a loop to the first zero byte, by an invariant | 34.2 s, 2,028 MiB | 4.5 s, 194 MiB |
+
+In plain C, one step over 10,000 bytes takes 1.5 s and 154 MiB, and over 65,536 bytes 9.7 s and 1,083 MiB.
+
+The questions:
+
+1. The fill. Proposed: the driver gives a fill of integers of 8, 16, 32 or 64 bits one step in place of
+   its loop, since each value of their bits is legal. Each other element type keeps the loop of
+   decision 53: a `bool`, an enum or a struct has values that are not legal, so each element needs
+   its own assumption. The alternatives:
+   - Leave the fill, and state in the guide that a long input costs the square of its length.
+   - Give each element type one step, and then assume the legal values of each element in a loop.
+     The loop only reads, so it can cost less than today. The trial did not measure it.
+2. The report. Proposed: it stays as it is. The trace of a failure holds the whole array at that step,
+   so the driver splits it into elements for the inputs and for the replay.
+3. The bound of 4,096 elements of decision 53. Proposed: it stays for the loop alone. A fill in one step
+   has no passes, so it takes a storage of any length.
+
+What it leaves out:
+
+- The solver's work on a long array. A proof whose code reads many places of the array still pays
+  for each read.
+- A fill of a part of an array, such as that of `any_sentinel_slice`. CBMC replaces the part inside the
+  whole, and its memory still grows with the square of the length. A proof that reads one byte of 4,096
+  takes 6.4 s and 207 MiB with it.
+
+### What the build does
+
+- `fill` of `sapo_composite.zig` calls an extern function named for the type, such as
+  `sapo_nondet_fill_i16`. `rewrite_nondet.zig` writes its body. The body checks that the storage is
+  writeable, drops the followed undefined byte from it (decision 58), and copies an array with no
+  value over it with `__CPROVER_array_replace`.
+- The trial used `__CPROVER_havoc_slice`. The trace then holds the values in a variable of CBMC's own,
+  whose name can change with a release. The array of the body has a name that sapo gives.
+  `__CPROVER_array_copy` is no choice: it writes past the end of a shorter array.
+- `cbmc_trace.zig` splits the array into one value for each element, so the report and the replay read
+  both kinds of fills the same way. A replay of an earlier version still runs.
+- A fill of memory that the proof may not write fails at `[precondition_instance]`, at the line of the
+  call in the proof. With the loop, each write failed at `[pointer]`.
+- `examples/long_input.zig` proves a reader of records over any packet of up to 10,000 bytes, with a
+  loop that ends, in 9.3 s and 292 MiB. Its cover shows that the last byte can have any value. Another
+  proof gives a digit to each nibble of an array of `u4`, whose fill keeps the loop.
+- The proof over 4,096 free bytes that reads one of them takes 2.4 s and 89 MiB, where it took 29.5 s and
+  1,873 MiB. The parser of `examples/std_contracts_messages.zig`, which reads pairs of strings that end
+  with a zero, is PROVED for each payload of up to 10,000 bytes, in 29 s and 548 MiB.
+- A slip in the fill is caught: 10 mutations of the driver by its unit tests, and 6 of the fill itself
+  by the proofs of `examples/long_input.zig` and `examples/undefined.zig`.
