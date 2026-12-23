@@ -10,24 +10,24 @@
             .lazy = true,
         },
         // CBMC 6.11.0, Kissat 4.0.4 and Z3 5.5.0 for x86_64-linux, which tools/cbmc_bundle.sh
-        // built with one change to CBMC (decisions 23, 60 and 64).
+        // built with two changes to CBMC (decisions 23, 60, 64 and 66).
         .cbmc_x86_64_linux = .{
-            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0-x86_64-linux.tar.xz",
-            .hash = "N-V-__8AAEUsLANCR2yQgvTFb-iQdHDR14KzXX_EIeEmwHFP",
+            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-sapo2-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-sapo2-kissat-4.0.4-z3-5.5.0-x86_64-linux.tar.xz",
+            .hash = "N-V-__8AAKsvLAMrfdas60VHeypfFM7Yb_96M4xd9G4Wjml1",
             .lazy = true,
         },
         // CBMC 6.11.0, Kissat 4.0.4 and Z3 5.5.0 for aarch64-linux, which tools/cbmc_bundle.sh
-        // built with one change to CBMC (decisions 23, 60 and 64).
+        // built with two changes to CBMC (decisions 23, 60, 64 and 66).
         .cbmc_aarch64_linux = .{
-            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0-aarch64-linux.tar.xz",
-            .hash = "N-V-__8AALYKBQNRNVN7Y9BXzuGRpyvz-CN50dSk-oAoI2Yf",
+            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-sapo2-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-sapo2-kissat-4.0.4-z3-5.5.0-aarch64-linux.tar.xz",
+            .hash = "N-V-__8AAAwOBQNJsSItnpchPfGOWhh1CRt5QFY-DOk0ry40",
             .lazy = true,
         },
         // CBMC 6.11.0, Kissat 4.0.4 and Z3 5.5.0 for aarch64-macos, which tools/cbmc_bundle.sh
-        // built with one change to CBMC (decisions 23, 60 and 64).
+        // built with two changes to CBMC (decisions 23, 60, 64 and 66).
         .cbmc_aarch64_macos = .{
-            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0-aarch64-macos.tar.xz",
-            .hash = "N-V-__8AAIa0FAOP8BzlUekPZJBLakrkG7zWrFVFTvMedU82",
+            .url = "https://github.com/c4milo/sapo/releases/download/bundle-cbmc-6.11.0-sapo2-kissat-4.0.4-z3-5.5.0/cbmc-6.11.0-sapo2-kissat-4.0.4-z3-5.5.0-aarch64-macos.tar.xz",
+            .hash = "N-V-__8AAAy1FAMTY548ahfyFqV5nr6ZLExQh1dSQztWSvnZ",
             .lazy = true,
         },
         .stdx = .{

@@ -498,7 +498,8 @@ it. CBMC has no release for macOS, and its releases for Linux are Debian package
 proof took more steps than `zig fetch`.
 
 Decision 60 adds Z3 to each bundle, and its version to the name of the bundle and of the release.
-Decision 64 gives CBMC a change, and adds `sapo1` to the name.
+Decision 64 gives CBMC a change, and adds `sapo1` to the name. Decision 66 gives it a second one, and
+the name then has `sapo2`.
 
 The owner made four rulings, through the question prompt:
 
@@ -4290,6 +4291,8 @@ What the build does:
   bundle before fails it, and one with the patch passes. The script then writes the archive.
 - `goto-instrument` reads the C of CBMC's library with a `gcc` from PATH. The check gives it one that
   runs the compiler of the builds.
+- `tools/bundle_check` proves `count_whole`, whose loop has an invariant and calls a function that holds
+  a loop with none. The CBMC of the bundle before fails that proof.
 
 ## 67. A fill of integers in one step (2026-12-23)
 
