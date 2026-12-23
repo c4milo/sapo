@@ -211,7 +211,7 @@ pub const feature_examples = [_]CheckedExample{
     // A proof that allocates reaches the builtins of zig.h for an address (decision 27). A copy
     // between two objects passes Zig's check of an overlap, and one inside an object fails it
     // (decision 28).
-    .{ .file = "examples/memory.zig", .proofs = 7, .failures = &.{"examples/memory.zig:71:35: note: [memcpy_alias] @memcpy arguments alias\n"} },
+    .{ .file = "examples/memory.zig", .proofs = 8, .failures = &.{"examples/memory.zig:71:35: note: [memcpy_alias] @memcpy arguments alias\n"} },
     // A check of sapo.allocator and each of its inputs take the caller's line (decision 26).
     // A proof that never allocates reaches no assert of sapo.allocator, and proves (decision 38).
     .{ .file = "examples/allocator.zig", .proofs = 8, .failures = &.{

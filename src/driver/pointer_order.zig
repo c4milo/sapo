@@ -34,6 +34,19 @@ pub fn rewrite(arena: Allocator, statement: []const u8, pointers: []const []cons
     });
 }
 
+/// The name of the local that `statement` declares as a pointer to a function, or as a pointer to
+/// such pointers, as `t8` for `uint32_t (**t8)(uint32_t);`. C writes the name inside the type there,
+/// so `c_text.local_of_line` reads no local. A copy of a slice of function pointers compares two.
+pub fn function_pointer(statement: []const u8) ?[]const u8 {
+    if (!std.mem.endsWith(u8, statement, ");")) return null;
+    const start = std.mem.indexOf(u8, statement, " (*") orelse return null;
+    const end = std.mem.indexOfPos(u8, statement, start, ")(") orelse return null;
+    if (std.mem.indexOfScalar(u8, statement[0..start], '=') != null) return null;
+    const declarator = statement[start + " (*".len .. end];
+    const name = declarator[if (std.mem.lastIndexOfScalar(u8, declarator, '*')) |last| last + 1 else 0..];
+    return if (c_text.is_local_name(name)) name else null;
+}
+
 const Comparison = struct {
     target: []const u8,
     left: []const u8,
@@ -112,6 +125,16 @@ fn operand(arena: Allocator, text: []const u8) Allocator.Error![]const u8 {
 }
 
 const testing = std.testing;
+
+test "function_pointer reads the name inside the type of a pointer to a function" {
+    try testing.expectEqualStrings("t8", function_pointer("uint32_t (**t8)(uint32_t);").?);
+    try testing.expectEqualStrings("t12", function_pointer("uint32_t (*const *t12)(uint32_t, uint8_t *);").?);
+    try testing.expectEqualStrings("t17", function_pointer("void (*t17)(void);").?);
+    // A call through a pointer, a call of a function, a cast and another name declare no local.
+    for ([_][]const u8{ "t9 = (*t17)(t4);", "(*t17)(t4);", "f_run__4((*t2), t3);", "t1 = t2 (*t3)(t4);", "uint32_t (*handler)(uint32_t);", "uint8_t *t5;" }) |other| {
+        try testing.expectEqual(null, function_pointer(other));
+    }
+}
 
 test "rewrite compares the addresses of two pointer locals or parameters" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
