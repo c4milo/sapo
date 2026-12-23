@@ -28,6 +28,7 @@ pub fn invariants_text(comptime invariants: []const sapo.LoopInvariant) []const 
         const separator = if (index == 0) "" else ";";
         const decreases = if (invariant.decreases == null) "" else std.fmt.comptimePrint("{d}", .{invariant.decreases_fields});
         text = text ++ std.fmt.comptimePrint("{s}{d}/{s}/{s}/{s}/{s}", .{ separator, invariant.loop, joined(invariant.values), joined(invariant.modifies), decreases, joined(invariant.legal) });
+        if (invariant.path.len > 0) text = text ++ "/" ++ invariant.path;
     }
     return text;
 }

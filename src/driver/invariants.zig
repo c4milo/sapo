@@ -114,7 +114,7 @@ const Builder = struct {
     }
 
     fn build(builder: *Builder, invariant: manifest.LoopInvariant) Error!Contract {
-        const function_name = try builder.pointee(function_prefix, builder.index);
+        const function_name = try builder.holder(builder.index);
         const holds_name = try builder.pointee(holds_prefix, builder.index);
         try builder.find_loop(function_name, invariant.loop);
         try builder.check_inner(function_name, invariant.loop);
@@ -161,6 +161,12 @@ const Builder = struct {
         return .{ .function = name, .expression = try invariants_decreases.expression(builder.arena, name, arguments, fields) };
     }
 
+    /// The C function that holds the loop of invariant `index`, by its path or by its pointer.
+    fn holder(builder: *const Builder, index: usize) Error![]const u8 {
+        const found = builder.invariants[index].function;
+        return if (found.len > 0) found else builder.pointee(function_prefix, index);
+    }
+
     /// The C name of the function that the exported pointer `<prefix><proof>_<index>` points at.
     fn pointee(builder: *const Builder, prefix: []const u8, index: usize) Error![]const u8 {
         const export_name = try std.fmt.allocPrint(builder.arena, "{s}{s}_{d}", .{ prefix, builder.proof, index });
@@ -182,7 +188,7 @@ const Builder = struct {
     fn has_invariant(builder: *const Builder, function_name: []const u8, loop_index: u32) Error!bool {
         for (builder.invariants, 0..) |invariant, index| {
             if (invariant.loop != loop_index) continue;
-            if (std.mem.eql(u8, try builder.pointee(function_prefix, index), function_name)) return true;
+            if (std.mem.eql(u8, try builder.holder(index), function_name)) return true;
         }
         return false;
     }
@@ -344,18 +350,14 @@ fn contracts_of(arena: Allocator, text: []const u8, invariant: manifest.LoopInva
     return of_proof(arena, text, &locator, proof, refusal);
 }
 
-test {
-    _ = invariants_decreases;
-    _ = legal;
-}
-
-test "of_proof adds the legal values of each value to the invariant" {
+test "of_proof adds the legal values of each value, in a function that a path names" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var refusal: []const u8 = "";
     const values_are_legal: []const []const legal.Range = &.{ &.{}, &.{.{ .low = 0, .high = 1 }}, &.{.{ .low = -1, .high = 4 }} };
-    const contracts = try contracts_of(arena, count_c, .{ .loop = 0, .values = &.{ "index", "index", "total" }, .modifies = &.{}, .legal = values_are_legal }, &refusal);
+    const no_pointer = try std.mem.replaceOwned(u8, arena, count_c, "((void const *)&p_count__341)", "0");
+    const contracts = try contracts_of(arena, no_pointer, .{ .loop = 0, .values = &.{ "index", "index", "total" }, .modifies = &.{}, .legal = values_are_legal, .function = "p_count__341" }, &refusal);
     try testing.expectEqualStrings("p_holds__345(t1, t1, t0) != 0 && ((t1 >= 0LL && t1 <= 1LL)) && ((t0 >= -1LL && t0 <= 4LL))", contracts[0].invariant);
 }
 
@@ -367,8 +369,7 @@ test "of_proof makes the contract of a loop from its invariant" {
     const contracts = try contracts_of(arena, count_c, .{ .loop = 0, .values = &.{ "index", "index", "total" }, .modifies = &.{} }, &refusal);
     try testing.expectEqual(1, contracts.len);
     const contract = contracts[0];
-    try testing.expectEqualStrings("p_count__341", contract.function);
-    try testing.expectEqualStrings("p_holds__345", contract.holds);
+    try testing.expectEqualStrings("p_count__341 p_holds__345", try std.mem.concat(arena, u8, &.{ contract.function, " ", contract.holds }));
     try testing.expectEqual(0, contract.goto_id);
     try testing.expectEqualStrings("p_holds__345(t1, t1, t0) != 0", contract.invariant);
     try testing.expectEqualStrings("t2, t6, t0, t7, t1", contract.assigns);
@@ -384,10 +385,7 @@ test "of_proof adds the whole object of each slice and pointer of .modifies" {
     defer arena_state.deinit();
     var refusal: []const u8 = "";
     const contracts = try contracts_of(arena_state.allocator(), count_c, .{ .loop = 0, .values = &.{ "index", "index", "total" }, .modifies = &.{ "bytes", "cursor" } }, &refusal);
-    try testing.expectEqualStrings(
-        "t2, t6, t0, t7, t1, __CPROVER_object_whole(t10.ptr), __CPROVER_object_whole(t11)",
-        contracts[0].assigns,
-    );
+    try testing.expectEqualStrings("t2, t6, t0, t7, t1, __CPROVER_object_whole(t10.ptr), __CPROVER_object_whole(t11)", contracts[0].assigns);
     try testing.expectEqual(7, contracts[0].targets);
 }
 

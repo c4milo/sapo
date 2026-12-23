@@ -1,63 +1,22 @@
 //! Stubs of private functions (decision 49). `sapo.stub_private` names the original by its path:
 //! the path of its file inside its module, with dots, then its containers and its name. No proof
-//! outside the file can name the function in Zig, so the library exports no pointer to it. The
-//! driver finds the C function whose name the C backend made from the path (design §3). It
-//! refuses a path that names no C function or more than one, and a replacement whose C types
+//! outside the file can name the function in Zig, so the library exports no pointer to it.
+//! `by_path.zig` finds the C function of the path. The driver refuses a replacement whose C types
 //! differ from the original's.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const c_text = @import("c_text.zig");
 const locate = @import("locate.zig");
-const report = @import("report.zig");
-
-/// The most functions that a refusal names as functions the path may mean.
-pub const candidates_max = 8;
+const by_path = @import("by_path.zig");
+const Definition = by_path.Definition;
+const Search = by_path.Search;
 
 /// The words before a C definition's result type that do not change its type: the storage class,
 /// and the hint of a cold function (design §3).
 const attribute_words = [_][]const u8{ "static", "zig_cold" };
 
 pub const Error = error{StubRefused} || Allocator.Error;
-
-/// A function that the C defines: its C name and its definition line.
-pub const Definition = struct {
-    name: []const u8,
-    line: []const u8,
-};
-
-/// Each function that `text` defines with a name of the C backend, `<name>__<index>`. The C
-/// backend writes a definition at the left margin, with its name, its parameters and `{` on one
-/// line.
-pub fn definitions(arena: Allocator, text: []const u8) Allocator.Error![]const Definition {
-    var found: std.ArrayList(Definition) = .empty;
-    var lines = std.mem.splitScalar(u8, text, '\n');
-    while (lines.next()) |line| {
-        const name = definition_name(line) orelse continue;
-        try found.append(arena, .{ .name = name, .line = line });
-    }
-    return found.items;
-}
-
-/// The name that `line` defines, or null when it defines no function of the C backend.
-fn definition_name(line: []const u8) ?[]const u8 {
-    if (line.len == 0 or line[0] == ' ' or line[0] == '#') return null;
-    if (!std.mem.endsWith(u8, line, ") {")) return null;
-    const open = std.mem.indexOfScalar(u8, line, '(') orelse return null;
-    var begin = open;
-    while (begin > 0 and c_text.is_identifier_byte(line[begin - 1])) begin -= 1;
-    const name = line[begin..open];
-    if (locate.strip_index(name).len == name.len) return null;
-    return name;
-}
-
-/// Where the driver looks for the original: the functions that the C defines, the locator of their
-/// Zig functions, and the directory that shortens each path of a refusal.
-pub const Search = struct {
-    defined: []const Definition,
-    locator: *locate.Locator,
-    cwd: []const u8 = "",
-};
 
 /// What a stub of a private function names: the proof, the path of the original, and the C name
 /// of the replacement.
@@ -70,88 +29,14 @@ pub const Request = struct {
 /// The C name of the original that `request.path` names. On a refusal it sets `refusal` and
 /// returns `error.StubRefused`.
 pub fn original_of(arena: Allocator, search: Search, request: Request, refusal: *[]const u8) Error![]const u8 {
-    const matches = try matching(arena, search.defined, search.locator, request.path);
-    if (matches.len == 0) {
-        refusal.* = try refuse_none(arena, search, request);
-        return error.StubRefused;
-    }
-    if (matches.len > 1) {
-        refusal.* = try refuse_many(arena, matches, request);
-        return error.StubRefused;
-    }
-    const replacement = find(search.defined, request.replacement) orelse {
+    const wanted: by_path.Request = .{ .proof = request.proof, .use = .stub, .path = request.path };
+    const original = try by_path.function_of(arena, search, wanted, refusal) orelse return error.StubRefused;
+    const replacement = by_path.find(search.defined, request.replacement) orelse {
         refusal.* = try std.fmt.allocPrint(arena, "proof {s} stubs {s} with {s}, and the C does not define {s}", .{ request.proof, request.path, request.replacement, request.replacement });
         return error.StubRefused;
     };
-    try check_types(arena, matches[0], replacement, request, refusal);
-    return matches[0].name;
-}
-
-/// The definitions whose C name the C backend made from `path`. When the locator finds the Zig
-/// function of one, its path must be `path` too: the C name writes each `.` as `_`, so two paths
-/// can give one C name.
-fn matching(arena: Allocator, defined: []const Definition, locator: *locate.Locator, path: []const u8) ![]const Definition {
-    const ident = try locate.c_ident(arena, path);
-    var found: std.ArrayList(Definition) = .empty;
-    for (defined) |definition| {
-        if (!std.mem.eql(u8, locate.strip_generic(locate.strip_index(definition.name)), ident)) continue;
-        if (try locator.of_c_name(definition.name)) |function| {
-            if (!std.mem.eql(u8, function.qualified, path)) continue;
-        }
-        try found.append(arena, definition);
-    }
-    return found.items;
-}
-
-fn find(defined: []const Definition, name: []const u8) ?Definition {
-    for (defined) |definition| {
-        if (std.mem.eql(u8, definition.name, name)) return definition;
-    }
-    return null;
-}
-
-/// The refusal of a path that names no C function. It names the functions of the C whose name is
-/// the path's last part, by their paths.
-fn refuse_none(arena: Allocator, search: Search, request: Request) ![]const u8 {
-    const last = request.path[(std.mem.lastIndexOfScalar(u8, request.path, '.') orelse 0) + 1 ..];
-    const suffix = try std.fmt.allocPrint(arena, "_{s}", .{try locate.c_ident(arena, last)});
-    var names: std.ArrayList([]const u8) = .empty;
-    var count: usize = 0;
-    for (search.defined) |definition| {
-        if (!std.mem.endsWith(u8, locate.strip_generic(locate.strip_index(definition.name)), suffix)) continue;
-        const name = try candidate_name(arena, search, definition.name);
-        if (contains(names.items, name)) continue;
-        count += 1;
-        if (names.items.len < candidates_max) try names.append(arena, name);
-    }
-    const head = try std.fmt.allocPrint(arena, "proof {s} stubs {s}, and the C has no function of that path", .{ request.proof, request.path });
-    const tail = "The C holds only the functions that a proof calls, and no inline function.";
-    if (count == 0) return std.fmt.allocPrint(arena, "{s}, nor one named {s}. {s}", .{ head, last, tail });
-    const more = if (count > names.items.len) try std.fmt.allocPrint(arena, ", and {d} more", .{count - names.items.len}) else "";
-    const list = try std.mem.join(arena, ", ", names.items);
-    return std.fmt.allocPrint(arena, "{s}. The C has these functions named {s}: {s}{s}. {s}", .{ head, last, list, more, tail });
-}
-
-/// A candidate's path and its place, or its C name when the locator does not find it.
-fn candidate_name(arena: Allocator, search: Search, name: []const u8) ![]const u8 {
-    const function = try search.locator.of_c_name(name) orelse return name;
-    return std.fmt.allocPrint(arena, "{s} ({s}:{d})", .{ function.qualified, report.shortened(search.cwd, function.path), function.decl_line });
-}
-
-fn contains(names: []const []const u8, name: []const u8) bool {
-    for (names) |each| {
-        if (std.mem.eql(u8, each, name)) return true;
-    }
-    return false;
-}
-
-/// The refusal of a path that names more than one C function: the instances of a generic function.
-fn refuse_many(arena: Allocator, matches: []const Definition, request: Request) ![]const u8 {
-    var names: std.ArrayList([]const u8) = .empty;
-    for (matches[0..@min(matches.len, candidates_max)]) |match| try names.append(arena, match.name);
-    const list = try std.mem.join(arena, ", ", names.items);
-    return std.fmt.allocPrint(arena, "proof {s} stubs {s}, which names {d} functions of the C: {s}. " ++
-        "stub_private takes a function that the C defines once, and the C defines a generic function once for each instance", .{ request.proof, request.path, matches.len, list });
+    try check_types(arena, original, replacement, request, refusal);
+    return original.name;
 }
 
 /// Refuses a replacement whose C result type or parameter types differ from the original's: the
@@ -217,21 +102,11 @@ const sample_c =
     \\}
 ;
 
-test "definitions lists each function of the C backend once, and no prototype or other name" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const defined = try definitions(arena_state.allocator(), sample_c);
-    try testing.expectEqual(6, defined.len);
-    try testing.expectEqualStrings("lines_count__12", defined[0].name);
-    try testing.expectEqualStrings("proof_bounded__40", defined[1].name);
-    try testing.expectEqualStrings("lines_map__anon_5__15", defined[5].name);
-}
-
 /// The refusal of `request` over `sample_c`, with a locator that finds no file.
 fn refusal_of(arena: Allocator, request: Request) ![]const u8 {
     var locator: locate.Locator = .{ .arena = arena, .io = testing.io };
     var refusal: []const u8 = "";
-    const search: Search = .{ .defined = try definitions(arena, sample_c), .locator = &locator };
+    const search: Search = .{ .text = sample_c, .defined = try by_path.definitions(arena, sample_c), .locator = &locator };
     try testing.expectError(error.StubRefused, original_of(arena, search, request, &refusal));
     return refusal;
 }
@@ -243,7 +118,7 @@ test "original_of finds the function of a path, and ignores a hint of the C back
     var locator: locate.Locator = .{ .arena = arena, .io = testing.io };
     var refusal: []const u8 = "";
     const request: Request = .{ .proof = "proof_a", .path = "lines.count", .replacement = "proof_bounded__40" };
-    const search: Search = .{ .defined = try definitions(arena, sample_c), .locator = &locator };
+    const search: Search = .{ .text = sample_c, .defined = try by_path.definitions(arena, sample_c), .locator = &locator };
     const original = try original_of(arena, search, request, &refusal);
     try testing.expectEqualStrings("lines_count__12", original);
 }
@@ -284,7 +159,7 @@ test "original_of refuses a path of a generic function with two instances" {
     defer arena_state.deinit();
     const refusal = try refusal_of(arena_state.allocator(), .{ .proof = "proof_a", .path = "lines.map", .replacement = "proof_bounded__40" });
     try testing.expectEqualStrings("proof proof_a stubs lines.map, which names 2 functions of the C: lines_map__anon_3__14, lines_map__anon_5__15. " ++
-        "stub_private takes a function that the C defines once, and the C defines a generic function once for each instance", refusal);
+        "stub_private takes a function with one instance in the proof, and the C defines a generic function once for each instance", refusal);
 }
 
 test "original_of refuses a replacement that the C does not define" {
@@ -310,7 +185,7 @@ test "original_of takes the path that the locator finds, and names a candidate b
         \\static uint8_t p_fake__4(uint8_t const a0) {
         \\}
     ;
-    const search: Search = .{ .defined = try definitions(arena, c_code), .locator = &locator, .cwd = root };
+    const search: Search = .{ .text = c_code, .defined = try by_path.definitions(arena, c_code), .locator = &locator, .cwd = root };
     var refusal: []const u8 = "";
     const found = try original_of(arena, search, .{ .proof = "proof_a", .path = "a_b.c", .replacement = "p_fake__4" }, &refusal);
     try testing.expectEqualStrings("a_b_c__3", found);

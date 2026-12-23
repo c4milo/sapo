@@ -205,6 +205,16 @@ const cases = struct {
         pub const proof_a_options: sapo.Options = .{ .loop_invariants = &(.{count_invariant} ** (sapo.loop_invariants_max + 1)) };
     };
 
+    pub const invariant_generic = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{sapo.loop_invariant(falls_generic, small, .{ .values = &.{"index"} })} };
+    };
+
+    pub const invariant_path = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{sapo.loop_invariant_private("count", small, .{ .values = &.{"index"} })} };
+    };
+
     pub const invariant_values = struct {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{

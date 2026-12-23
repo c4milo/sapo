@@ -25,6 +25,8 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "copy_len_large", .error_text = "sapo: proof proof_a sets .copy_len_max to 4097; give it 1 to 4096, or null" },
     .{ .name = "object_bits_zero", .error_text = "sapo: proof proof_a sets .object_bits to 0; CBMC takes 1 to 63" },
     .{ .name = "invariants_many", .error_text = "sapo: proof proof_a has more than 16 loop invariants" },
+    .{ .name = "invariant_generic", .error_text = "sapo: a loop invariant cannot name a generic function; name it by its path with sapo.loop_invariant_private" },
+    .{ .name = "invariant_path", .error_text = "sapo: loop_invariant_private takes the path of a function, as \"message.message_scan.line_content_len\", not \"count\"" },
     .{ .name = "invariant_values", .error_text = "sapo: the holds of a loop invariant takes 2 values, and .values names 3" },
     .{ .name = "invariant_not_bool", .error_text = "sapo: the holds of a loop invariant gives a bool" },
     .{ .name = "invariant_name", .error_text = "sapo: .values of a loop invariant names 'the index', which is not a Zig identifier" },

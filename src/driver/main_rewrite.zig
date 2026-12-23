@@ -13,6 +13,7 @@ const rewrite_contract = @import("rewrite_contract.zig");
 const stubs = @import("stubs.zig");
 const stubs_extern = @import("stubs_extern.zig");
 const invariants = @import("invariants.zig");
+const by_path = @import("by_path.zig");
 const contract_check = @import("contract_check.zig");
 const copies = @import("copies.zig");
 const undefined_program = @import("undefined.zig");
@@ -44,6 +45,10 @@ pub fn write_rewritten(
     // An extern original has no body for the jump, so it takes a definition (decision 52).
     output.text = try std.mem.concat(arena, u8, &.{ output.text, try stubs_extern.definitions(arena, c_text, stubbed) });
     var refusal: []const u8 = "";
+    const search: by_path.Search = .{ .text = output.text, .defined = try by_path.definitions(arena, output.text), .locator = locator, .cwd = finder.cwd };
+    for (proofs) |*proof| {
+        proof.loop_invariants = try by_path.invariants_of(arena, search, proof.*, &refusal) orelse return refuse(context, refusal);
+    }
     invariants.resolve(arena, output.text, locator, proofs, &refusal) catch |failure| switch (failure) {
         error.InvariantRefused => return refuse(context, refusal),
         error.OutOfMemory => return error.OutOfMemory,

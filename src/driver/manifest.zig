@@ -55,8 +55,8 @@ pub const Proof = struct {
 };
 
 /// One loop invariant of a proof, as the manifest lists it:
-/// `<loop>/<values>/<modifies>/<decreases>/<legal>`, each list joined by commas. The driver reads
-/// the C names of its function, its `holds` and its `.decreases` from the C.
+/// `<loop>/<values>/<modifies>/<decreases>/<legal>`, each list joined by commas, then `/<path>` when
+/// a path names its function. The driver reads the C names of its functions from the C.
 pub const LoopInvariant = struct {
     loop: u32,
     values: []const []const u8,
@@ -66,6 +66,9 @@ pub const LoopInvariant = struct {
     decreases: ?u32 = null,
     /// The legal values of each of `values` (decision 62), or none when a test names none.
     legal: []const []const legal.Range = &.{},
+    /// The path of the function when no pointer names it, and the C name of that function.
+    path: []const u8 = "",
+    function: []const u8 = "",
 };
 
 /// A stub of a private function, as the manifest lists it: `<index>:<path>`.
@@ -241,6 +244,7 @@ fn parse_invariants(arena: Allocator, value: []const u8) Error![]const LoopInvar
         const modifies = parts.next() orelse return error.ManifestMalformed;
         const decreases = parts.next() orelse return error.ManifestMalformed;
         const legal_text = parts.next() orelse return error.ManifestMalformed;
+        const path = parts.next() orelse "";
         if (parts.next() != null) return error.ManifestMalformed;
         const names = try parse_names(arena, values);
         try invariants.append(arena, .{
@@ -249,6 +253,7 @@ fn parse_invariants(arena: Allocator, value: []const u8) Error![]const LoopInvar
             .legal = try legal.parse(arena, legal_text, names.len),
             .modifies = try parse_names(arena, modifies),
             .decreases = try parse_decreases(decreases),
+            .path = try arena.dupe(u8, path),
         });
     }
     return invariants.items;
@@ -364,7 +369,7 @@ test "parse reads the loop invariants of a proof" {
     defer arena_state.deinit();
     const c_text =
         \\#define root_sapo_manifest__215 sapo_manifest
-        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants=0/index,n,total///,0:1,;2/a/out,rest/0/;1/b//3/0:2 namespace=\nproof_b unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants= namespace=\n"};
+        \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants=0/index,n,total///,0:1,;2/a/out,rest/0//lines.Scanner.read;1/b//3/0:2 namespace=\nproof_b unwind=null should_fail=false solver=null memory_mib=null stubs=0 invariants= namespace=\n"};
     ;
     const proofs = try parse(arena_state.allocator(), c_text);
     const invariants = proofs[0].loop_invariants;
@@ -377,6 +382,7 @@ test "parse reads the loop invariants of a proof" {
     try testing.expectEqual(2, invariants[1].loop);
     try testing.expectEqualStrings("a", invariants[1].values[0]);
     try testing.expectEqualStrings("rest", invariants[1].modifies[1]);
+    for ([_][]const u8{ "", "lines.Scanner.read", "" }, invariants) |path, invariant| try testing.expectEqualStrings(path, invariant.path);
     try testing.expectEqual(null, invariants[0].decreases);
     try testing.expectEqual(0, invariants[1].decreases);
     try testing.expectEqual(3, invariants[2].decreases);

@@ -120,7 +120,7 @@ does not compile counts as neither.
   `open_text.zig` writes the accessor of each file of the copy and the index of the root file,
   `locate.zig` finds the Zig function of a C function, `locate_cut.zig` finds it for a name that the C cuts, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
-  jumps, `stubs_private.zig` finds the original of a stub of a private function by its path, `stubs_extern.zig` gives each extern original of a stub a definition with its jump, `fills.zig` names the loops of sapo's fills for `--unwindset`, `rewrite.zig` writes the C that CBMC reads, `rewrite_prelude.zig` gives the bodies of its prelude, `rewrite_memset.zig` puts the `memset` of a slice under an `if`, `rewrite_contract.zig` writes the dispatcher of each function under a contract, `rewrite_floats.zig` gives the conversions
+  jumps, `by_path.zig` finds the function that a path names, `reached.zig` finds the functions that a proof reaches, `stubs_private.zig` checks the original of a stub of a private function, `stubs_extern.zig` gives each extern original of a stub a definition with its jump, `fills.zig` names the loops of sapo's fills for `--unwindset`, `rewrite.zig` writes the C that CBMC reads, `rewrite_prelude.zig` gives the bodies of its prelude, `rewrite_memset.zig` puts the `memset` of a slice under an `if`, `rewrite_contract.zig` writes the dispatcher of each function under a contract, `rewrite_floats.zig` gives the conversions
   between integers and floats, the casts between float types and `tan` their bodies,
   `rewrite_nondet.zig` gives a body to each nondet function of an integer that the prelude does not
   define, `rewrite_remainder.zig` gives `fmodf`, `fmod`, `fmodq` and `__fmodh` the exact remainder
@@ -186,6 +186,8 @@ does not compile counts as neither.
   `examples/composite.zig` shows composite inputs as Zig values in the report,
   `examples/composite_kinds.zig` shows an input of each composite kind,
   `examples/loop_termination.zig` shows loops that end, by `.decreases`,
+  `examples/loop_by_path.zig` shows loop invariants of generic and private functions, with the module
+  `examples/loop_by_path_records.zig`,
   `examples/module_target.zig` shows proofs of the module `examples/module_target_machine.zig`,
   which the build makes for another target, in another mode, and `examples/module_graph.zig`
   shows a failure in `examples/module_graph/digits.zig`, a module that its import

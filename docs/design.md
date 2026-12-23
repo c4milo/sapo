@@ -679,6 +679,10 @@ that a proof has checked (decision 15).
   It compares the C types of the two definitions, less the words that §3 names. A path with no
   such definition, or with more than one, or a replacement of other C types, stops the run with
   exit status 2.
+- The C holds a generic function once for each instance. When several have the path, the driver walks
+  the C from the function of the proof, and keeps the instances that the walk reaches (`reached.zig`).
+  It follows each name of a function or a global in the text of a definition. So a call through a
+  table of functions counts too.
 - The rewrite adds three lines after the first line of each stubbed function: `#ifdef
   SAPO_STUB_<C name>`, a call to that macro with each parameter, and `#endif`. A `#line` gives the
   call the function's line, so a call trail through a stub names the function.
@@ -753,6 +757,10 @@ A loop invariant lets CBMC prove a loop for every count of passes (decision 21).
   `sapo_invariant_holds_<proof>_<i>`, and a third, `sapo_invariant_decreases_<proof>_<i>`, for a
   `.decreases`. The manifest gives its loop, values and `.modifies`, and the fields of its
   `.decreases`: 0 for an unsigned integer, the count of a tuple's fields, or nothing for none.
+- `sapo.loop_invariant_private(path, holds, options)` names the function by its path (decision 65).
+  The proof root exports no pointer to that function, and the manifest gives the path as the last
+  part of the invariant. The driver finds the function as it finds the original of
+  `sapo.stub_private`, before it reads the C of the loop.
 - The driver reads the C names of the two functions from the pointers. `.loop` k names the label
   `zig_loop_<n>` that comes k-th in the function. CBMC numbers the loops of a function in the order
   of their gotos back, so an inner loop comes before the loop that holds it.

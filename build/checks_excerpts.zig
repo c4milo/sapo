@@ -36,6 +36,8 @@ pub const excerpt_sources = [_][]const u8{
     "examples/solvers.zig",
     "examples/module_target.zig",
     "examples/private_stub.zig",
+    "examples/loop_by_path.zig",
+    "examples/loop_by_path_records.zig",
     "examples/extern_stub.zig",
     "examples/vector.zig",
     "examples/formatting.zig",

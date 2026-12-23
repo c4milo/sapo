@@ -1234,8 +1234,8 @@ its own file, in `pub const proofs`.
   and holds no inline function.
 - A path that names no C function stops the run with exit status 2. The message gives each
   function of the C whose name is the last part of the path, with its path.
-- The C holds a generic function once for each instance. A path of a generic function with two
-  instances stops the run too.
+- The C holds a generic function once for each instance. The path names the instance that the proof
+  calls, and a proof that calls two instances stops the run.
 - The replacement takes the C types of the original: the same parameters and the same result. A
   replacement of other C types stops the run, and the message gives the C types of both.
 - A private function has no contract to stub, since no proof outside its file can check one.
@@ -1387,6 +1387,52 @@ A failed invariant prints `[loop_invariant]` at the line of the loop. A proof wi
 contract starts at 10 object bits, because CBMC's checks of `modifies` cost about twice as much
 with each bit. sapo runs it again at 12 and 16 bits when it needs more objects
 ([Object bits](#object-bits)).
+
+### Loop invariants by path
+
+`sapo.loop_invariant` takes the function itself. Two kinds of functions have no name in Zig that a
+proof can write: a private function of another file, and an instance of a generic function.
+`sapo.loop_invariant_private` takes the path of the function instead, as
+[`sapo.stub_private`](#stubs-of-private-functions) does. A scanner often is generic, because it
+takes the function that it calls for each piece
+([`examples/loop_by_path_records.zig`](../examples/loop_by_path_records.zig)):
+
+```zig
+    /// Gives `on_piece` each piece of a record in `bytes`. A record that two reads split arrives in
+    /// two pieces.
+    pub fn consume(
+        scanner: *Scanner,
+        bytes: []const u8,
+        context: anytype,
+        comptime on_piece: fn (@TypeOf(context), []const u8) void,
+    ) void {
+        var at: usize = 0;
+        while (at < bytes.len) {
+```
+
+The proof names it by its path ([`examples/loop_by_path.zig`](../examples/loop_by_path.zig)):
+
+```zig
+fn add_len_holds(at: usize, bytes: []const u8, context: *u64) bool {
+    return at <= bytes.len and context.* <= at;
+}
+```
+
+```zig
+pub const proof_pieces_fit_in_the_read_options: sapo.Options = .{ .loop_invariants = &.{
+    sapo.loop_invariant_private("loop_by_path_records.Scanner.consume", add_len_holds, .{
+        .values = &.{ "at", "bytes", "context" },
+        .modifies = &.{ "scanner", "context" },
+        .decreases = add_len_falls,
+    }),
+} };
+```
+
+- `holds` takes the types of the instance that the proof calls, here a `*u64` for `context`.
+  `.values` cannot name a `comptime` parameter.
+- Two proofs of a file can call two instances of one function. Each proof gives the path a `holds` of
+  its own types. A proof that calls two instances itself stops the run with exit status 2.
+- A path that names no C function stops the run too, as that of a stub does.
 
 ### Loop termination
 
@@ -2083,6 +2129,7 @@ record the rulings.
 | `sapo.private(module, path)` | The declaration of `module` that `path` names, private or public. The module must be one of `.private_imports`. See [Private declarations of a module](#private-declarations-of-a-module). |
 | `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old`, `ensures` and `decreases`. It gives `check`, `checked` and `stub`. |
 | `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values`, `.modifies` and `.decreases`. |
+| `sapo.loop_invariant_private(path, holds, options)` | The same for a private or a generic function, which `path` names. See [Loop invariants by path](#loop-invariants-by-path). |
 | `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, of each enum of it, and of each other type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |
 | `sapo.AutomaticOptions` | The options of a set of automatic proofs. |
 | `sapo.FunctionTypes` | An entry of `.types_of`: the path of a generic function and its types. See [Generic functions](#generic-functions). |

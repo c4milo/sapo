@@ -4164,6 +4164,20 @@ What the build does for the copies:
   proof that a split of 10 bytes changes no message takes 87 s and 2,240 MiB, at an `.unwind` of 5.
   Both ran out of memory before.
 
+What the build does for the generic functions:
+
+- `sapo.loop_invariant_private` takes the path of the function. `sapo.Contract` by a path is a commit
+  of its own.
+- A file with two proofs often holds two instances of one function, one for each proof. So the
+  driver walks the C from each proof, and takes the instance that the proof reaches. It refuses the
+  path only when one proof reaches two. The same rule now holds for `sapo.stub_private`.
+- A proof whose code calls the function through a pointer in a table still finds it, since the walk
+  follows each global that a function names.
+- On the unchanged code of the trial's scanner, one read of up to 64 bytes from any state takes about
+  2 minutes and 3,600 MiB with an invariant of its loop. That proof uses CBMC's own copy. With
+  `.copy_len_max` at 16, it passes 4 GiB. So the option helps small copies, and costs more than
+  CBMC's copy for large ones.
+
 What it leaves out:
 
 - The proof that a second walk of the pairs stays inside a packet that the parse took, for each

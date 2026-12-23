@@ -253,10 +253,11 @@ fn export_invariants(comptime name: []const u8, comptime invariants: []const sap
         // A struct of its own for each invariant, as `export_stubs` makes for each stub.
         const Pointers = struct {
             const export_suffix = suffix;
-            const function: *const anyopaque = invariant.function;
+            const function: *const anyopaque = invariant.function orelse invariant.holds;
             const holds: *const anyopaque = invariant.holds;
         };
-        @export(&Pointers.function, .{ .name = invariant_function_prefix ++ Pointers.export_suffix });
+        // A path names the function of the others, and the driver finds it in the C (decision 65).
+        if (invariant.function != null) @export(&Pointers.function, .{ .name = invariant_function_prefix ++ Pointers.export_suffix });
         @export(&Pointers.holds, .{ .name = invariant_holds_prefix ++ Pointers.export_suffix });
         if (invariant.decreases) |decreases| export_decreases(suffix, decreases);
     }
