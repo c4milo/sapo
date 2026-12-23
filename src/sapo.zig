@@ -125,6 +125,7 @@ pub const places_max = sapo_contract.places_max;
 pub const LoopInvariant = sapo_invariant.LoopInvariant;
 pub const LoopInvariantOptions = sapo_invariant.LoopInvariantOptions;
 pub const loop_invariant = sapo_invariant.loop_invariant;
+pub const loop_invariant_private = sapo_invariant.loop_invariant_private;
 /// The most loop invariants of one proof.
 pub const loop_invariants_max = sapo_invariant.loop_invariants_max;
 pub const forall = sapo_quantifier.forall;

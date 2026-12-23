@@ -26,6 +26,7 @@
 //! ```
 
 const std = @import("std");
+const check_path = @import("sapo_contract_stub.zig").check_path;
 
 /// The most loop invariants of one proof. The driver runs one step of CBMC's tools for each
 /// function `holds`, so this bounds the steps of a run.
@@ -40,8 +41,10 @@ pub const decreases_fields_max = 8;
 
 /// One loop invariant of a proof, which `loop_invariant` makes.
 pub const LoopInvariant = struct {
-    /// The function that holds the loop.
-    function: *const anyopaque,
+    /// The function that holds the loop, or null when `path` names it.
+    function: ?*const anyopaque,
+    /// The path of the function, or empty when `function` names it.
+    path: []const u8 = "",
     /// The function that gives true when the invariant holds.
     holds: *const anyopaque,
     loop: u32,
@@ -79,13 +82,37 @@ pub const LoopInvariantOptions = struct {
 /// orders a tuple field by field. The driver checks the C of `.decreases` as it checks `holds`.
 pub fn loop_invariant(comptime function: anytype, comptime holds: anytype, comptime options: anytype) LoopInvariant {
     comptime {
-        const typed = typed_options(options);
         check_function(@TypeOf(function));
+        var invariant = invariant_of(holds, options);
+        invariant.function = @ptrCast(&function);
+        return invariant;
+    }
+}
+
+/// The invariant `holds` of a loop of the function that `path` names, as `sapo.stub_private` names
+/// one: the path of its file inside its module, then its containers and its name, as
+/// `"scanner.Scanner.consume"` (decision 65). It names a private function of another file, or a
+/// generic function, whose instances no Zig expression names. The driver finds the function in the
+/// C, and refuses a generic function when the proof calls two instances of it. `holds` takes no
+/// `comptime` parameter of the function. `options` holds the options of `loop_invariant`.
+pub fn loop_invariant_private(comptime path: []const u8, comptime holds: anytype, comptime options: anytype) LoopInvariant {
+    comptime {
+        check_path("loop_invariant_private", "function", path);
+        var invariant = invariant_of(holds, options);
+        invariant.path = path;
+        return invariant;
+    }
+}
+
+/// The invariant `holds` with `options`, which names no function yet.
+fn invariant_of(comptime holds: anytype, comptime options: anytype) LoopInvariant {
+    comptime {
+        const typed = typed_options(options);
         check_holds(@TypeOf(holds), typed.values.len);
         check_names("values", typed.values);
         check_names("modifies", typed.modifies);
         var invariant: LoopInvariant = .{
-            .function = @ptrCast(&function),
+            .function = null,
             .holds = @ptrCast(&holds),
             .loop = typed.loop,
             .values = typed.values,
@@ -209,7 +236,7 @@ fn check_function(comptime Function: type) void {
         .@"fn" => |known| known,
         else => @compileError("sapo: a loop invariant names the function that holds the loop, not a " ++ @typeName(Function)),
     };
-    if (info.is_generic) @compileError("sapo: a loop invariant cannot name a generic function; name one instance of it");
+    if (info.is_generic) @compileError("sapo: a loop invariant cannot name a generic function; name it by its path with sapo.loop_invariant_private");
 }
 
 fn check_holds(comptime Holds: type, comptime values_len: usize) void {
@@ -303,6 +330,14 @@ test "loop_invariant keeps the decreases and the fields of its tuple" {
     try std.testing.expectEqual(2, pair.decreases_fields);
     const none = comptime loop_invariant(count, count_holds, .{ .values = &.{ "index", "n", "total" } });
     try std.testing.expectEqual(null, none.decreases);
+}
+
+test "loop_invariant_private keeps the path, and names no function" {
+    const invariant = comptime loop_invariant_private("lines.count", count_holds, .{ .loop = 1, .values = &.{ "index", "n", "total" } });
+    try std.testing.expectEqual(null, invariant.function);
+    try std.testing.expectEqualStrings("lines.count", invariant.path);
+    try std.testing.expectEqual(1, invariant.loop);
+    try std.testing.expectEqual(@as(*const anyopaque, @ptrCast(&count_holds)), invariant.holds);
 }
 
 test "is_unsigned takes an unsigned integer with bits alone" {

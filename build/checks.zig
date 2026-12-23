@@ -142,6 +142,12 @@ pub const feature_examples = [_]CheckedExample{
             "    in proof_rest_slip_skips_a_missing_newline at examples/private_stub.zig:35\n",
         " at examples/private_stub.zig:13\n",
     } },
+    // Two proofs give one path a loop invariant, and each calls its own instance of the generic
+    // function (decision 65).
+    .{ .file = "examples/loop_by_path.zig", .proofs = 4, .failures = &.{
+        "examples/loop_by_path.zig:69:15: note: [cover] a piece can hold more than one byte: SATISFIED\n",
+        "examples/loop_by_path_records.zig:43:42: note: [index_out_of_bounds] index out of bounds\n",
+    } },
     // A stub gives an extern C function a body in its proof, and the report gives the stub's input
     // at the stub's line. A proof with no stub fails at the call, with a hint (decision 52).
     .{ .file = "examples/extern_stub.zig", .proofs = 3, .failures = &.{

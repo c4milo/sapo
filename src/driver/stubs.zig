@@ -17,6 +17,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const manifest = @import("manifest.zig");
 const locate = @import("locate.zig");
+const by_path = @import("by_path.zig");
 const stubs_private = @import("stubs_private.zig");
 
 pub const original_prefix = "sapo_stub_original_";
@@ -42,7 +43,7 @@ pub const Finder = struct {
     refusal: []const u8 = "",
     /// The functions that the C defines, which the finder reads at its first stub of a private
     /// function.
-    defined: ?[]const stubs_private.Definition = null,
+    defined: ?[]const by_path.Definition = null,
 };
 
 /// The stubs of `proof`.
@@ -72,9 +73,9 @@ fn exported(arena: Allocator, c_text: []const u8, finder: *Finder, prefix: []con
 }
 
 fn private_original(arena: Allocator, c_text: []const u8, finder: *Finder, request: stubs_private.Request) Error![]const u8 {
-    const defined = finder.defined orelse try stubs_private.definitions(arena, c_text);
+    const defined = finder.defined orelse try by_path.definitions(arena, c_text);
     finder.defined = defined;
-    const search: stubs_private.Search = .{ .defined = defined, .locator = finder.locator, .cwd = finder.cwd };
+    const search: by_path.Search = .{ .text = c_text, .defined = defined, .locator = finder.locator, .cwd = finder.cwd };
     return stubs_private.original_of(arena, search, request, &finder.refusal);
 }
 

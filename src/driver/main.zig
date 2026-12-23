@@ -308,6 +308,10 @@ test {
     _ = @import("cbmc_limits.zig");
     _ = @import("checks.zig");
     _ = @import("invariants.zig");
+    _ = @import("invariants_decreases.zig");
+    _ = @import("legal.zig");
+    _ = @import("by_path.zig");
+    _ = @import("reached.zig");
     _ = @import("invariants_json.zig");
     _ = @import("contract_check.zig");
     _ = @import("cbmc_trace.zig");

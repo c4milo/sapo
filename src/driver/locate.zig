@@ -68,6 +68,9 @@ pub const Function = struct {
     }
 };
 
+/// A Zig file and its path inside a module, with dots. A file under two roots has an entry for each.
+const File = struct { path: []const u8, dotted: []const u8 };
+
 /// A parsed Zig file and the start of each of its tokens.
 pub const Source = struct {
     path: []const u8,
@@ -84,9 +87,7 @@ pub const Locator = struct {
     io: Io,
     /// Each file's path inside its module, written as the C backend writes a name, to the paths
     /// of the files with that key. Two modules can hold a file with the same key.
-    files: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
-    /// Each file's path to its path inside its module, with dots.
-    dotted: std.StringHashMapUnmanaged([]const u8) = .empty,
+    files: std.StringHashMapUnmanaged(std.ArrayList(File)) = .empty,
     sources: std.StringHashMapUnmanaged(?*Source) = .empty,
     functions: std.StringHashMapUnmanaged(?Function) = .empty,
     /// The directory of Zig's standard library. The report passes over its calls to find the
@@ -137,8 +138,7 @@ pub const Locator = struct {
         const key = try c_ident(locator.arena, dotted);
         const result = try locator.files.getOrPut(locator.arena, key);
         if (!result.found_existing) result.value_ptr.* = .empty;
-        try result.value_ptr.append(locator.arena, path);
-        try locator.dotted.put(locator.arena, path, dotted);
+        try result.value_ptr.append(locator.arena, .{ .path = path, .dotted = dotted });
     }
 
     /// The Zig function of the C function `c_name`, such as `unicode_utf8_encoding_decode__1234`.
@@ -163,20 +163,20 @@ pub const Locator = struct {
     fn resolve(locator: *Locator, name: []const u8) !?Function {
         var end = name.len;
         while (std.mem.lastIndexOfScalar(u8, name[0..end], '_')) |split| : (end = split) {
-            const paths = locator.files.get(name[0..split]) orelse continue;
-            for (paths.items) |path| {
-                if (try locator.resolve_in_file(path, name[split + 1 ..])) |function| return function;
+            const files = locator.files.get(name[0..split]) orelse continue;
+            for (files.items) |file| {
+                if (try locator.resolve_in_file(file, name[split + 1 ..])) |function| return function;
             }
         }
         return null;
     }
 
-    fn resolve_in_file(locator: *Locator, path: []const u8, declarations: []const u8) !?Function {
-        const source = try locator.source_of(path) orelse return null;
+    fn resolve_in_file(locator: *Locator, file: File, declarations: []const u8) !?Function {
+        const source = try locator.source_of(file.path) orelse return null;
         const tree = &source.tree;
         var containers: std.ArrayList(Ast.Node.Index) = .empty;
         var qualified: std.ArrayList(u8) = .empty;
-        try qualified.appendSlice(locator.arena, locator.dotted.get(path) orelse "");
+        try qualified.appendSlice(locator.arena, file.dotted);
         var rest = declarations;
         var depth: usize = 0;
         while (depth < declaration_depth_max) : (depth += 1) {
