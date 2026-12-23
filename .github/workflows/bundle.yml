@@ -1,7 +1,9 @@
-# Decisions 23, 60, 64 and 66: build the bundle of CBMC, Kissat and Z3 that sapo's build fetches, one
-# for each machine, with tools/cbmc_bundle.sh, and put the three on the release that the input `tag`
-# names. A person starts it after a change to the script. build.zig.zon then pins each new bundle by
-# its hash, so a file of a release never changes, and a new bundle needs a new tag.
+# Decisions 23, 60, 64 and 66: build the bundle of CBMC, Kissat and Z3 that sapo's build fetches,
+# one for each Linux machine, with tools/cbmc_bundle.sh, and put the two on the release that the
+# input `tag` names. A person starts it after a change to the script. When the run ends, a person
+# builds the bundle of arm64 macOS on a Mac and adds it to the release, as CLAUDE.md, "Commands",
+# says. build.zig.zon then pins each new bundle by its hash, so a file of a release never changes,
+# and a new bundle needs a new tag.
 name: bundle
 
 on:
@@ -51,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-26.04, ubuntu-26.04-arm, macos-26]
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     permissions:
@@ -63,18 +65,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Zig
         run: tools/install_zig.sh "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
-      - name: Install the build tools on Linux
-        if: runner.os == 'Linux'
+      - name: Install the build tools
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y bison cmake flex ninja-build
-      # macOS holds bison 2.3, and CBMC's parsers need bison 3.
-      - name: Install the build tools on macOS
-        if: runner.os == 'macOS'
-        run: |
-          brew install bison flex ninja
-          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
       - name: Build the bundle
         run: |
           log="$RUNNER_TEMP/build.log"

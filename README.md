@@ -356,7 +356,8 @@ A trusted program can be wrong. CBMC 6.11.0 misreads a digit after an octal esca
 as an escape of its own ([`docs/design.md`](docs/design.md) §7). CBMC 6.11.0's `fmod` also gives
 0 for 7 and 3, so sapo gives `@rem` of a float an exact body of its own
 ([The remainder of a float](docs/guide.md#the-remainder-of-a-float)). A test pins each fact of the
-C that the driver reads (§3), and CI proves each example on three machines.
+C that the driver reads (§3), and CI proves each example on x86-64 and arm64
+Linux.
 
 Three checks of your own lower what a verdict trusts:
 
