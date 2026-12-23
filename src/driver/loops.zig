@@ -8,6 +8,9 @@ const c_text = @import("c_text.zig");
 
 /// The prefix of the label that starts a loop.
 pub const label_prefix = "zig_loop_";
+/// What starts the C loop over the lanes of a vector operation. No loop of Zig is a C `for`, and
+/// the C backend closes the loop with a `}` of the same indentation (decision 53).
+const lanes_prefix = "for (";
 
 pub const Loop = struct {
     /// The label of the loop's head, such as `zig_loop_11`.
@@ -16,7 +19,8 @@ pub const Loop = struct {
     head: usize,
     back_edge: usize,
     /// The loop's number in CBMC's goto program. CBMC numbers the loops of a function in the order
-    /// of their gotos back, so an inner loop comes before the loop that holds it.
+    /// of their gotos back, so an inner loop comes before the loop that holds it. A loop over the
+    /// lanes of a vector operation takes a number too.
     goto_id: u32,
 };
 
@@ -29,19 +33,44 @@ pub fn of_function(arena: Allocator, function: c_text.Function) Error![]const Lo
         const label = label_of(line) orelse continue;
         try loops.append(arena, .{ .label = label, .head = index, .back_edge = 0, .goto_id = 0 });
     }
+    try number(loops.items, function.lines);
+    for (loops.items) |loop| {
+        if (loop.back_edge == 0) return error.LoopShape;
+    }
+    return loops.items;
+}
+
+/// Gives each of `loops` its goto back and its number.
+fn number(loops: []Loop, lines: []const []const u8) error{LoopShape}!void {
     var goto_id: u32 = 0;
-    for (function.lines, 0..) |line, index| {
-        const target = goto_target(line) orelse continue;
-        const loop = loop_named(loops.items, target) orelse continue;
+    var index: usize = 0;
+    while (index < lines.len) : (index += 1) {
+        if (starts_lanes(lines[index])) {
+            index = try end_of_lanes(lines, index);
+            goto_id += 1;
+            continue;
+        }
+        const target = goto_target(lines[index]) orelse continue;
+        const loop = loop_named(loops, target) orelse continue;
         if (loop.back_edge != 0 or index < loop.head) return error.LoopShape;
         loop.back_edge = index;
         loop.goto_id = goto_id;
         goto_id += 1;
     }
-    for (loops.items) |loop| {
-        if (loop.back_edge == 0) return error.LoopShape;
+}
+
+/// Whether `line` starts a loop over the lanes of a vector operation.
+fn starts_lanes(line: []const u8) bool {
+    return std.mem.startsWith(u8, std.mem.trimStart(u8, line, " "), lanes_prefix);
+}
+
+/// The index of the `}` that closes the loop at `start`: the first one of the same indentation.
+fn end_of_lanes(lines: []const []const u8, start: usize) error{LoopShape}!usize {
+    const indentation = lines[start].len - std.mem.trimStart(u8, lines[start], " ").len;
+    for (lines[start + 1 ..], start + 1..) |line, index| {
+        if (line.len == indentation + 1 and std.mem.eql(u8, std.mem.trimStart(u8, line, " "), "}")) return index;
     }
-    return loops.items;
+    return error.LoopShape;
 }
 
 /// The label that `line` defines when it is a loop's label: ` zig_loop_11:`.
@@ -205,6 +234,41 @@ test "of_function gives the loops in source order, with CBMC's numbers in back-e
     try testing.expectEqual(2, loops[2].goto_id);
     try testing.expectEqual(12, loops[0].head);
     try testing.expectEqual(19, loops[0].back_edge);
+}
+
+test "of_function counts each loop over the lanes of a vector operation, as CBMC does" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\static uint8_t p_lanes__1(uint8_t const a0) {
+        \\ for (t1 = (uintptr_t)0ul; t1 < (uintptr_t)16ul; t1 += (uintptr_t)1ul) {
+        \\#line 4 "/w/p.zig"
+        \\  t2.array[t1] = a0;
+        \\ }
+        \\ zig_loop_5:
+        \\ if (t3) {
+        \\  for (t1 = (uintptr_t)0ul; t1 < (uintptr_t)16ul; t1 += (uintptr_t)1ul) {
+        \\   t4.array[t1] = t2.array[t1] == t5.array[t1];
+        \\  }
+        \\  goto zig_loop_5;
+        \\ }
+        \\ zig_loop_9:
+        \\ goto zig_loop_9;
+        \\}
+    ;
+    const loops = try of_function(arena, (try c_text.find(arena, text, "p_lanes__1")).?);
+    try testing.expectEqual(2, loops.len);
+    try testing.expectEqual(2, loops[0].goto_id);
+    try testing.expectEqual(3, loops[1].goto_id);
+}
+
+test "of_function refuses a loop over lanes that no line closes" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const open = "static void p_f__1(void) {\n for (t1 = 0ul; t1 < 16ul; t1 += 1ul) {\n  }\n return;\n}\n";
+    try testing.expectError(error.LoopShape, of_function(arena, (try c_text.find(arena, open, "p_f__1")).?));
 }
 
 test "of_function refuses a loop with two gotos back, or with none" {
