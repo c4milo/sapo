@@ -4371,7 +4371,7 @@ What it leaves out:
 
 ## 68. Modules that export their own memset (2026-12-23)
 
-**Proposed** on 2026-12-23. The owner has not ruled yet.
+**Ruled** on 2026-12-23: "Rename it in the C", so the function takes a name of its own.
 
 A program can export a `memset` of its own. Zig 0.16 gives Linux programs one that writes a byte a
 step, so a module of vector stores in its place is common. Each proof of a file that imports such a
@@ -4392,18 +4392,31 @@ a slice to 0 was then PROVED, in 0.6 s and 36 MiB.
 
 The questions:
 
-1. What sapo does about it. Proposed: the driver gives the module's function a name of its own in the C,
-   so each `@memset` takes CBMC's model of `memset`. That model writes the byte to each place and
-   nothing else, and it costs no loop. A proof can still call the module's function by its Zig name,
+1. What sapo does about it. Proposed, and ruled: the driver gives the module's function a name of its own
+   in the C, so each `@memset` takes CBMC's model of `memset`. That model writes the byte to each place
+   and nothing else, and it costs no loop. A proof can still call the module's function by its Zig name,
    and prove that it does the same. The alternatives:
    - Each `@memset` calls the module's function, as the program does. A slip in that function then fails
      each proof that reaches it. But each `@memset` becomes a loop that `.unwind` must bound, also the
      one that writes `undefined`.
    - Leave it, and let the guide say so. The user then moves the export to the root file of the program,
      which no proof imports.
-2. Which names. Proposed: `memset`, `memcpy` and `memmove`, the three that the C backend writes itself.
-   The alternative is each name that CBMC declares, such as `strlen`. A module that exports one of those
+2. Which names. Proposed, and ruled: `memset`, `memcpy` and `memmove`, the three that the C backend
+   writes itself. The alternative is each name that CBMC declares, such as `strlen`. A module that exports one of those
    is rare, and the message of CBMC names it.
+
+What the build does:
+
+- `own_exports.zig` reads the C before the rest of the driver does. It takes the `#define` out and puts
+  the function's own name into its declaration. The function then has the name that the C backend gives
+  each function with no export, so contracts, stubs and the report find it as before.
+- An `extern fn memcpy` in Zig gave the same stop, by the same line of C. Its declaration goes, since zig.h
+  has one, and its calls take CBMC's model.
+- A second name of an exported `memset` still calls the module's function.
+- No other name needs this. zig.h declares these three alone, and a trial with an exported `strlen` was
+  PROVED as it is.
+- `examples/own_memset.zig` proves that a `memset` of vector stores sets each byte of a slice of up to
+  40 bytes and changes no other byte. One that leaves out the last bytes fails there.
 
 ## 69. A second stop of CBMC under Z3 (2026-12-23)
 

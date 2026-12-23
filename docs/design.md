@@ -348,6 +348,11 @@ each one. A Zig update must check each fact again.
   requires memory that it can write for 0 bytes too, and an empty slice can have none. So
   `rewrite_memset.zig` writes the `if`. Before that, a `@memset` of `sapo.allocator.alloc(u8, 0)`
   failed the proof of right code.
+- A function that a module exports as `memset` has two lines before the functions, `#define
+  codec_fill__2252 memset` and a declaration of `memset` with Zig's types. zig.h declares `memset` with
+  C's types, and CBMC refuses two types for one function. `own_exports.zig` takes the `#define` out and
+  puts the function's own name into the declaration, and does the same for `memcpy` and `memmove`
+  (decision 68). A declaration of one of the three as a second name, or as an `extern`, goes.
 - An element of a constant array at an index that the code computes is read from a literal, `t7 =
   (struct arr_3_u16_7){{...}}.array[t0];`. A read through a pointer reads the constant's global.
 - A `return` of a value is `return t<n>;` at the indent of its block, one space in the
