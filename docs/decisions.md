@@ -4075,8 +4075,7 @@ What it leaves out:
 ## 65. Proofs of a parser of a wire protocol (2026-12-22)
 
 **owner**: ruled on 2026-12-22. The owner took the proposals of questions 1, 2 and 3, and the order
-of question 5. Question 4, a bound for each loop, stays out. Questions 1 and 2 are built. Question 3 is
-not.
+of question 5. Question 4, a bound for each loop, stays out. Questions 1, 2 and 3 are built.
 
 The owner asked for the features that a parser of the Postgres wire protocol needs. A trial wrote
 proofs of one such parser with the sapo of today. It has three parts:
@@ -4193,13 +4192,34 @@ What the build does for a contract by a path:
 - `loops.zig` now counts each loop over the lanes of a vector operation, as CBMC does. Before, an
   invariant of a loop after such an operation went to another loop, and the proof failed.
 
+What the build does for the search:
+
+- `sapo.std_contracts.find_byte` is a contract by the path `mem.findScalarPos`. A file checks it in a proof
+  of its own before another proof takes its stub, as for each contract.
+- `ensures` states that no earlier byte holds the value for one free index, since a quantifier in the
+  stub cost more than the search. `check` itself gives that index any value. With the index left to the
+  proof, a check that forgot it would cover the first byte alone, and pass.
+- CBMC checks the contract for each start in a slice of up to 40 bytes in 86 s, and of up to 64 in 215
+  s. From the start of the slice alone, up to 256 bytes take 30 s, and up to 1,024 take 194 s. The
+  examples hold the checks of 40 and 256 bytes.
+- The example's parser keeps its state in a struct, and its loop calls a method of it. The driver
+  refused each invariant that named such a `var`, because the C sets it field by field. It now
+  follows the pointers back to the local.
+- With the stub and an invariant, the parse of each payload of up to 512 bytes takes 7 s, and its loop
+  ends. Before, a search in 16 bytes took 13 s.
+
 What it leaves out:
 
 - The proof that a second walk of the pairs stays inside a packet that the parse took, for each
   length. The walk trusts the parse, and an invariant of one loop cannot state what the other loop
   saw. For 16 bytes, it takes 134 s today.
 - Packets of more than 2,048 bytes. A free array of 10,000 bytes passes 4 GiB in the trial. The
-  build of question 2 must find why.
+  cause is sapo's own fill of the array: it writes each element in a pass of its own, and CBMC's memory
+  grows with the square of the length.
+- An invariant of a loop that holds a vector operation, such as the loop of `findScalarPos`. CBMC
+  refuses it, since the operation is a loop over its lanes in the C. A trial unwound those loops first,
+  with `goto-instrument`. The search was then PROVED for 64 bytes in 134 s, and had no result for 256
+  bytes in 600 s. So it helps the contract little, and the check from a fixed start helps more.
 
 ## 66. A second change to CBMC in sapo's bundles (2026-12-23)
 

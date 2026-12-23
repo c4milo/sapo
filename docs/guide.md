@@ -1200,6 +1200,98 @@ pub const proof_payload_is_in_the_bytes_options: sapo.Options = .{
   function.
 - An automatic set takes no contract by a path.
 
+### The search for a byte
+
+Each search of `std.mem` for one byte, such as `findScalar`, `indexOfScalar` and `splitScalar`, calls
+`std.mem.findScalarPos`. It compares 16 bytes at a time, and then the last bytes one by one. A proof of
+a parser that calls it unwinds all of that at each call. `sapo.std_contracts.find_byte` is a contract of
+that function for bytes. This method takes one C string after another
+([`examples/std_contracts_messages.zig`](../examples/std_contracts_messages.zig)):
+
+```zig
+    /// The next string, without its zero byte.
+    pub fn next(strings: *Strings) Error![]const u8 {
+        const start = strings.at;
+        const end = std.mem.findScalarPos(u8, strings.bytes, start, 0) orelse return error.NoEnd;
+        strings.at = end + 1;
+        return strings.bytes[start..end];
+    }
+```
+
+A proof of the file checks the contract, as for a contract that you write
+([`examples/std_contracts.zig`](../examples/std_contracts.zig)):
+
+```zig
+/// Checks the contract for each slice of up to 40 bytes, each start and each value. These slices
+/// take each part of the search.
+pub fn proof_search_contract() void {
+    var storage: [40]u8 = undefined;
+    find_byte.check(.{ sapo.any_slice(u8, &storage), sapo.any(usize), sapo.any(u8) });
+    sapo.cover(find_byte.index == 39, "the check takes the last byte too");
+}
+
+pub const proof_search_contract_options: sapo.Options = .{ .unwind = 17, .solver = .cadical, .contract = find_byte.checked };
+```
+
+The other proofs take the stub, which has no loop. The parser that calls `next` for each setting of a
+payload is PROVED for each payload of up to 512 bytes in 7 s, with an invariant of its own loop:
+
+```zig
+/// Holds before each pass. `next` can write each field of `strings`, so it says that the bytes are
+/// still the payload. Each setting took three bytes: a name of one byte, and two zero bytes.
+fn settings_hold(strings: Strings, count: usize, payload: []const u8) bool {
+    return strings.bytes.ptr == payload.ptr and strings.bytes.len == payload.len and
+        strings.at <= payload.len and count <= strings.at / 3;
+}
+
+/// Each pass takes a byte at least, so the loop ends.
+fn bytes_left(strings: Strings, _: usize, payload: []const u8) usize {
+    return payload.len - strings.at;
+}
+
+const settings_invariant = sapo.loop_invariant(messages.count_settings, settings_hold, .{
+    .values = &.{ "strings", "count", "payload" },
+    .decreases = bytes_left,
+});
+```
+
+```zig
+pub const proof_settings_are_in_the_payload_options: sapo.Options = .{
+    .stubs = &.{find_byte.stub},
+    .loop_invariants = &.{settings_invariant},
+};
+```
+
+The contract says that the result is null, or an index of the slice, from the start on, that holds
+the value. It also says that no byte before the result holds the value. The stub gives that second fact
+for one byte alone, at `find_byte.index`. A proof that needs the fact gives `index` any value first:
+
+```zig
+/// A string ends at the first zero byte. `find_byte.index` is any place of it, and holds no zero.
+pub fn proof_string_ends_at_its_first_zero() void {
+    var storage: [len_max]u8 = undefined;
+    const start = sapo.any(usize);
+    var strings: Strings = .{ .bytes = sapo.any_slice(u8, &storage), .at = start };
+    find_byte.index = sapo.any(usize);
+    const string = strings.next() catch return;
+    sapo.assert(strings.bytes[start + string.len] == 0, "a zero byte ends the string");
+    if (find_byte.index < start or find_byte.index - start >= string.len) return;
+    sapo.assert(string[find_byte.index - start] != 0, "the string holds no zero byte");
+}
+
+pub const proof_string_ends_at_its_first_zero_options: sapo.Options = .{ .stubs = &.{find_byte.stub} };
+```
+
+- The check covers the slices that its proof gives, and sapo does not compare them with the slices of
+  the stub's calls. This is so for each contract. In the example, one check takes each slice of up to 40
+  bytes with each start, in 86 s and 2,200 MiB. The other takes up to 256 bytes from the start of
+  the slice, in 30 s and 1,500 MiB.
+- A free start costs more than a long slice. Up to 64 bytes with any start took 215 s, and up to 1,024
+  from the start of the slice took 194 s.
+- `check` gives `find_byte.index` any value itself, so the check holds for each byte.
+- The check needs an `.unwind` of 17 at least. Set `.solver = .cadical` too: MiniSat had no result for up
+  to 40 bytes in five minutes.
+
 ### Recursive functions
 
 A contract can state a recursive function. While `check` runs the function, each call of the
@@ -1291,7 +1383,7 @@ const line_len_stub = sapo.stub_private("private_stub_lines.line_len", line_len_
 A proof lists the stub in `.stubs`, as it lists one of `sapo.stub`. A loop in a private function
 makes each proof of its callers unwind it. A stub with no loop gives each result that the function
 can give, and CBMC unwinds nothing for it. To check what the stub assumes, prove the function in
-its own file, in `pub const proofs`.
+its own file, in `pub const proofs`, or give it a [contract by its path](#contracts-by-path).
 
 - The driver finds the C function of the path. The C holds a function only when a proof calls it,
   and holds no inline function.
@@ -1301,7 +1393,8 @@ its own file, in `pub const proofs`.
   calls, and a proof that calls two instances stops the run.
 - The replacement takes the C types of the original: the same parameters and the same result. A
   replacement of other C types stops the run, and the message gives the C types of both.
-- A private function has no contract to stub, since no proof outside its file can check one.
+- `sapo.Contract` takes a path too, and a proof then checks what its stub gives. See
+  [Contracts by path](#contracts-by-path).
 
 ### Stubs of extern functions
 
@@ -1430,6 +1523,9 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
 - `.loop` names the loop: 0 for the first loop of the function in the source, 1 for the next.
 - `.values` names parameters of the function, and each `var` and `const` that it declares before
   the loop.
+- A loop that calls a method of a `var` may write each field of it, since the method takes a
+  pointer. So `holds` must also state the fields that stay the same, such as the slice that a parser
+  reads: its `ptr` and its `len` ([The search for a byte](#the-search-for-a-byte)).
 - After the loop, each `bool`, enum and integer of an odd width that `.values` names holds a value
   of its type, and `holds` need not say so
   ([`examples/loop_invariant.zig`](../examples/loop_invariant.zig), `proof_light_has_a_name`). C
@@ -1441,7 +1537,9 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
 - `holds` may write only its own locals. sapo checks its C, and stops with exit status 2 when it
   writes other memory.
 - `.decreases` names a function that shows that the loop ends. The next section tells how.
-- A loop inside a loop with an invariant needs an invariant of its own.
+- A loop inside a loop with an invariant needs an invariant of its own. A vector operation is a
+  loop over its lanes in the C, and takes no invariant. So a loop with an invariant cannot hold one: the
+  proof is NOT DECIDED, and CBMC says `Found loop without contract nested in a loop with a contract`.
 - A function that the loop calls can hold a loop with no invariant. CBMC 6.11.0 then fails each write
   to a local of that inner loop as `[modifies]`, although the code is correct. Give the inner loop an
   invariant too, or give the proof a stub of the function.
@@ -2191,6 +2289,7 @@ record the rulings.
 | `sapo.stub_private(path, replacement)` | Makes a proof call `replacement` in place of the private function of another file that `path` names. See [Stubs of private functions](#stubs-of-private-functions). |
 | `sapo.private(module, path)` | The declaration of `module` that `path` names, private or public. The module must be one of `.private_imports`. See [Private declarations of a module](#private-declarations-of-a-module). |
 | `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old`, `ensures` and `decreases`. `function` is a function, or the path of one ([Contracts by path](#contracts-by-path)). It gives `check`, `checked` and `stub`. |
+| `sapo.std_contracts.find_byte` | The contract of `std.mem.findScalarPos` for bytes, which each search for one byte calls. It gives `check`, `checked`, `stub` and `index`. See [The search for a byte](#the-search-for-a-byte). |
 | `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values`, `.modifies` and `.decreases`. |
 | `sapo.loop_invariant_private(path, holds, options)` | The same for a private or a generic function, which `path` names. See [Loop invariants by path](#loop-invariants-by-path). |
 | `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, of each enum of it, and of each other type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |

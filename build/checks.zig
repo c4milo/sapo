@@ -8,6 +8,7 @@ const std = @import("std");
 pub const refused_cases = @import("checks_refused.zig").refused_cases;
 
 const checks_automatic = @import("checks_automatic.zig");
+const checks_contracts = @import("checks_contracts.zig");
 const checks_replays = @import("checks_replays.zig");
 const checks_sarif = @import("checks_sarif.zig");
 const checks_values = @import("checks_values.zig");
@@ -91,13 +92,7 @@ pub const task_examples = [_]CheckedExample{
 pub const feature_examples = [_]CheckedExample{
     // The report must put a failed clause of a contract outside sapo's contract code, and a write
     // that modifies does not name at its Zig line.
-    .{ .file = "examples/contract.zig", .proofs = 18, .failures = &.{
-        "examples/contract.zig:39: note: [requires] the arguments meet the requires of the contract\n",
-        "examples/contract.zig:111: note: [ensures] the result meets the ensures of the contract\n",
-        "examples/contract.zig:188: note: [modifies] the code writes memory that modifies does not name\n",
-        "examples/contract.zig:245: note: [modifies] the code writes memory that modifies does not name\n",
-        "examples/contract.zig:187: note: [contract] the proof calls the function under its contract more than once; check one call in each proof\n",
-    } },
+    .{ .file = "examples/contract.zig", .proofs = 18, .failures = &checks_contracts.clauses },
     // The report names a failed loop invariant and a write outside .modifies at their Zig lines.
     // A second run gives a proof with loop contracts the result that the first run kept.
     .{ .file = "examples/loop_invariant.zig", .proofs = 9, .cached = ", from the cache\nsapo: proof_count_passes_reads_a_global: PROVED in ", .failures = &.{
@@ -149,10 +144,9 @@ pub const feature_examples = [_]CheckedExample{
         "examples/loop_by_path_records.zig:43:42: note: [index_out_of_bounds] index out of bounds\n",
     } },
     // A contract names a private and generic function by its path (decision 65).
-    .{ .file = "examples/contract_by_path.zig", .proofs = 4, .failures = &.{
-        "examples/contract_by_path.zig:75: note: [ensures] the result meets the ensures of the contract\n",
-        "examples/contract_by_path_messages.zig:15: note: [modifies] the code writes memory that modifies does not name\n",
-    } },
+    .{ .file = "examples/contract_by_path.zig", .proofs = 4, .failures = &checks_contracts.by_path },
+    // sapo's own contract of a search of the standard library, checked and used (decision 65).
+    .{ .file = "examples/std_contracts.zig", .proofs = 6, .failures = &checks_contracts.std_contracts },
     // A stub gives an extern C function a body in its proof, and the report gives the stub's input
     // at the stub's line. A proof with no stub fails at the call, with a hint (decision 52).
     .{ .file = "examples/extern_stub.zig", .proofs = 3, .failures = &.{
@@ -182,15 +176,7 @@ pub const feature_examples = [_]CheckedExample{
     } },
     // A contract of a recursive function: each inner call takes the contract's stub, and a failed
     // clause of an inner call names the line of the call (decision 56).
-    .{ .file = "examples/recursion.zig", .proofs = 4, .failures = &.{
-        "sapo: proof_skip_contract: PROVED in ",
-        "examples/recursion.zig:74: note: [requires] the arguments meet the requires of the contract\n",
-        "    in skip_unbounded at examples/recursion.zig:74\n    in check at ",
-        "examples/recursion.zig:31: note: [decreases] the call lowers the decreases value of the contract\n",
-        "    in skip_group at examples/recursion.zig:31\n    in skip at examples/recursion.zig:22\n",
-        "examples/recursion.zig:137: note: [contract] the function under the contract calls itself in a way that " ++
-            "the stand-in of inner calls does not take, such as through a pointer\n",
-    } },
+    .{ .file = "examples/recursion.zig", .proofs = 4, .failures = &checks_contracts.recursion },
     // A proof with a contract that runs out of objects at 10 bits runs again at 12, and its line
     // names the bits. A proof that sets them runs once (decision 57).
     .{ .file = "examples/object_bits.zig", .proofs = 2, .failures = &.{

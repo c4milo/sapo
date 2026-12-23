@@ -40,6 +40,8 @@ pub const excerpt_sources = [_][]const u8{
     "examples/loop_by_path_records.zig",
     "examples/contract_by_path.zig",
     "examples/contract_by_path_messages.zig",
+    "examples/std_contracts.zig",
+    "examples/std_contracts_messages.zig",
     "examples/extern_stub.zig",
     "examples/vector.zig",
     "examples/formatting.zig",

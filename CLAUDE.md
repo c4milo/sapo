@@ -94,7 +94,7 @@ does not compile counts as neither.
   `sapo_type.zig` reads the `sapo_any` and the `sapo_invariant` of a type, and `sapo_composite.zig`
   makes the values of composite types and marks the shape of each one for the report, and its `fill`
   gives each element of a storage any value. `sapo_quantifier.zig` holds `sapo.forall` and
-  `sapo.exists`.
+  `sapo.exists`. `sapo_std_contracts.zig` holds the contracts of functions of the standard library.
   `sapo_private.zig` holds `sapo.private`, which reads a declaration of an opened module by its
   path. `sapo_tables_empty.zig` is the file of the imports `sapo_shapes` and `sapo_refusals` of the
   library's tests.
@@ -193,6 +193,8 @@ does not compile counts as neither.
   `examples/loop_by_path_records.zig`,
   `examples/contract_by_path.zig` shows a contract of a private and generic function, with the module
   `examples/contract_by_path_messages.zig`,
+  `examples/std_contracts.zig` shows a parser of C strings proved with sapo's contract of the search for
+  a byte, with the module `examples/std_contracts_messages.zig`,
   `examples/module_target.zig` shows proofs of the module `examples/module_target_machine.zig`,
   which the build makes for another target, in another mode, and `examples/module_graph.zig`
   shows a failure in `examples/module_graph/digits.zig`, a module that its import

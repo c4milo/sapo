@@ -324,7 +324,9 @@ each one. A Zig update must check each fact again.
 - The C names the parameters `a0`, `a1` and on, in order. It drops each `comptime` parameter, and
   each parameter of a type with no bits.
 - A `var` is a local. The statement that gives it its first value comes before a comment
-  `/* dbg_var_ptr:<name> */`.
+  `/* dbg_var_ptr:<name> */`. The C can set a struct, a union, an optional or an array field by
+  field, through pointers into the local: `t1 = (uintptr_t *)&t0.at;`, then `(*t1) = 0ul;`. The driver
+  follows the last such statement back to the local.
 - A `const` keeps its value in a local `t<v>`. The statement `t<p> = (<type>)&t<v>;` comes before
   a comment `/* dbg_var_val:<name> */`. The C can use `t<v>` for another value after the last read
   of the `const`.
@@ -758,6 +760,11 @@ that a proof has checked (decision 15).
 - The report names DFCC's checks of a function contract: `[modifies]` for a write outside the
   places, and `[contract]` for a second call of the function in one proof, or a recursive call
   that does not pass through the macro, such as a call through a pointer.
+
+- `sapo.std_contracts.find_byte` is a contract by the path `mem.findScalarPos` (decision 65). Its
+  `ensures` reads a global of the library, `index`, for the fact that no earlier byte holds the value.
+  Its `check` gives that global any value before it calls the function, so no check covers one index
+  alone. In a stub, the global has the value that the proof gave it, or 0.
 
 ## 10. Loop invariants
 
