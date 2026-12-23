@@ -4291,6 +4291,8 @@ What the build does:
   bundle before fails it, and one with the patch passes. The script then writes the archive.
 - `goto-instrument` reads the C of CBMC's library with a `gcc` from PATH. The check gives it one that
   runs the compiler of the builds.
+- `tools/bundle_check` proves `count_whole`, whose loop has an invariant and calls a function that holds
+  a loop with none. The CBMC of the bundle before fails that proof.
 
 ## 67. A fill of integers in one step (2026-12-23)
 

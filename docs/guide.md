@@ -1590,9 +1590,10 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
 - A loop inside a loop with an invariant needs an invariant of its own. A vector operation is a
   loop over its lanes in the C, and takes no invariant. So a loop with an invariant cannot hold one: the
   proof is NOT DECIDED, and CBMC says `Found loop without contract nested in a loop with a contract`.
-- A function that the loop calls can hold a loop with no invariant. CBMC 6.11.0 then fails each write
-  to a local of that inner loop as `[modifies]`, although the code is correct. Give the inner loop an
-  invariant too, or give the proof a stub of the function.
+- A function that the loop calls can hold a loop with no invariant, which `.unwind` bounds. The CBMC
+  that sapo's build fetches proves such a loop (decision 66). A `cbmc` 6.11.0 of your own on PATH fails
+  each write to a local of the inner loop as `[modifies]`, although the code is correct. With it, give
+  the inner loop an invariant too, or give the proof a stub of the function.
 
 A failed invariant prints `[loop_invariant]` at the line of the loop. A proof with loop invariants or a
 contract starts at 10 object bits, because CBMC's checks of `modifies` cost about twice as much

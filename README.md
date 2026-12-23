@@ -342,9 +342,10 @@ report a failure that is not there. A proof trusts each one:
   alone, and sapo models `tan` the same way. A check that reads the value of one can fail on
   correct code, so run the replay test of such a failure.
 - The bundle that the build fetches when `PATH` holds no `cbmc`. `tools/cbmc_bundle.sh` builds it
-  from pinned commits, and `build.zig.zon` pins it by its hash. Its CBMC has one change that no
-  release has: `tools/cbmc_9161.patch`, which corrects how CBMC reads an array back from Z3. A `cbmc`
-  on `PATH` takes the place of the bundle's.
+  from pinned commits, and `build.zig.zon` pins it by its hash. Its CBMC has two changes that no
+  release has. `tools/cbmc_9161.patch` corrects how CBMC reads an array back from Z3, and
+  `tools/cbmc_9164.patch` how it checks a loop with an invariant that calls a function with a loop. A
+  `cbmc` on `PATH` takes the place of the bundle's.
 - Your proof. Each `sapo.assume` removes inputs. Each `sapo.stub` replaces a function, and no proof
   checks the replacement against the function, unless the stub is a contract's. sapo does not
   check that the clauses of a contract write no memory.
