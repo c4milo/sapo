@@ -328,7 +328,8 @@ each one. A Zig update must check each fact again.
   (uintptr_t)<count>ul; t<n> += (uintptr_t)1ul) {`, then its body, then `}` at the indent of the
   `for`. A loop of Zig is a label and a `goto`, so each `for` loop is a vector operation's. CBMC
   bounds it by `.unwind`, and a proof of `examples/vector.zig` fails at `[unwind]` at the line of
-  the operation with an `.unwind` of 16 (decision 53).
+  the operation with an `.unwind` of 16 (decision 53). In a function that holds a loop with an
+  invariant, `lanes.zig` writes the body once for each lane in place of the `for` loop (decision 71).
 - The C declares each local of a function, `t<n>`, at the top of the body. CBMC names it
   `<function>::1::t<n>`.
 - The C names the parameters `a0`, `a1` and on, in order. It drops each `comptime` parameter, and
@@ -805,6 +806,10 @@ A loop invariant lets CBMC prove a loop for every count of passes (decision 21).
   `zig_loop_<n>` that comes k-th in the function. CBMC numbers the loops of a function in the order
   of their gotos back, so an inner loop comes before the loop that holds it. It also numbers each
   C `for` over the lanes of a vector operation (§3), which `.loop` does not count.
+- CBMC takes no loop without a contract inside a loop with one. So `lanes.zig` writes out the lanes of
+  each vector operation in the function of each loop invariant, before the driver makes the contracts
+  (decision 71). The proofs of that function's invariants run CBMC with
+  `--max-field-sensitivity-array-size 0`, so that CBMC does not follow each item of a short array apart.
 - A value is a parameter, by its position among the parameters that the C keeps, or a `var` or a
   `const` that the function declares before the loop (§3). The driver refuses a `const` whose local
   the loop writes. The C type of each value must be the C type of the parameter of `holds`.

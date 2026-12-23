@@ -170,6 +170,7 @@ pub const feature_examples = [_]CheckedExample{
         "examples/vector.zig:21: note: [unwind] a loop here can run more times than the proof's .unwind allows\n",
         "    in line_len at examples/vector.zig:21\n",
     } },
+    .{ .file = "examples/vector_invariant.zig", .proofs = 3, .failures = &checks_values.vector_invariant },
     .{ .file = "examples/bit_cast.zig", .proofs = 6, .failures = &checks_values.bit_casts, .failed = 1 },
     // A line that `std.Io.Writer` formats: each proof checks each path apart (decision 55). The
     // solver picks the length, so the check holds its type alone.

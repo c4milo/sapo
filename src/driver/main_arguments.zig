@@ -286,6 +286,7 @@ pub fn cbmc_options(
         .cache = arguments.cache,
         .fill_loops = arguments.fill_loops,
         .paths = proof.paths,
+        .lanes_written_out = proof.lanes_written_out,
     };
 }
 
@@ -374,13 +375,15 @@ test "cbmc_options takes the solver of the proof first, then the solver of the a
     try testing.expectEqual(&results, (try cbmc_options(arena, with_cache, .{}, "p.sapo.c", .{ .name = "proof_c", .unwind = null, .should_fail = false })).cache.?);
 }
 
-test "cbmc_options checks each path apart for a proof with .paths alone" {
+test "cbmc_options takes .paths and the written out lanes from the proof that has them" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const arguments: Arguments = .{ .c_path = "p.c", .zig_lib = "/lib" };
     try testing.expect((try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_a", .unwind = null, .should_fail = false, .paths = true })).paths);
-    try testing.expect(!(try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false })).paths);
+    try testing.expect((try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_a", .unwind = null, .should_fail = false, .lanes_written_out = true })).lanes_written_out);
+    const plain = try cbmc_options(arena, arguments, .{}, "p.sapo.c", .{ .name = "proof_b", .unwind = null, .should_fail = false });
+    try testing.expect(!plain.paths and !plain.lanes_written_out);
 }
 
 test "cbmc_options takes the memory limit of the proof first, then of the arguments, then the default" {

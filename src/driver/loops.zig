@@ -60,12 +60,12 @@ fn number(loops: []Loop, lines: []const []const u8) error{LoopShape}!void {
 }
 
 /// Whether `line` starts a loop over the lanes of a vector operation.
-fn starts_lanes(line: []const u8) bool {
+pub fn starts_lanes(line: []const u8) bool {
     return std.mem.startsWith(u8, std.mem.trimStart(u8, line, " "), lanes_prefix);
 }
 
 /// The index of the `}` that closes the loop at `start`: the first one of the same indentation.
-fn end_of_lanes(lines: []const []const u8, start: usize) error{LoopShape}!usize {
+pub fn end_of_lanes(lines: []const []const u8, start: usize) error{LoopShape}!usize {
     const indentation = lines[start].len - std.mem.trimStart(u8, lines[start], " ").len;
     for (lines[start + 1 ..], start + 1..) |line, index| {
         if (line.len == indentation + 1 and std.mem.eql(u8, std.mem.trimStart(u8, line, " "), "}")) return index;

@@ -136,7 +136,8 @@ does not compile counts as neither.
   places of a statement, `undefined_literal.zig` judges each constant, `undefined_types.zig` reads the
   structs, `memory_call.zig` reads a `memset`, a `memcpy` or a `memmove`, `own_exports.zig` gives an exported
   `memset` its own name (decision 68), `bit_casts.zig` writes each `@bitCast` of a vector of bools
-  as Zig defines it (decision 70), `copies.zig` puts a
+  as Zig defines it (decision 70), `lanes.zig` writes out the lanes of a vector operation in a function
+  whose loop has an invariant (decision 71), `copies.zig` puts a
   copy of each item before each copy of a slice (decision 65), `c_text_marks.zig` reads a line of the C without
   these pieces,
   `c_text.zig` reads functions and statements from the C, `loops.zig` finds a function's loops
@@ -205,6 +206,8 @@ does not compile counts as neither.
   `examples/module_graph_checksum.zig` imports, `examples/private_import.zig` reads the
   private declarations of the module `examples/private_import/` with `sapo.private`, and
   `examples/bit_cast.zig` shows a fast scan that casts a vector of bools to an integer,
+  `examples/vector_invariant.zig` shows a fast search in a loop with an invariant, in a reader of pairs of
+  strings,
   `examples/extern_stub.zig` shows a stub of an extern C function, `examples/vector.zig` shows a
   scan on `@Vector` of 128 bytes with an `.unwind` of 17, `examples/formatting.zig` shows a
   line that `std.Io.Writer` formats, with `.paths`, and `examples/recursion.zig` shows the contract

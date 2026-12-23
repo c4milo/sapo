@@ -1025,6 +1025,77 @@ PROVED.
   gives it 16. So a read of a vector of bools through a `*const u16` is wrong in a proof, and sapo does
   not see it.
 
+### Vectors in a loop with an invariant
+
+A loop with an [invariant](#loop-invariants) can hold vector operations
+([`examples/vector_invariant.zig`](../examples/vector_invariant.zig)). This search for a zero byte
+compares 16 bytes a pass, as the search of a fast parser does:
+
+```zig
+/// The index of the first zero byte at or after `start`, or null. `start` is at most `bytes.len`.
+fn find_zero(bytes: []const u8, start: usize) ?usize {
+    const zeros: Block = @splat(0);
+    var at = start;
+    while (bytes.len - at >= block_len) : (at += block_len) {
+        const block: Block = bytes[at..][0..block_len].*;
+        const equal: u16 = @bitCast(block == zeros);
+        if (equal != 0) return at + @ctz(equal);
+    }
+    while (at < bytes.len) : (at += 1) {
+        if (bytes[at] == 0) return at;
+    }
+    return null;
+}
+```
+
+The proof checks the [contract](#stubs-and-contracts) of `find_zero` for each start in a slice. The
+invariant says that no zero byte is between the start and `at`. It checks one byte, at any place, so
+it needs no loop:
+
+```zig
+/// Holds before each pass of both loops of `find_zero`.
+fn scan_holds(at: usize, bytes: []const u8, start: usize) bool {
+    return start <= at and at <= bytes.len and no_zero_between(bytes, start, at);
+}
+
+fn bytes_left(at: usize, bytes: []const u8, _: usize) usize {
+    return bytes.len - at;
+}
+
+/// Checks the contract for each start of a slice of up to 512 bytes.
+pub fn proof_search_contract() void {
+    var storage: [512]u8 = undefined;
+    place = sapo.any(usize);
+    search.check(.{ sapo.any_slice(u8, &storage), sapo.any(usize) });
+}
+
+pub const proof_search_contract_options: sapo.Options = .{ .solver = .z3, .contract = search.checked, .loop_invariants = &.{
+    sapo.loop_invariant(find_zero, scan_holds, .{ .values = &.{ "at", "bytes", "start" }, .decreases = bytes_left }),
+    sapo.loop_invariant(find_zero, scan_holds, .{ .loop = 1, .values = &.{ "at", "bytes", "start" }, .decreases = bytes_left }),
+} };
+```
+
+A parser then takes the stub of the contract in place of the search, as `proof_a_pair_holds_no_zero` of
+the example does.
+
+- Choose by the search. From the first byte of the slice, `.unwind` is faster below about 1,024 bytes. From
+  any start, use the invariant:
+
+  | Search, 16 bytes a pass | `.unwind` | Loop invariants |
+  | --- | --- | --- |
+  | From the first byte, 256 bytes | 1.9 s, 97 MiB | 8.4 s, 331 MiB |
+  | From the first byte, 1,024 bytes | 15 s, 603 MiB | 14 s, 404 MiB |
+  | From the first byte, 2,048 bytes | 100 s, 1,863 MiB | 25 s, 617 MiB |
+  | From the first byte, 10,000 bytes | not run | 157 s, 2,192 MiB |
+  | From any start, 128 bytes | no result in 85 s | not run |
+  | From any start, 1,024 bytes | not run | 54 s, 655 MiB |
+
+- Try `.solver = .z3` for a search with `@bitCast` and `@ctz`. Z3 proved one of 256 bytes in 18 s, CaDiCaL in
+  55 s, and MiniSat had no result in a minute.
+- `.loop` counts the loops of the source alone, and not the vector operations.
+- Each vector operation adds an assignment for each lane, and CBMC checks each assignment against what
+  the loop may write. So keep the other work of the parser out of the function of the scan.
+
 ## Long inputs
 
 `any_slice` gives each byte of its storage any value in one step (decision 67). So the length of the
@@ -1620,9 +1691,8 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
 - `holds` may write only its own locals. sapo checks its C, and stops with exit status 2 when it
   writes other memory.
 - `.decreases` names a function that shows that the loop ends. The next section tells how.
-- A loop inside a loop with an invariant needs an invariant of its own. A vector operation is a
-  loop over its lanes in the C, and takes no invariant. So a loop with an invariant cannot hold one: the
-  proof is NOT DECIDED, and CBMC says `Found loop without contract nested in a loop with a contract`.
+- A loop inside a loop with an invariant needs an invariant of its own. A vector operation needs none
+  ([Vectors in a loop with an invariant](#vectors-in-a-loop-with-an-invariant)).
 - A function that the loop calls can hold a loop with no invariant, which `.unwind` bounds. The CBMC
   that sapo's build fetches proves such a loop (decision 66). A `cbmc` 6.11.0 of your own on PATH fails
   each write to a local of the inner loop as `[modifies]`, although the code is correct. With it, give

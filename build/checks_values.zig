@@ -1,7 +1,7 @@
 //! The lines that the report writes for the examples of values that no type holds: reads of
 //! undefined memory (decision 58), and values that an enum or an error set does not name (decision
 //! 63). It also holds those of the copies of a free length (decision 65), and of the casts of vectors
-//! (decision 70). `checks.zig` reads them.
+//! (decisions 70 and 71). `checks.zig` reads them.
 
 pub const undefined_reads = [_][]const u8{
     "examples/undefined.zig:36:40: note: [undefined] a read of undefined memory\n",
@@ -24,6 +24,13 @@ pub const bit_casts = [_][]const u8{
     "examples/bit_cast.zig:59:16: note: [assert] only the first lane counts\n",
     "sapo: proof_a_cast_to_a_float_is_not_decided: NOT DECIDED in ",
     "examples/bit_cast.zig:95: error: [bit_cast] sapo cannot write this @bitCast of a vector, which Zig's C gets wrong (not decided)\n",
+};
+
+/// A loop with an invariant holds vector operations, and a wrong step breaks the invariant (decision 71).
+pub const vector_invariant = [_][]const u8{
+    "sapo: proof_search_contract: PROVED in ",
+    "sapo: proof_a_pair_holds_no_zero: PROVED in ",
+    "examples/vector_invariant.zig:99: note: [loop_invariant] a pass of the loop breaks the loop invariant\n",
 };
 
 pub const enum_values = [_][]const u8{
