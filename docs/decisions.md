@@ -4606,3 +4606,67 @@ took 5.3 s in place of 7.4 s. That is too little for the second form in the driv
 What stays as it was: CBMC writes a trace for each `sapo.assert` that an input reaches. In a loop with a
 contract, a trace is long. A loop with 13 vector operations and 9 asserts passed the driver's limit of 1 GiB,
 and the run stopped with `StreamTooLong`. One assert of all nine facts was PROVED.
+
+## 72. The counter of a `for` loop in an invariant (2026-12-23)
+
+**Proposed** on 2026-12-23. The owner has not ruled yet.
+
+A loop invariant names the values that change in the loop. `.values` names a parameter, or a `var` or a
+`const` before the loop. The counter of a `for` loop is none of them. So an invariant cannot say how far
+the loop got, and correct code fails:
+
+```zig
+fn zeros(bytes: []const u8) usize {
+    var count: usize = 0;
+    for (bytes) |byte| {
+        if (byte == 0) count += 1;
+    }
+    return count;
+}
+```
+
+- With `.values = &.{ "index", "count" }`, sapo stops: `index is no parameter of zeros, and no var or const
+  that it declares before the loop`. That is so also when the loop has a capture named `index`.
+- With `count <= bytes.len` alone, the proof fails at `[loop_invariant]`, because `count` could be
+  `bytes.len` before a pass.
+- The author must write the loop again as a `while`. A function of another file, such as one of `std`,
+  cannot be written again.
+
+This came from the search for a byte. The owner asked for a check of `std.mem.findScalarPos` from any start for
+more than 40 bytes. The function has a loop over vectors, which decision 71 opened, and then a `for` over
+the last bytes.
+
+A trial gave `holds` the counter: the count of the passes that the loop finished. It reads 0 before the first
+pass and the length after the last one.
+
+| Proof | Result |
+| --- | --- |
+| `zeros` of up to 4,096 bytes, with `passes <= bytes.len and count <= passes` | PROVED in 1.8 s, 116 MiB |
+| `zeros` of up to 512 bytes, unrolled with `.unwind = 513` | no result in 90 s |
+| A `for` over two slices and `4..`, one over `0..limit` with a `break`, and one that writes each item | PROVED in 0.9 s to 1.4 s |
+| `std.mem.findScalarPos`, any start, up to 128 bytes, an invariant for each loop | PROVED in 471 s, 967 MiB |
+| The same with an invariant for the first loop alone | PROVED in 590 s, 1,086 MiB |
+
+The runs of the search shared the machine with other proofs. Today the check of that function covers any
+start for up to 40 bytes, in 86 s. For 128 bytes it had no result in four minutes.
+
+The questions:
+
+1. How a proof names the counter. Proposed: `sapo.passes` in `.values`, as in
+   `.values = &.{ sapo.passes, "count", "bytes" }`. `holds` takes it as a `usize`. The alternatives:
+   - The name of the index capture, such as `index`. A loop with no such capture has no name for it. With
+     `for (bytes, 4..)`, the capture starts at 4. After the last pass, it has a value that no pass had.
+   - The text `"for"`. It is no name of a Zig variable, but a reader cannot tell what it counts.
+2. The loops that have one. Proposed: each `for` loop, with any count of slices and ranges. A `while` loop has
+   none, and sapo refuses `sapo.passes` there with a text that says so. The alternative is a counter that sapo
+   adds to each `while` loop, which changes the code under proof.
+3. The search for a byte. Proposed: `sapo.std_contracts.find_byte` holds the invariants of both loops beside the
+   contract, and the proof that checks the contract names them. The check then covers any start of up to 128
+   bytes in place of 40. It takes about 8 minutes, and sapo's cache keeps the result. A run stops at 600 s, so a
+   slower machine needs a longer `.timeout_seconds` of `add_proofs`. sapo's own examples keep the check of 40
+   bytes. The alternatives:
+   - No change to `find_byte`. A parser that needs a longer check writes its own search, as
+     `examples/vector_invariant.zig` does. That one took 54 s for 1,024 bytes from any start. The search of `std`
+     is then not proved for these lengths.
+   - A second contract, for calls that start at 0 alone. A parser then calls `findScalar(u8, bytes[at..], 0)`.
+     Its check needs no free start, and took 194 s for 1,024 bytes. The stub fails a call with another start.
