@@ -6,15 +6,10 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const c_text = @import("c_text.zig");
 const locate = @import("locate.zig");
 const by_path = @import("by_path.zig");
 const Definition = by_path.Definition;
 const Search = by_path.Search;
-
-/// The words before a C definition's result type that do not change its type: the storage class,
-/// and the hint of a cold function (design §3).
-const attribute_words = [_][]const u8{ "static", "zig_cold" };
 
 pub const Error = error{StubRefused} || Allocator.Error;
 
@@ -43,34 +38,12 @@ pub fn original_of(arena: Allocator, search: Search, request: Request, refusal: 
 /// jump at the top of the original passes its parameters to the replacement, and returns its
 /// result.
 fn check_types(arena: Allocator, original: Definition, replacement: Definition, request: Request, refusal: *[]const u8) Error!void {
-    const original_types = try prototype(arena, original);
-    const replacement_types = try prototype(arena, replacement);
+    const original_types = try by_path.prototype(arena, original);
+    const replacement_types = try by_path.prototype(arena, replacement);
     if (std.mem.eql(u8, original_types, replacement_types)) return;
     refusal.* = try std.fmt.allocPrint(arena, "proof {s} stubs {s} with a function of other C types: the original is {s}, and the replacement is {s}. " ++
         "Give the replacement the parameters and the result of the original", .{ request.proof, request.path, original_types, replacement_types });
     return error.StubRefused;
-}
-
-/// The C types of a definition, as `<result> (<parameter>, <parameter>)`, without the words of
-/// `attribute_words`.
-fn prototype(arena: Allocator, definition: Definition) Allocator.Error![]const u8 {
-    const at = std.mem.indexOf(u8, definition.line, definition.name).?;
-    var words: std.ArrayList([]const u8) = .empty;
-    var head = std.mem.tokenizeScalar(u8, definition.line[0..at], ' ');
-    while (head.next()) |word| {
-        if (!is_attribute(word)) try words.append(arena, word);
-    }
-    const function: c_text.Function = .{ .name = definition.name, .definition = definition.line, .lines = &.{} };
-    var types: std.ArrayList([]const u8) = .empty;
-    for (try c_text.parameters(arena, function)) |parameter| try types.append(arena, parameter.type_name);
-    return std.fmt.allocPrint(arena, "{s} ({s})", .{ try std.mem.join(arena, " ", words.items), try std.mem.join(arena, ", ", types.items) });
-}
-
-fn is_attribute(word: []const u8) bool {
-    for (attribute_words) |attribute| {
-        if (std.mem.eql(u8, word, attribute)) return true;
-    }
-    return false;
 }
 
 // Tests.
@@ -121,17 +94,6 @@ test "original_of finds the function of a path, and ignores a hint of the C back
     const search: Search = .{ .text = sample_c, .defined = try by_path.definitions(arena, sample_c), .locator = &locator };
     const original = try original_of(arena, search, request, &refusal);
     try testing.expectEqualStrings("lines_count__12", original);
-}
-
-test "prototype keeps the result type, and drops static and the hint of a cold function" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    // Lines that Zig 0.16.0 writes for a cold function and a `noreturn` one (design §3).
-    const cold = "static zig_cold uint8_t hint_cold__212(uint8_t const a0) {";
-    try testing.expectEqualStrings("uint8_t (uint8_t)", try prototype(arena, .{ .name = "hint_cold__212", .line = cold }));
-    const never = "static zig_cold zig_noreturn void hint_never__214(uint8_t const a0) {";
-    try testing.expectEqualStrings("zig_noreturn void (uint8_t)", try prototype(arena, .{ .name = "hint_never__214", .line = never }));
 }
 
 test "original_of refuses a replacement of other C types, and names both" {

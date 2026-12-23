@@ -60,10 +60,11 @@
 - `src/root.zig` exports a manifest, `sapo_manifest`: one line for each proof, as `<name>
   unwind=<n|null> should_fail=<true|false> reach_checks=<true|false> paths=<true|false>
   solver=<name|null> memory_mib=<n|null> object_bits=<n|null> stubs=<n>
-  stub_paths=<index>:<path>,... invariants=<loop>/<values>/<modifies>;... contract=<n|null>
+  stub_paths=<index>:<path>,... invariants=<loop>/<values>/<modifies>;... contract=<n|n:<path>|null>
   namespace=<proofs|>`. `stub_paths` gives the index and the path of each stub of a private
   function (§9, decision 49). `contract` gives the count of the places of the contract that the
-  proof checks (§9), also for an automatic proof (decision 39). `reach_checks` is the option of
+  proof checks (§9), also for an automatic proof (decision 39), and the path of a contract that has
+  one (decision 65). `reach_checks` is the option of
   decision 38, and `paths` the option of decision 55.
   `sapo.manifest` writes it at compile time. `namespace` is empty for a proof of the file itself.
 - Each function of `src/sapo_proofs.zig` that reads the proofs of the file sets Zig's quota of
@@ -736,11 +737,22 @@ that a proof has checked (decision 15).
   counts as a call of its function. A trail leaves out `before_call`,
   `after_call`, `inner` and `abstraction` of `sapo_contract.zig`, since they are sapo's code
   (decisions 39 and 56).
+- `sapo.Contract(path, Spec)` names the function by its path (decision 65). The library makes a
+  function of the types that `ensures` takes, a placeholder, and the proof root exports it as the
+  function under the contract. The manifest gives the path after the count of the places,
+  `contract=1:lines.Scanner.read`. `contract_path.zig` takes the only function of the path whose C
+  types are those of the placeholder, among all the functions of the C. The rewrite puts the jump of
+  a stub into the placeholder, `SAPO_STUB_<placeholder>=<function>`. The dispatcher and the C contract
+  then stand for the function of the path.
+- `llvm_ir_types.zig` compares the Zig types of the two. The LLVM IR of the proofs holds the alias
+  `@sapo_contract_function_<proof>`, which leads to the placeholder. The metadata of each function
+  names the node of its type, `type: !1170`, and LLVM holds one node for equal types. The driver
+  stops with exit status 2 when the nodes differ, or when the IR lacks one of the functions.
 - `sapo.Contract` and the proof file refuse at compile time: a spec with no clause, a public
   declaration other than `requires`, `ensures`, `modifies`, `old` and `decreases`, a clause with
   the wrong parameters or result, a `decreases` that gives no unsigned integer or tuple of them, a place that is not a mutable pointer or slice, more than 16 places, `old`
   without `ensures`, two stubs of one function in one proof, the stub of a contract that no proof
-  of the file checks, and a function that is generic, inline or has more than 8 parameters. A stub
+  of the file checks, a path with no `ensures`, and a function that is generic, inline or has more than 8 parameters. A stub
   takes a function of Zig's calling convention or C's, and a contract Zig's alone (decision 52). A
   contract that an automatic set checks counts as checked (decision 39).
 - The report names DFCC's checks of a function contract: `[modifies]` for a write outside the
@@ -763,7 +775,8 @@ A loop invariant lets CBMC prove a loop for every count of passes (decision 21).
   `sapo.stub_private`, before it reads the C of the loop.
 - The driver reads the C names of the two functions from the pointers. `.loop` k names the label
   `zig_loop_<n>` that comes k-th in the function. CBMC numbers the loops of a function in the order
-  of their gotos back, so an inner loop comes before the loop that holds it.
+  of their gotos back, so an inner loop comes before the loop that holds it. It also numbers each
+  C `for` over the lanes of a vector operation (§3), which `.loop` does not count.
 - A value is a parameter, by its position among the parameters that the C keeps, or a `var` or a
   `const` that the function declares before the loop (§3). The driver refuses a `const` whose local
   the loop writes. The C type of each value must be the C type of the parameter of `holds`.

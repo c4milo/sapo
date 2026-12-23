@@ -7,6 +7,9 @@ const Allocator = std.mem.Allocator;
 const Solver = @import("cbmc.zig").Solver;
 const manifest_bytes = @import("manifest_bytes.zig");
 const legal = @import("legal.zig");
+const manifest_invariants = @import("manifest_invariants.zig");
+
+pub const LoopInvariant = manifest_invariants.LoopInvariant;
 
 pub const Proof = struct {
     name: []const u8,
@@ -42,6 +45,10 @@ pub const Proof = struct {
     /// The count of the places of the contract that the proof checks, or null for a proof that
     /// checks none (decision 22).
     contract_places: ?u32 = null,
+    /// The path of the function under that contract when a path names it, and the C name of that
+    /// function, which `contract_path.zig` finds (decision 65).
+    contract_path: []const u8 = "",
+    contract_function: []const u8 = "",
     /// The C contract of the function that the proof checks. The driver makes it from the C after
     /// it rewrites it.
     function_contract: ?@import("contract_check.zig").FunctionContract = null,
@@ -52,23 +59,12 @@ pub const Proof = struct {
     /// The `-D` macros that turn on the proof's stubs. The manifest does not hold them: the
     /// driver reads them from the C after it parses the manifest.
     defines: []const []const u8 = &.{},
-};
 
-/// One loop invariant of a proof, as the manifest lists it:
-/// `<loop>/<values>/<modifies>/<decreases>/<legal>`, each list joined by commas, then `/<path>` when
-/// a path names its function. The driver reads the C names of its functions from the C.
-pub const LoopInvariant = struct {
-    loop: u32,
-    values: []const []const u8,
-    modifies: []const []const u8,
-    /// Null for no `.decreases`, 0 for one that gives an unsigned integer, and else the fields of
-    /// the tuple that it gives (decision 47).
-    decreases: ?u32 = null,
-    /// The legal values of each of `values` (decision 62), or none when a test names none.
-    legal: []const []const legal.Range = &.{},
-    /// The path of the function when no pointer names it, and the C name of that function.
-    path: []const u8 = "",
-    function: []const u8 = "",
+    /// Whether a Zig test can do what the proof does. A test applies no stub, and calls no function
+    /// that a path names.
+    pub fn takes_replay(proof: Proof) bool {
+        return proof.stubs == 0 and proof.contract_path.len == 0;
+    }
 };
 
 /// A stub of a private function, as the manifest lists it: `<index>:<path>`.
@@ -77,13 +73,6 @@ pub const StubPath = struct {
     path: []const u8,
 };
 
-/// The most loop invariants of one proof: the library's `sapo.loop_invariants_max`.
-pub const loop_invariants_max = 16;
-/// The most names in the values, or in the `.modifies`, of one invariant: the library's
-/// `values_max`.
-pub const names_max = 16;
-/// The most fields of the tuple of a `.decreases`: the library's `decreases_fields_max`.
-pub const decreases_fields_max = 8;
 /// The most places of the contract that a proof checks: the library's `sapo.places_max`.
 pub const places_max = 16;
 
@@ -192,9 +181,9 @@ fn parse_other_field(arena: Allocator, proof: *Proof, field: []const u8) Error!v
     } else if (value_of(field, "solver=")) |value| {
         proof.solver = if (is_null(value)) null else try parse_solver(value);
     } else if (value_of(field, "invariants=")) |value| {
-        proof.loop_invariants = try parse_invariants(arena, value);
+        proof.loop_invariants = try manifest_invariants.parse(arena, value);
     } else if (value_of(field, "contract=")) |value| {
-        proof.contract_places = try parse_places(value);
+        try parse_contract(proof, value);
     } else if (value_of(field, "stub_paths=")) |value| {
         proof.stub_paths = try parse_stub_paths(arena, value);
     } else return error.ManifestMalformed;
@@ -224,59 +213,21 @@ fn check_stub_paths(proof: Proof) Error!void {
     }
 }
 
+/// Reads the value of the field `contract=`: the count of the places, and `:<path>` when a path
+/// names the function.
+fn parse_contract(proof: *Proof, value: []const u8) Error!void {
+    const colon = std.mem.indexOfScalar(u8, value, ':') orelse value.len;
+    proof.contract_places = try parse_places(value[0..colon]);
+    if (colon == value.len) return;
+    if (proof.contract_places == null or colon + 1 == value.len) return error.ManifestMalformed;
+    proof.contract_path = value[colon + 1 ..];
+}
+
 /// The count of the places of a contract, or null, at most `places_max`.
 fn parse_places(value: []const u8) Error!?u32 {
     const places = try parse_optional_number(value) orelse return null;
     if (places > places_max) return error.ManifestMalformed;
     return places;
-}
-
-/// The loop invariants of `value`, joined by `;`, or none when it is empty.
-fn parse_invariants(arena: Allocator, value: []const u8) Error![]const LoopInvariant {
-    if (value.len == 0) return &.{};
-    var invariants: std.ArrayList(LoopInvariant) = .empty;
-    var entries = std.mem.splitScalar(u8, value, ';');
-    while (entries.next()) |entry| {
-        if (invariants.items.len == loop_invariants_max) return error.ManifestMalformed;
-        var parts = std.mem.splitScalar(u8, entry, '/');
-        const loop = parts.next() orelse return error.ManifestMalformed;
-        const values = parts.next() orelse return error.ManifestMalformed;
-        const modifies = parts.next() orelse return error.ManifestMalformed;
-        const decreases = parts.next() orelse return error.ManifestMalformed;
-        const legal_text = parts.next() orelse return error.ManifestMalformed;
-        const path = parts.next() orelse "";
-        if (parts.next() != null) return error.ManifestMalformed;
-        const names = try parse_names(arena, values);
-        try invariants.append(arena, .{
-            .loop = try parse_number(loop),
-            .values = names,
-            .legal = try legal.parse(arena, legal_text, names.len),
-            .modifies = try parse_names(arena, modifies),
-            .decreases = try parse_decreases(decreases),
-            .path = try arena.dupe(u8, path),
-        });
-    }
-    return invariants.items;
-}
-
-/// The decreases of an invariant: null when `value` is empty, else the fields of its tuple.
-fn parse_decreases(value: []const u8) Error!?u32 {
-    if (value.len == 0) return null;
-    const fields = try parse_number(value);
-    if (fields > decreases_fields_max) return error.ManifestMalformed;
-    return fields;
-}
-
-/// The names of `value`, joined by commas, or none when it is empty.
-fn parse_names(arena: Allocator, value: []const u8) Error![]const []const u8 {
-    if (value.len == 0) return &.{};
-    var names: std.ArrayList([]const u8) = .empty;
-    var parts = std.mem.splitScalar(u8, value, ',');
-    while (parts.next()) |name| {
-        if (names.items.len == names_max) return error.ManifestMalformed;
-        try names.append(arena, name);
-    }
-    return names.items;
 }
 
 /// A number, or `null`.
@@ -294,7 +245,7 @@ fn is_null(value: []const u8) bool {
     return std.mem.eql(u8, value, "null");
 }
 
-fn parse_number(value: []const u8) Error!u32 {
+pub fn parse_number(value: []const u8) Error!u32 {
     return std.fmt.parseInt(u32, value, 10) catch error.ManifestMalformed;
 }
 
@@ -364,6 +315,19 @@ test "parse refuses a contract with more places than a contract may have" {
     try testing.expectError(error.ManifestMalformed, parse_field(testing.allocator, &proof, "contract=17"));
 }
 
+test "parse reads the path of the function under a contract, and refuses a path with no places" {
+    var proof: Proof = .{ .name = "proof_a", .unwind = null, .should_fail = false };
+    try parse_field(testing.allocator, &proof, "contract=2");
+    try testing.expect(proof.takes_replay());
+    try parse_field(testing.allocator, &proof, "contract=2:lines.Scanner.read");
+    try testing.expectEqual(2, proof.contract_places);
+    try testing.expectEqualStrings("lines.Scanner.read", proof.contract_path);
+    try testing.expect(!proof.takes_replay());
+    for ([_][]const u8{ "contract=null:lines.read", "contract=2:", "contract=17:a" }) |field| {
+        try testing.expectError(error.ManifestMalformed, parse_field(testing.allocator, &proof, field));
+    }
+}
+
 test "parse reads the loop invariants of a proof" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -397,22 +361,6 @@ test "parse refuses a loop invariant without its five parts" {
         \\struct arr_9_u8_1 const root_sapo_manifest__215 = {"proof_a invariants=0/index//\n"};
     ;
     try testing.expectError(error.ManifestMalformed, parse(arena_state.allocator(), c_text));
-}
-
-test "parse refuses more loop invariants, names or fields than a proof may have" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const at_limit = ("0/a///;" ** (loop_invariants_max - 1)) ++ "0/a///";
-    try testing.expectEqual(loop_invariants_max, (try parse_invariants(arena, at_limit)).len);
-    try testing.expectError(error.ManifestMalformed, parse_invariants(arena, at_limit ++ ";0/a///"));
-    const widest = std.fmt.comptimePrint("0/a//{d}/", .{decreases_fields_max});
-    try testing.expectEqual(decreases_fields_max, (try parse_invariants(arena, widest))[0].decreases);
-    const too_wide = std.fmt.comptimePrint("0/a//{d}/", .{decreases_fields_max + 1});
-    try testing.expectError(error.ManifestMalformed, parse_invariants(arena, too_wide));
-    const names = ("a," ** (names_max - 1)) ++ "a";
-    try testing.expectEqual(names_max, (try parse_names(arena, names)).len);
-    try testing.expectError(error.ManifestMalformed, parse_names(arena, names ++ ",a"));
 }
 
 test "architecture reads the name that sapo_architecture holds, and no other constant's" {
@@ -495,4 +443,5 @@ test "skipped reads each function and its reason, and none when the C defines no
 
 test {
     _ = manifest_bytes;
+    _ = manifest_invariants;
 }

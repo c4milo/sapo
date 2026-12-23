@@ -1137,6 +1137,69 @@ pub const proof_search_with_midpoint_contract_options: sapo.Options = .{
 - The clauses run in Zig and must not write memory. sapo does not check that.
 - An automatic set can check a contract too, as [Contracts in a set](#contracts-in-a-set) shows.
 
+### Contracts by path
+
+`sapo.Contract` also takes the path of a function in place of the function. A path names a private
+function of another file, or a generic function, as
+[`sapo.stub_private`](#stubs-of-private-functions) does. Here a reader takes integers of any width,
+and no proof outside its file can name the method
+([`examples/contract_by_path_messages.zig`](../examples/contract_by_path_messages.zig)):
+
+```zig
+    /// The next integer, high byte first, or null when too few bytes are left.
+    fn int(reader: *Reader, comptime Int: type) ?Int {
+        const len = @sizeOf(Int);
+        if (reader.bytes.len - reader.at < len) return null;
+        defer reader.at += len;
+        return std.mem.readInt(Int, reader.bytes[reader.at..][0..len], .big);
+    }
+```
+
+The contract must declare `ensures`, which gives the types of the function: the result, the value of
+`old` when the contract declares it, and the parameters
+([`examples/contract_by_path.zig`](../examples/contract_by_path.zig)):
+
+```zig
+/// `Reader.int` of a `u16` takes two bytes, or none when fewer are left.
+const int_contract = sapo.Contract("contract_by_path_messages.Reader.int", struct {
+    pub fn requires(reader: *Reader) bool {
+        return reader.at <= reader.bytes.len;
+    }
+    pub fn old(reader: *Reader) usize {
+        return reader.at;
+    }
+    pub fn ensures(result: ?u16, before: usize, reader: *Reader) bool {
+        if (result == null) return reader.at == before and reader.bytes.len - before < 2;
+        return reader.at == before + 2 and reader.at <= reader.bytes.len;
+    }
+    pub fn modifies(reader: *Reader) struct { *usize } {
+        return .{&reader.at};
+    }
+});
+```
+
+`check`, `checked` and `stub` work as for a function that Zig names:
+
+```zig
+pub const proof_payload_is_in_the_bytes_options: sapo.Options = .{
+    .unwind = len_max / 2 + 1,
+    .stubs = &.{int_contract.stub},
+};
+```
+
+- A `comptime` parameter is no parameter of the contract. The types of `ensures` choose the instance,
+  here the one for `u16`.
+- The Zig types must be those of the function. sapo stops the run with exit status 2 when they
+  differ, and names the first type that does. A contract for a `u3` would check 8 of the 256 values
+  that a `u8` takes, and its stub would stand for each one.
+- Some proof of the file must call the function, or the C does not hold it. The proof that uses the
+  stub does.
+- When the file calls two instances with the same types, sapo stops the run. The contract would
+  check one of them, and the stub could replace the other.
+- A failure in a proof that checks such a contract prints no replay, since a test cannot call the
+  function.
+- An automatic set takes no contract by a path.
+
 ### Recursive functions
 
 A contract can state a recursive function. While `check` runs the function, each call of the
@@ -2124,7 +2187,7 @@ record the rulings.
 | `sapo.stub(original, replacement)` | Makes a proof call `replacement` in place of `original`, a Zig function or an `extern` one. See [Stubs of extern functions](#stubs-of-extern-functions). |
 | `sapo.stub_private(path, replacement)` | Makes a proof call `replacement` in place of the private function of another file that `path` names. See [Stubs of private functions](#stubs-of-private-functions). |
 | `sapo.private(module, path)` | The declaration of `module` that `path` names, private or public. The module must be one of `.private_imports`. See [Private declarations of a module](#private-declarations-of-a-module). |
-| `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old`, `ensures` and `decreases`. It gives `check`, `checked` and `stub`. |
+| `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old`, `ensures` and `decreases`. `function` is a function, or the path of one ([Contracts by path](#contracts-by-path)). It gives `check`, `checked` and `stub`. |
 | `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values`, `.modifies` and `.decreases`. |
 | `sapo.loop_invariant_private(path, holds, options)` | The same for a private or a generic function, which `path` names. See [Loop invariants by path](#loop-invariants-by-path). |
 | `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, of each enum of it, and of each other type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |

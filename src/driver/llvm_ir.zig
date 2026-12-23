@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+const llvm_ir_types = @import("llvm_ir_types.zig");
 
 /// The deepest chain of scopes from a place to its function.
 const scopes_max = 1024;
@@ -19,7 +20,7 @@ const scopes_max = 1024;
 const named_prefix = "__zig_is_named_enum_value_";
 
 /// The kind of the metadata of a function.
-const function_kind = "!DISubprogram(";
+pub const function_kind = "!DISubprogram(";
 
 pub const Error = error{IrMalformed} || Allocator.Error;
 
@@ -57,6 +58,8 @@ pub const Checks = struct {
     /// The fully qualified names of the functions of the IR. LLVM drops a function that no proof
     /// reaches.
     functions: []const []const u8 = &.{},
+    /// The Zig types of those functions.
+    types: llvm_ir_types.Types = .{},
 };
 
 /// The checks of `text`, the LLVM IR of a proof build.
@@ -83,9 +86,11 @@ const Reader = struct {
     metadata: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
     /// The names of the errors by number, once the reader needs them.
     errors: std.AutoHashMapUnmanaged(u128, []const u8) = .empty,
+    types: llvm_ir_types.Types = .{},
 
     fn read_line(reader: *Reader, line: []const u8) Error!void {
         if (std.mem.startsWith(u8, line, "!")) return reader.read_metadata(line);
+        if (std.mem.startsWith(u8, line, "@")) return llvm_ir_types.read_pointer(reader.arena, &reader.types, line);
         const is_definition = std.mem.startsWith(u8, line, "define ");
         if (is_definition) reader.functions += 1;
         if (std.mem.indexOf(u8, line, named_prefix)) |at| {
@@ -146,9 +151,10 @@ const Reader = struct {
         var functions: std.ArrayList([]const u8) = .empty;
         var texts = reader.metadata.valueIterator();
         while (texts.next()) |text| {
-            if (std.mem.indexOf(u8, text.*, function_kind) != null) try functions.append(reader.arena, try reader.function_name(text.*));
+            if (std.mem.indexOf(u8, text.*, function_kind) != null) try functions.append(reader.arena, try function_name(reader.arena, text.*));
         }
-        return .{ .enums = enums, .errors = errors, .functions = functions.items };
+        reader.types.metadata = reader.metadata;
+        return .{ .enums = enums, .errors = errors, .functions = functions.items, .types = reader.types };
     }
 
     /// The place of `!DILocation(line: 7, column: 22, scope: !40)`: the scope is a block of a
@@ -162,19 +168,13 @@ const Reader = struct {
                 scope = try field_number(text, "scope: !");
                 continue;
             }
-            const name = try reader.function_name(text);
+            const name = try function_name(reader.arena, text);
             const line = try field_number(location, "line: ");
             const first = try field_number(text, "line: ");
             if (line < first) return error.IrMalformed;
             return .{ .function = name, .line = line - first + 1, .column = try field_number(location, "column: ") };
         }
         return error.IrMalformed;
-    }
-
-    /// The fully qualified name of the function of `text`, its `!DISubprogram(`.
-    fn function_name(reader: *Reader, text: []const u8) Error![]const u8 {
-        return try field_text(reader.arena, text, "linkageName: \"") orelse
-            try field_text(reader.arena, text, "name: \"") orelse error.IrMalformed;
     }
 
     /// The names of the errors of `numbers`. The IR lists each error of the build as a value of the
@@ -204,6 +204,12 @@ const Reader = struct {
     }
 };
 
+/// The fully qualified name of the function of `text`, its `!DISubprogram(`.
+pub fn function_name(arena: Allocator, text: []const u8) Error![]const u8 {
+    return try field_text(arena, text, "linkageName: \"") orelse
+        try field_text(arena, text, "name: \"") orelse error.IrMalformed;
+}
+
 /// The bits of a number of the IR, which writes a number of one bit as `true` or `false`.
 fn value_of(number: []const u8) Error!u128 {
     if (std.mem.eql(u8, number, "true")) return 1;
@@ -217,6 +223,13 @@ fn symbol_at(arena: Allocator, line: []const u8, at: usize) Error![]const u8 {
     if (at > 0 and line[at - 1] == '"') return unquoted(arena, line[at..]);
     const end = std.mem.indexOfScalarPos(u8, line, at, '(') orelse return error.IrMalformed;
     return line[at..end];
+}
+
+/// The symbol at the start of `text`, after its `@`: a bare name up to a space or a comma, or a
+/// quoted one.
+pub fn symbol_of(arena: Allocator, text: []const u8) Error![]const u8 {
+    if (std.mem.startsWith(u8, text, "\"")) return unquoted(arena, text[1..]);
+    return text[0 .. std.mem.indexOfAny(u8, text, " ,") orelse text.len];
 }
 
 /// The text up to the closing `"`, with each `\\` as `\` and each other `\<two hexadecimal digits>`
@@ -258,7 +271,7 @@ fn place_of(line: []const u8) Error!u32 {
 }
 
 /// The number after the first `field` of `text`.
-fn field_number(text: []const u8, field: []const u8) Error!u32 {
+pub fn field_number(text: []const u8, field: []const u8) Error!u32 {
     const start = (std.mem.indexOf(u8, text, field) orelse return error.IrMalformed) + field.len;
     var end = start;
     while (end < text.len and std.ascii.isDigit(text[end])) end += 1;
@@ -266,7 +279,7 @@ fn field_number(text: []const u8, field: []const u8) Error!u32 {
 }
 
 /// The string after the first `field` of `text`, which ends with its opening `"`, or null.
-fn field_text(arena: Allocator, text: []const u8, field: []const u8) Error!?[]const u8 {
+pub fn field_text(arena: Allocator, text: []const u8, field: []const u8) Error!?[]const u8 {
     const start = std.mem.indexOf(u8, text, field) orelse return null;
     return try unquoted(arena, text[start + field.len ..]);
 }

@@ -314,6 +314,7 @@ test {
     _ = @import("reached.zig");
     _ = @import("invariants_json.zig");
     _ = @import("contract_check.zig");
+    _ = @import("contract_path.zig");
     _ = @import("cbmc_trace.zig");
     _ = @import("lines.zig");
     _ = @import("literals.zig");
@@ -355,6 +356,7 @@ test {
     _ = @import("report_sarif.zig");
     _ = @import("report_sarif_place.zig");
     _ = @import("llvm_ir.zig");
+    _ = @import("llvm_ir_types.zig");
     _ = @import("marks.zig");
     _ = @import("missing_checks.zig");
     _ = @import("missing_checks_condition.zig");

@@ -110,7 +110,8 @@ does not compile counts as neither.
   proofs need starts, `main_runs.zig` keeps up to `--jobs` runs of CBMC going at once within
   `--memory-total`, `main_prove.zig` runs CBMC on one proof at each object bits that it needs, then
   its coverage, `main_rewrite.zig` runs the steps that write the C that CBMC reads, and
-  stops at a refusal, `manifest.zig` reads the proofs from the C, `manifest_bytes.zig` reads the
+  stops at a refusal, `manifest.zig` reads the proofs from the C,
+  `manifest_invariants.zig` reads their loop invariants, `manifest_bytes.zig` reads the
   bytes of its text, `names.zig` says which proofs the names of the command line select and
   runs `sapo names`, which checks them, `refusals.zig` runs `sapo refusals`, which writes the
   instances that Zig refuses, `refusals_graph.zig` reads the module graph of each proof file and
@@ -140,6 +141,8 @@ does not compile counts as neither.
   and the locals they write, `purity.zig` checks that `holds` and `.decreases` write only their own locals, `invariants.zig` makes the loop contracts,
   `invariants_decreases.zig` writes the expression of a `.decreases`, and
   `invariants_json.zig` writes them, `contract_check.zig` writes the C contract of a function,
+  `contract_path.zig` finds the function of a contract that names it by a path, `llvm_ir_types.zig`
+  compares the Zig types of the two,
   `preprocess.zig` writes the `gcc` that runs `zig cc` and reads the C of a proof with it,
   `literals.zig` writes each digit after an octal escape as an escape, which CBMC misreads,
   `cbmc_steps.zig` runs the steps of a proof within its limits, `cbmc.zig` runs CBMC and reads its
@@ -188,6 +191,8 @@ does not compile counts as neither.
   `examples/loop_termination.zig` shows loops that end, by `.decreases`,
   `examples/loop_by_path.zig` shows loop invariants of generic and private functions, with the module
   `examples/loop_by_path_records.zig`,
+  `examples/contract_by_path.zig` shows a contract of a private and generic function, with the module
+  `examples/contract_by_path_messages.zig`,
   `examples/module_target.zig` shows proofs of the module `examples/module_target_machine.zig`,
   which the build makes for another target, in another mode, and `examples/module_graph.zig`
   shows a failure in `examples/module_graph/digits.zig`, a module that its import

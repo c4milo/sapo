@@ -56,6 +56,7 @@ fn Result(comptime F: type) type {
 /// prove, as an unknown name of `.exclude` stops the build.
 pub fn check_contracts(comptime Module: type, comptime options: AutomaticOptions, comptime tables: Tables) void {
     for (options.contracts, 0..) |checked, index| {
+        if (checked.path.len > 0) @compileError("sapo.automatic: .contracts holds the contract of the path " ++ checked.path ++ "; a set takes the contract of a function by its name");
         for (options.contracts[0..index]) |earlier| {
             if (earlier.function == checked.function) @compileError("sapo.automatic: .contracts holds two contracts of one function");
         }

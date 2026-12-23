@@ -41,7 +41,7 @@ pub fn write_proof(
     // stubs of a proof, so a proof with stubs gets none (decision 15).
     // A function with no body gives any result in the proof, and a replay would run the real one.
     const no_body = report_check.calls_no_body(outcome.properties);
-    var replay_written = verdict != .failed or proof.stubs > 0 or no_body;
+    var replay_written = verdict != .failed or !proof.takes_replay() or no_body;
     const written: report_check.Written = try .init(arena, locator, outcome.properties);
     for (outcome.properties) |property| {
         if (is_cover(property)) {
@@ -86,6 +86,8 @@ fn write_failure(
 fn write_no_replay(out: *Io.Writer, proof: manifest.Proof, no_body: bool) !void {
     if (proof.stubs > 0) {
         try out.print("    replay: none, since a test cannot apply the stubs of the proof\n", .{});
+    } else if (!proof.takes_replay()) {
+        try out.print("    replay: none, since a test cannot call {s}, which a path names\n", .{proof.contract_path});
     } else if (no_body) {
         try out.print("    replay: none, since the proof calls a function with no body\n", .{});
     }
@@ -337,6 +339,10 @@ test "write_proof prints a replay for an unexpected failure alone, through its n
     _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false, .stubs = 1 }, outcome, 0.5);
     try testing.expect(std.mem.indexOf(u8, out.buffered(), "sapo.replay(") == null);
     try testing.expectEqual(1, std.mem.count(u8, out.buffered(), "replay: none, since a test cannot apply the stubs of the proof"));
+    out = .fixed(&buffer);
+    _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false, .contract_path = "lines.read" }, outcome, 0.5);
+    try testing.expect(std.mem.indexOf(u8, out.buffered(), "sapo.replay(") == null);
+    try testing.expectEqual(1, std.mem.count(u8, out.buffered(), "replay: none, since a test cannot call lines.read, which a path names"));
     out = .fixed(&buffer);
     _ = try write_proof(&out, arena, &locator, "/w", .{ .name = "proof_a", .unwind = null, .should_fail = false, .namespace = "proofs" }, outcome, 0.5);
     try testing.expectEqual(1, std.mem.count(u8, out.buffered(), "sapo.replay(proofs.proof_a, &.{ 0x7 });"));

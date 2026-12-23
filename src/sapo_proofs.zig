@@ -50,7 +50,7 @@ pub const branches_per_stub_pair = 4;
 /// `contract=` and `namespace=`. The proof root exports it as `sapo_manifest`, and the driver reads
 /// it from the C. `stub_paths=` gives `<index>:<path>` for each stub of a private function, joined by
 /// commas (decision 49). `contract=` gives the count of the places of the contract that the proof
-/// checks, or null.
+/// checks, then `:<path>` for a contract that names its function by a path (decision 65), or null.
 pub fn manifest(comptime File: type) []const u8 {
     comptime {
         @setEvalBranchQuota(capped(declaration_branches(File)));
@@ -64,8 +64,7 @@ pub fn manifest(comptime File: type) []const u8 {
             check_stubs(checked, name, options.stubs);
             sapo_options.check_limits(name, options);
             const solver = if (options.solver) |chosen| @tagName(chosen) else "null";
-            const places_len: ?u32 = if (options.contract) |contract| contract.places_len else null;
-            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} reach_checks={} paths={} undefined_reads={?} {s}solver={s} memory_mib={?d} object_bits={?d} stubs={d} stub_paths={s} invariants={s} contract={?d} namespace={s}\n", .{
+            text = text ++ std.fmt.comptimePrint("{s} unwind={?d} should_fail={} reach_checks={} paths={} undefined_reads={?} {s}solver={s} memory_mib={?d} object_bits={?d} stubs={d} stub_paths={s} invariants={s} contract={s} namespace={s}\n", .{
                 name,
                 options.unwind,
                 options.should_fail,
@@ -79,7 +78,7 @@ pub fn manifest(comptime File: type) []const u8 {
                 options.stubs.len,
                 sapo_options.stub_paths_text(options.stubs),
                 sapo_options.invariants_text(options.loop_invariants),
-                places_len,
+                sapo_options.contract_text(options.contract),
                 namespace,
             });
         }

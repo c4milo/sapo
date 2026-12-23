@@ -4075,8 +4075,8 @@ What it leaves out:
 ## 65. Proofs of a parser of a wire protocol (2026-12-22)
 
 **owner**: ruled on 2026-12-22. The owner took the proposals of questions 1, 2 and 3, and the order
-of question 5. Question 4, a bound for each loop, stays out. Question 1 is built. Questions 2 and 3
-are not.
+of question 5. Question 4, a bound for each loop, stays out. Questions 1 and 2 are built. Question 3 is
+not.
 
 The owner asked for the features that a parser of the Postgres wire protocol needs. A trial wrote
 proofs of one such parser with the sapo of today. It has three parts:
@@ -4166,8 +4166,7 @@ What the build does for the copies:
 
 What the build does for the generic functions:
 
-- `sapo.loop_invariant_private` takes the path of the function. `sapo.Contract` by a path is a commit
-  of its own.
+- `sapo.loop_invariant_private` takes the path of the function, and so does `sapo.Contract`.
 - A file with two proofs often holds two instances of one function, one for each proof. So the
   driver walks the C from each proof, and takes the instance that the proof reaches. It refuses the
   path only when one proof reaches two. The same rule now holds for `sapo.stub_private`.
@@ -4177,6 +4176,22 @@ What the build does for the generic functions:
   2 minutes and 3,600 MiB with an invariant of its loop. That proof uses CBMC's own copy. With
   `.copy_len_max` at 16, it passes 4 GiB. So the option helps small copies, and costs more than
   CBMC's copy for large ones.
+
+What the build does for a contract by a path:
+
+- `ensures` gives the types of the function, since no Zig expression does. `check` calls a function
+  of those types in the library, and the driver sends each call of it to the function of the path,
+  with the jump of a stub.
+- The proof that checks the contract may not reach the function. So the driver takes the instance
+  whose C types are those of the contract, in the whole file. It refuses two such instances: the
+  check would hold for one, and the stub could replace the other.
+- The C types are not enough. C writes a `u3`, an `enum(u8)` and a `u8` as one type. In a trial, a
+  contract for a `u3` was PROVED over a function of a `u8`. Its stub then proved a false fact about the
+  value 9. The LLVM IR of the proofs, which the build makes since decision 63, names the Zig type of
+  each function. The driver compares the two, and refuses a contract whose types differ.
+- The contract of a recursive function holds by its path too: a check of 900 levels takes 3 s.
+- `loops.zig` now counts each loop over the lanes of a vector operation, as CBMC does. Before, an
+  invariant of a loop after such an operation went to another loop, and the proof failed.
 
 What it leaves out:
 

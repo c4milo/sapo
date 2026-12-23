@@ -15,9 +15,12 @@ const sapo_check = @import("sapo_check.zig");
 const sapo_contract_stub = @import("sapo_contract_stub.zig");
 const Stub = sapo_contract_stub.Stub;
 const check_function = sapo_contract_stub.check_function;
+const check_path = sapo_contract_stub.check_path;
+const stand_in_of = sapo_contract_stub.stand_in_of;
 const sapo_contract_spec = @import("sapo_contract_spec.zig");
 const check_spec = sapo_contract_spec.check_spec;
 const result_of = sapo_contract_spec.result_of;
+const function_type_of = sapo_contract_spec.function_type_of;
 
 /// The message of a failed `requires`: the report names the check `requires`.
 pub const requires_message = "the arguments meet the requires of the contract";
@@ -53,8 +56,11 @@ pub const ContractCheck = struct {
     /// The step of `check` after the call, a `fn (Result, Arguments) void`: it checks `ensures`
     /// with the value of `old` that `before_call` kept.
     after_call: *const anyopaque,
-    /// The function under the contract.
+    /// The function under the contract. With a `path`, it is a function of the same type, and the
+    /// driver sends each call of it to the function of the path (decision 65).
     function: *const anyopaque,
+    /// The path that names the function under the contract, or empty when Zig names it.
+    path: []const u8 = "",
     /// The stand-in of each call that the function makes of itself while `check` runs it: a
     /// function with the parameters of `function` (decision 56). It checks `decreases`, then
     /// stands in for `function` as `stub` does.
@@ -65,7 +71,10 @@ pub const ContractCheck = struct {
     places_len: u32,
 };
 
-/// The contract of `function`. `Spec` declares one or more of these clauses, each a `pub fn`:
+/// The contract of `function`: a function, or the path of one that no Zig expression names, as
+/// `sapo.stub_private` takes it. A path names a private function of another file, or a generic
+/// function. Its `Spec` declares `ensures`, which gives the types of the function (decision 65).
+/// `Spec` declares one or more of these clauses, each a `pub fn`:
 ///
 /// - `requires` takes the arguments of `function` and gives a `bool`. A missing one holds.
 /// - `modifies` takes the arguments and gives a tuple of the mutable pointers and slices that
@@ -83,7 +92,8 @@ pub const ContractCheck = struct {
 /// value, and then gives any result that meets `ensures`. While `check` runs `function`, each
 /// call of `function` takes the stub, after it checks `decreases` (decision 56).
 pub fn Contract(comptime function: anytype, comptime Spec: type) type {
-    const Function = @TypeOf(function);
+    const path: []const u8 = comptime path_of(function);
+    const Function = FunctionType(function, Spec);
     comptime check_function(Function, .contract);
     comptime check_spec(Function, Spec);
     const Result = @typeInfo(Function).@"fn".return_type.?;
@@ -92,6 +102,9 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
     const targets_len = @typeInfo(Targets).@"struct".fields.len;
     const Old = if (@hasDecl(Spec, "old")) result_of(Spec.old) else void;
     return struct {
+        /// The function that `check` calls.
+        const called: Function = called_of(Function, function, unnamed);
+
         /// The places that `modifies` gave for the last call of `check`. CBMC checks each write
         /// of `function` against them.
         pub var places: [targets_len]Place = undefined;
@@ -105,7 +118,7 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
         pub fn check(arguments: Arguments) void {
             sapo.assume(requires(arguments));
             const before = start(arguments);
-            const result = @call(.auto, function, arguments);
+            const result = @call(.auto, called, arguments);
             finish(result, before, arguments);
         }
 
@@ -115,7 +128,8 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
             .requires = @ptrCast(&requires),
             .before_call = @ptrCast(&before_call),
             .after_call = @ptrCast(&after_call),
-            .function = @ptrCast(&function),
+            .function = @ptrCast(&called),
+            .path = path,
             .inner = @ptrCast(&stand_in_of(Function, inner)),
             .places = @ptrCast(&places),
             .places_len = targets_len,
@@ -123,10 +137,18 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
 
         /// The stub that stands in for `function` with this contract.
         pub const stub: Stub = .{
-            .original = @ptrCast(&function),
+            .original = original_of(function),
             .replacement = @ptrCast(&stand_in_of(Function, abstraction)),
             .contract = @ptrCast(&check),
+            .path = path,
         };
+
+        /// Holds the place of the function of `path`. In a proof, the driver sends each call of it to
+        /// that function.
+        fn unnamed(arguments: Arguments) Result {
+            _ = arguments;
+            @panic("sapo.Contract: only a proof can call the function of the path " ++ path);
+        }
 
         fn before_call(arguments: Arguments) void {
             kept = start(arguments);
@@ -186,6 +208,35 @@ pub fn Contract(comptime function: anytype, comptime Spec: type) type {
             return @call(.auto, Spec.ensures, .{result} ++ arguments);
         }
     };
+}
+
+/// Whether `function` of `Contract` is a path, and not a function.
+fn is_path(comptime function: anytype) bool {
+    return @typeInfo(@TypeOf(function)) == .pointer;
+}
+
+/// The type of the function under the contract: that of `function`, or for a path the one that
+/// the `ensures` of `Spec` gives.
+fn FunctionType(comptime function: anytype, comptime Spec: type) type {
+    return if (is_path(function)) function_type_of(Spec) else @TypeOf(function);
+}
+
+/// The function that `check` calls: `function`, or for a path one that runs `unnamed`.
+fn called_of(comptime Function: type, comptime function: anytype, comptime unnamed: anytype) Function {
+    return if (is_path(function)) stand_in_of(Function, unnamed) else function;
+}
+
+/// The address of `function`, or null for a path.
+fn original_of(comptime function: anytype) ?*const anyopaque {
+    return if (is_path(function)) null else @ptrCast(&function);
+}
+
+/// The path that `function` is, after its check, or an empty text for a function.
+fn path_of(comptime function: anytype) []const u8 {
+    if (!is_path(function)) return "";
+    const path: []const u8 = function;
+    check_path("Contract", "function", path);
+    return path;
 }
 
 /// The type of the value of the `decreases` of `Spec`: void when it declares none.
@@ -254,68 +305,6 @@ inline fn havoc(targets: anytype) void {
             .many, .c => unreachable,
         }
     }
-}
-
-/// A function with the parameters of `Function` that passes its arguments to `body` as a tuple.
-fn stand_in_of(
-    comptime Function: type,
-    comptime body: fn (std.meta.ArgsTuple(Function)) @typeInfo(Function).@"fn".return_type.?,
-) Function {
-    const params = @typeInfo(Function).@"fn".params;
-    const R = @typeInfo(Function).@"fn".return_type.?;
-    const P = struct {
-        fn at(comptime index: usize) type {
-            return params[index].type.?;
-        }
-    };
-    return switch (params.len) {
-        0 => struct {
-            fn call() R {
-                return body(.{});
-            }
-        }.call,
-        1 => struct {
-            fn call(a0: P.at(0)) R {
-                return body(.{a0});
-            }
-        }.call,
-        2 => struct {
-            fn call(a0: P.at(0), a1: P.at(1)) R {
-                return body(.{ a0, a1 });
-            }
-        }.call,
-        3 => struct {
-            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2)) R {
-                return body(.{ a0, a1, a2 });
-            }
-        }.call,
-        4 => struct {
-            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2), a3: P.at(3)) R {
-                return body(.{ a0, a1, a2, a3 });
-            }
-        }.call,
-        5 => struct {
-            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2), a3: P.at(3), a4: P.at(4)) R {
-                return body(.{ a0, a1, a2, a3, a4 });
-            }
-        }.call,
-        6 => struct {
-            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2), a3: P.at(3), a4: P.at(4), a5: P.at(5)) R {
-                return body(.{ a0, a1, a2, a3, a4, a5 });
-            }
-        }.call,
-        7 => struct {
-            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2), a3: P.at(3), a4: P.at(4), a5: P.at(5), a6: P.at(6)) R {
-                return body(.{ a0, a1, a2, a3, a4, a5, a6 });
-            }
-        }.call,
-        8 => struct {
-            fn call(a0: P.at(0), a1: P.at(1), a2: P.at(2), a3: P.at(3), a4: P.at(4), a5: P.at(5), a6: P.at(6), a7: P.at(7)) R {
-                return body(.{ a0, a1, a2, a3, a4, a5, a6, a7 });
-            }
-        }.call,
-        else => unreachable,
-    };
 }
 
 // Tests.
