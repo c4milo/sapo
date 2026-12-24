@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 #
 # cbmc_bundle.sh: build the bundle that Sapo's build fetches for this machine (decisions 23, 60,
-# 64 and 66). The bundle holds CBMC with MiniSat and CaDiCaL linked in, its goto-cc and
+# 64, 66, 69 and 74). The bundle holds CBMC with MiniSat and CaDiCaL linked in, its goto-cc and
 # goto-instrument, Kissat, and Z3. It prints the path of the archive.
 #
 # Usage: tools/cbmc_bundle.sh <work-dir> <output-dir>
 #
 # The script clones each source at its tag into an empty <work-dir> and checks the commit. It gives
-# CBMC the changes of tools/cbmc_9161.patch and tools/cbmc_9164.patch. It writes
+# CBMC the changes of the files that cbmc_patches names. It writes
 # <output-dir>/<name>.tar.xz, where the name is
-# cbmc-<version>-<changes>-kissat-<version>-z3-<version>-<machine>. The changes are sapo2, and the
+# cbmc-<version>-<changes>-kissat-<version>-z3-<version>-<machine>. The changes are sapo3, and the
 # machine is x86_64-linux, aarch64-linux or aarch64-macos. On Linux it compiles with zig cc for
 # glibc 2.28 and links libc++ into each program, so that the programs run on an older distribution
 # too. On macOS it compiles with Xcode's clang for macOS 13.3. It needs bash, git, cmake, ninja,
@@ -20,7 +20,7 @@ set -euo pipefail
 readonly cbmc_version="6.11.0"
 readonly cbmc_commit="820ff0f555b43fb78e0cd9332e498461bd14244b"
 # The name of the changes that Sapo makes to this version of CBMC. Another set takes another name.
-readonly cbmc_changes="sapo2"
+readonly cbmc_changes="sapo3"
 readonly kissat_version="4.0.4"
 readonly kissat_commit="8af8e56f174b778aef3aa45af9f739b2a5f492c2"
 readonly z3_version="5.5.0"
@@ -37,7 +37,8 @@ if [[ $# -ne 2 ]]; then
 fi
 tools_dir="$(cd "$(dirname "$0")" && pwd)"
 readonly tools_dir
-readonly cbmc_patches=("${tools_dir}/cbmc_9161.patch" "${tools_dir}/cbmc_9164.patch")
+readonly cbmc_patches=("${tools_dir}/cbmc_9161.patch" "${tools_dir}/cbmc_9164.patch"
+  "${tools_dir}/cbmc_moved_pointer.patch" "${tools_dir}/cbmc_struct_cast.patch")
 mkdir -p "$1" "$2"
 work_dir="$(cd "$1" && pwd)"
 output_dir="$(cd "$2" && pwd)"
@@ -255,6 +256,73 @@ EOF
   fi
 }
 
+# Stops when CBMC loses a write through a pointer that comes from an integer on one of two paths
+# (decision 74). CBMC 6.11.0 without tools/cbmc_moved_pointer.patch gives both claims the wrong
+# verdict.
+check_moved_pointer() {
+  local claim="${work_dir}/moved_pointer.i"
+  cat >"$claim" <<'EOF'
+int main(void) {
+  _Bool refused;
+  unsigned char buffer[8] = {0}, *target = buffer;
+  int stops;
+  if (refused) {
+    stops = 1;
+  } else {
+    target = (unsigned char *)((unsigned long)target + 4);
+    stops = 0;
+  }
+  if (stops) return 0;
+  *target = 1;
+  __CPROVER_assert(buffer[4] == 1, "true: the write is in byte 4");
+  __CPROVER_assert(buffer[4] == 0, "false: byte 4 stays");
+  return 0;
+}
+EOF
+  check_true_and_false "$claim" "a write through a pointer that comes from an integer"
+}
+
+# Stops when CBMC has no verdict under Z3 for a read of a struct as another struct type (decision
+# 69). CBMC 6.11.0 without tools/cbmc_struct_cast.patch aborts here.
+check_struct_cast() {
+  local claim="${work_dir}/struct_cast.i"
+  cat >"$claim" <<'EOF'
+struct one { unsigned char a[4]; };
+struct two { unsigned char a[4]; };
+static const struct one first = {{ 1, 2, 3, 4 }};
+static const struct one second = {{ 5, 2, 7, 8 }};
+int main(void) {
+  _Bool takes_first;
+  const struct one *pointer = takes_first ? &first : &second;
+  struct two value = *(const struct two *)pointer;
+  __CPROVER_assert(value.a[1] == 2, "true: the two agree in the second byte");
+  __CPROVER_assert(value.a[0] == 1, "false: the two differ in the first byte");
+  return 0;
+}
+EOF
+  check_true_and_false "$claim" "a read of a struct as another struct type under Z3" \
+    --z3 --external-smt2-solver "${bundle}/bin/z3"
+}
+
+# Stops when CBMC, with the options after $2, does not prove the first claim of the C file $1, or
+# does not refute the second one. $2 names what the claims are about.
+check_true_and_false() {
+  local claim="$1" about="$2" property expected status
+  shift 2
+  for property in 1 2; do
+    # CBMC exits 0 when it proves the claim, and 10 when the claim fails.
+    expected=$((property == 1 ? 0 : 10))
+    status=0
+    "${bundle}/bin/cbmc" "$claim" --property "main.assertion.${property}" "$@" \
+      >"${claim}.log" 2>&1 || status=$?
+    if [[ $status -ne $expected ]]; then
+      tail -n 40 "${claim}.log" >&2
+      echo "cbmc_bundle.sh: claim ${property} of ${about}: cbmc exits ${status}, not ${expected}" >&2
+      exit 1
+    fi
+  done
+}
+
 # Stops when a Linux program needs a glibc newer than glibc_version or a C++ library of the
 # host, or when a macOS program needs a macOS newer than macos_version.
 check_libraries() {
@@ -300,11 +368,13 @@ build fetches them.
 
 bin/cbmc, bin/goto-cc and bin/goto-instrument: CBMC ${cbmc_version}, with MiniSat 2.2.1 and
   CaDiCaL 3.0.0 linked in. Source: https://github.com/diffblue/cbmc, commit
-  ${cbmc_commit}, with two changes of Sapo's repository:
+  ${cbmc_commit}, with four changes of Sapo's repository:
   tools/cbmc_9161.patch, a part of https://github.com/diffblue/cbmc/pull/9161, lets CBMC write the
   trace of an array whose items Z3 gives no value. tools/cbmc_9164.patch, a part of
   https://github.com/diffblue/cbmc/pull/9164, lets a loop with an invariant call a function that
-  holds a loop with none.
+  holds a loop with none. tools/cbmc_moved_pointer.patch keeps each write through a pointer that
+  comes from an integer on one of two paths. tools/cbmc_struct_cast.patch lets Z3 read a struct as
+  another struct type.
 bin/kissat: Kissat ${kissat_version}. Source: https://github.com/arminbiere/kissat, commit
   ${kissat_commit}.
 bin/z3: Z3 ${z3_version}. Source: https://github.com/Z3Prover/z3, commit
@@ -329,6 +399,8 @@ check_version z3 "$z3_version"
 check_solvers
 check_trace
 check_inner_loop
+check_moved_pointer
+check_struct_cast
 check_libraries
 write_readme
 COPYFILE_DISABLE=1 tar -C "$work_dir" -cJf "${output_dir}/${name}.tar.xz" "$name"

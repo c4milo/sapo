@@ -1,0 +1,25 @@
+Keep both offsets of a pointer that comes from an integer, where two paths meet
+
+tools/cbmc_bundle.sh applies this change to CBMC 6.11.0 (decision 74). CBMC keeps, for each pointer,
+the objects that it can point to, and an offset for each one. A pointer can come from an integer that
+holds a pointer on each of two paths. The old line added the entries of the second path with `insert`,
+which leaves an entry that is there. So the offset of the first path stayed, and a write through the
+pointer changed no byte at the offset of the second path. A proof of a false property then passed.
+`make_union` drops the offset when the two differ.
+
+The change is Sapo's own, and CBMC's license holds for it. Drop this file when a release of CBMC has
+the change: git apply then fails, and the script stops.
+
+diff --git a/src/pointer-analysis/value_set.cpp b/src/pointer-analysis/value_set.cpp
+index aad9ae7..b9c9e88 100644
+--- a/src/pointer-analysis/value_set.cpp
++++ b/src/pointer-analysis/value_set.cpp
+@@ -687,7 +687,7 @@ void value_sett::get_value_set_rec(
+         else
+         {
+           // use as is
+-          dest.write().insert(tmp.read().begin(), tmp.read().end());
++          make_union(dest, tmp);
+         }
+       }
+     }
