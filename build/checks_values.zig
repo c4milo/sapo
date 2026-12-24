@@ -39,6 +39,13 @@ pub const for_invariant = [_][]const u8{
     "examples/for_invariant.zig:15:15: note: [index_out_of_bounds] index out of bounds\n",
 };
 
+/// An invariant for each list of a message, and the slip that takes the bytes of a null (decision 72).
+pub const message_lists = [_][]const u8{
+    "sapo: proof_each_item_is_checked: PROVED in ",
+    "examples/message_lists.zig:54:38: note: [integer_out_of_bounds] integer does not fit in destination type\n",
+    "    in bytes_of_slip at examples/message_lists.zig:54\n    in proof_bytes_of_slip at examples/message_lists.zig:112\n",
+};
+
 pub const enum_values = [_][]const u8{
     "examples/enum_values.zig:19:12: note: [invalid_enum_value] invalid enum value\n    input u8 = ",
     "examples/enum_values.zig:43:20: note: [corrupt_switch] switch on corrupt value\n",

@@ -209,6 +209,7 @@ does not compile counts as neither.
   `examples/bit_cast.zig` shows a fast scan that casts a vector of bools to an integer,
   `examples/vector_invariant.zig` shows a fast search in a loop with an invariant, in a reader of pairs of
   strings, `examples/for_invariant.zig` shows the invariant of a `for` loop, in a writer of quoted text,
+  `examples/message_lists.zig` parses a message with two lists, with an invariant for each list,
   `examples/extern_stub.zig` shows a stub of an extern C function, `examples/vector.zig` shows a
   scan on `@Vector` of 128 bytes with an `.unwind` of 17, `examples/formatting.zig` shows a
   line that `std.Io.Writer` formats, with `.paths`, and `examples/recursion.zig` shows the contract

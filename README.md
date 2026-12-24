@@ -208,6 +208,7 @@ proof that the function is correct, and a proof with `.should_fail` that finds t
 | Search sorted values | An off-by-one misses a value, or the loop does not end | Compare with a linear scan; `[unwind]` finds a loop that does not end | [`binary_search.zig`](examples/binary_search.zig) |
 | Queue items in a ring buffer | A push to a full ring writes over the oldest item | Run any sequence of operations on the ring and on a simple model | [`ring_buffer.zig`](examples/ring_buffer.zig) |
 | Compare two secrets in constant time | `=` in place of `\|=` compares the last byte alone | Compare with `std.mem.eql`; Sapo proves the answer, not the time | [`constant_time.zig`](examples/constant_time.zig) |
+| Read lists with counts from an untrusted message | A null has the length -1, which is no count of bytes | An invariant for each list states a fact about one item, whose index takes any value | [`message_lists.zig`](examples/message_lists.zig) |
 | Run the state machine of a protocol | A state accepts a message too early, so a peer skips the handshake | Feed any sequence of events, and keep ghost state beside the machine | [`state_machine.zig`](examples/state_machine.zig) |
 
 The [guide](docs/guide.md#patterns-of-proofs) shows the patterns of these proofs: a reference, a
