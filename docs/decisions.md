@@ -4862,3 +4862,7 @@ What was built for the bundle:
 - `tools/cbmc_moved_pointer.patch` holds the change above, and `tools/cbmc_struct_cast.patch` that of decision 69.
 - `check_moved_pointer` and `check_struct_cast` of `tools/cbmc_bundle.sh` give CBMC a claim that is true and one
   that is false. CBMC must prove the first and refute the second. The bundle before fails both checks.
+- `build.zig.zon` pins the two Linux bundles. A person builds the bundle for arm64 macOS on a Mac (decision 23).
+  Until `build.zig.zon` pins that one, a Mac takes the bundle before.
+- `tools/bundle_check` writes through a pointer that `next_frame` made from an integer. It proves the true claim
+  and refutes the false one. The bundle before gives both the wrong verdict.

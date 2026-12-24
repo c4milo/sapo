@@ -1,7 +1,9 @@
-//! Four proofs for `tools/bundle_check.sh`. Three prove `midpoint` of the module `codec`: one under
+//! Six proofs for `tools/bundle_check.sh`. Three prove `midpoint` of the module `codec`: one under
 //! MiniSat, which CBMC links, and one each under Kissat and Z3, which CBMC runs as programs of their
 //! own. The fourth proves `count_whole`, whose loop has an invariant and calls a function that holds a
-//! loop with none. CBMC 6.11.0 fails it, and the CBMC of the bundle proves it (decision 66). The replay tests of the file hold one test, which the names of the command line
+//! loop with none (decision 66). The last two write through a pointer that `next_frame` made from an
+//! integer (decision 74). CBMC 6.11.0 gives these three the wrong verdict, and the CBMC of the bundle
+//! the right one. The replay tests of the file hold one test, which the names of the command line
 //! filter.
 
 const std = @import("std");
@@ -42,6 +44,25 @@ pub const proof_count_whole_counts_each_frame_once_options: sapo.Options = .{
     .unwind = codec.frame_len + 1,
     .loop_invariants = &.{sapo.loop_invariant(codec.count_whole, count_holds, .{ .values = &.{ "index", "whole", "frames" } })},
 };
+
+/// Writes 1 to the first byte of the second frame, and gives that byte. Gives null at the last frame.
+fn written() ?u8 {
+    var storage: [2 * codec.frame_len]u8 = @splat(0);
+    var place: [*]u8 = &storage;
+    if (!codec.next_frame(&place, sapo.any(bool))) return null;
+    place[0] = 1;
+    return storage[codec.frame_len];
+}
+
+pub fn proof_next_frame_takes_the_write() void {
+    if (written()) |byte| sapo.assert(byte == 1, "the write is in the second frame");
+}
+
+pub fn proof_next_frame_loses_the_write() void {
+    if (written()) |byte| sapo.assert(byte == 0, "the second frame stays, which is false");
+}
+
+pub const proof_next_frame_loses_the_write_options: sapo.Options = .{ .should_fail = true };
 
 test "midpoint of two equal bounds is the bound" {
     try std.testing.expectEqual(7, codec.midpoint(7, 7));

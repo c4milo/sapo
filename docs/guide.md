@@ -2904,9 +2904,11 @@ the type that holds it.
 
 - CBMC 6.11.0 can lose a write through a pointer that the code makes from an integer. It happens when
   `@ptrFromInt(@intFromPtr(pointer) + 4)` runs on one of two paths. A proof of a false property can then
-  pass. A read through the pointer gives any value, so correct code can fail. Move the pointer with a
-  slice or with `pointer + 4`, which Sapo writes in a form that CBMC reads right
-  ([`examples/pointer_moves.zig`](../examples/pointer_moves.zig)).
+  pass. A read through the pointer gives any value, so correct code can fail.
+  - The CBMC of the two Linux bundles has a change that corrects this.
+  - The bundle for macOS and a `cbmc` of your own do not have the change. There, move the pointer with a
+    slice or with `pointer + 4`, which Sapo writes in a form that CBMC reads right
+    ([`examples/pointer_moves.zig`](../examples/pointer_moves.zig)).
 - A loop runs at most `.unwind` passes, and a proof with a longer loop fails at that loop. With no
   `.unwind`, CBMC unrolls each loop until it ends, and a loop whose count depends on an input does
   not end. A loop invariant removes the bound of its loop. Sapo's fills of an input run up to 4,096
