@@ -106,7 +106,7 @@ fi
 if ! PATH="${work}/gcc:${host_path}" "$zig" build verify --summary all >"${work}/bundle.log" 2>&1; then
   fail "${work}/bundle.log" "the proofs did not pass with the bundle"
 fi
-if ! grep -q "sapo: 4 of 4 proofs gave the result they expect" "${work}/bundle.log"; then
+if ! grep -q "sapo: 6 of 6 proofs gave the result they expect" "${work}/bundle.log"; then
   fail "${work}/bundle.log" "the report does not hold each proof"
 fi
 if ! grep -q -- "- sapo replay 1 pass (1 total)" "${work}/bundle.log"; then
