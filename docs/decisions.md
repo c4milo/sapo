@@ -4711,3 +4711,52 @@ The runs of 40 bytes hold a `sapo.cover`. At 128 bytes, Z3 also had no result wi
 loop alone, with a `.decreases` for the last loop, or with the fact that at most 8 bytes are left for it.
 
 A `sapo.cover` that an input satisfies makes CBMC call the solver once more, so leave it out of a long check.
+
+## 73. A field of a `var` in `.modifies` (2026-12-24)
+
+**owner**: not ruled yet.
+
+A zero-copy parser keeps the message and its position in one struct, as an iterator:
+
+```zig
+const Records = struct {
+    payload: []const u8,
+    at: usize = 0,
+};
+```
+
+A loop that calls `records.next()` may write each field of `records`, since `next` takes a pointer to it. So
+CBMC gives the whole struct any value before the pass that it checks. The slice then points to any memory. An
+invariant can state that `records.payload.ptr == payload.ptr`. CBMC does not take that as the memory that the
+slice points to, so each read of the slice gives any byte. Correct code then fails.
+
+The example of a second walk showed this. With the payload in `Records`, the proof FAILED. With the payload as a
+parameter of `next`, it was PROVED. So a user must change the code under proof today.
+
+A trial let `.modifies` name a field, as `.modifies = &.{"records.at"}`. The loop then may write that field and
+no other field of `records`. CBMC keeps the rest, and checks each write of the loop:
+
+| Proof, with the payload in `Records` | Result |
+| --- | --- |
+| Up to 16 bytes, today | FAILED, although the code is right |
+| Up to 16 bytes, with the field | PROVED in 5 s, 284 MiB |
+| Up to 64 bytes, with the field | PROVED in 13 s, 566 MiB |
+| Up to 256 bytes, with the field | PROVED in 251 s beside other runs, 2,059 MiB |
+| Up to 16 bytes, and `next` also writes `payload` | FAILED at `[modifies]` in 5 s |
+
+The invariant is shorter too, since it need not state that the payload stays the same.
+
+The questions:
+
+1. How a proof says it. Proposed: a path of fields in `.modifies`, such as `"records.at"` or
+   `"parser.records.at"`. A path names fields that the loop may write. The loop may write no other field of
+   that `var`. A `var` with no path in `.modifies` works as it does today. The alternatives:
+   - A new option, `.keeps = &.{"records.payload"}`, that names the fields that stay. It is as safe, since CBMC
+     checks each write. But `.modifies` already says what a loop writes, and two options would say one thing.
+   - The driver finds the fields that the loop and its callees write. The author writes nothing. The driver
+     must then follow each pointer through each call in the C. Where it cannot, correct code still fails, and
+     the author does not see why.
+   - No change. The guide tells the user to keep the slice apart from the state.
+2. Which paths. Proposed: fields of structs, by the names of the Zig code. An item of an array, a field of an
+   optional and a field behind a pointer are refused with a clear message. The alternative is each place that Zig
+   can write, which needs the driver to read each of these shapes in the C.
