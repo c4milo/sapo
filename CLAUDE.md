@@ -211,6 +211,7 @@ does not compile counts as neither.
   strings, `examples/for_invariant.zig` shows the invariant of a `for` loop, in a writer of quoted text,
   `examples/message_lists.zig` parses a message with two lists, with an invariant for each list,
   `examples/second_walk.zig` walks a message again that a first walk checked, with ghost state,
+  `examples/split_reads.zig` proves a scanner for each way that the reads of a socket split a stream,
   `examples/extern_stub.zig` shows a stub of an extern C function, `examples/vector.zig` shows a
   scan on `@Vector` of 128 bytes with an `.unwind` of 17, `examples/formatting.zig` shows a
   line that `std.Io.Writer` formats, with `.paths`, and `examples/recursion.zig` shows the contract
