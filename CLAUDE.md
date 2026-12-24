@@ -141,7 +141,8 @@ does not compile counts as neither.
   copy of each item before each copy of a slice (decision 65), `c_text_marks.zig` reads a line of the C without
   these pieces,
   `c_text.zig` reads functions and statements from the C, `loops.zig` finds a function's loops
-  and the locals they write, `purity.zig` checks that `holds` and `.decreases` write only their own locals, `invariants.zig` makes the loop contracts,
+  and the locals they write, `loops_counter.zig` finds the counter of a `for` loop (decision 72), `purity.zig` checks that `holds` and `.decreases` write only their own locals, `invariants.zig` makes the loop contracts,
+  `invariants_symbols.zig` gives the symbol of each name in them,
   `invariants_decreases.zig` writes the expression of a `.decreases`, and
   `invariants_json.zig` writes them, `contract_check.zig` writes the C contract of a function,
   `contract_path.zig` finds the function of a contract that names it by a path, `llvm_ir_types.zig`
@@ -207,7 +208,7 @@ does not compile counts as neither.
   private declarations of the module `examples/private_import/` with `sapo.private`, and
   `examples/bit_cast.zig` shows a fast scan that casts a vector of bools to an integer,
   `examples/vector_invariant.zig` shows a fast search in a loop with an invariant, in a reader of pairs of
-  strings,
+  strings, `examples/for_invariant.zig` shows the invariant of a `for` loop, in a writer of quoted text,
   `examples/extern_stub.zig` shows a stub of an extern C function, `examples/vector.zig` shows a
   scan on `@Vector` of 128 bytes with an `.unwind` of 17, `examples/formatting.zig` shows a
   line that `std.Io.Writer` formats, with `.paths`, and `examples/recursion.zig` shows the contract

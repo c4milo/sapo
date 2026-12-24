@@ -8,17 +8,24 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const c_text = @import("c_text.zig");
 const loops = @import("loops.zig");
+const loops_counter = @import("loops_counter.zig");
 const purity = @import("purity.zig");
 const invariants_decreases = @import("invariants_decreases.zig");
+const invariants_symbols = @import("invariants_symbols.zig");
 const legal = @import("legal.zig");
 const stubs = @import("stubs.zig");
 const manifest = @import("manifest.zig");
 const Locator = @import("locate.zig").Locator;
+const Place = invariants_symbols.Place;
+const Symbols = invariants_symbols.Symbols;
+const contains = invariants_symbols.contains;
 
 /// The prefix of the exported pointer to the function that holds a loop with an invariant.
 pub const function_prefix = "sapo_invariant_function_";
 /// The prefix of the exported pointer to the `holds` of an invariant.
 pub const holds_prefix = "sapo_invariant_holds_";
+/// The name in `.values` of the passes that the loop finished: the library's `sapo.passes`.
+pub const passes = "sapo.passes";
 
 /// One loop contract, in the terms of `goto-instrument --loop-contracts-file`.
 pub const Contract = struct {
@@ -80,13 +87,6 @@ pub fn of_proof(
 pub fn resolve(arena: Allocator, text: []const u8, locator: *Locator, proofs: []manifest.Proof, refusal: *[]const u8) Error!void {
     for (proofs) |*proof| proof.contracts = try of_proof(arena, text, locator, proof.*, refusal);
 }
-
-/// A value of the function, by its C name.
-const Place = struct {
-    c_name: []const u8,
-    type_name: []const u8,
-    kind: enum { parameter, variable, constant },
-};
 
 const Builder = struct {
     arena: Allocator,
@@ -226,9 +226,10 @@ const Builder = struct {
         return parameters;
     }
 
-    /// The C name and type of the value `name`: a parameter of the function, or a `var` or a
-    /// `const` that the function declares before the loop.
+    /// The C name and type of the value `name`: the passes of the loop, a parameter of the function,
+    /// or a `var` or a `const` that the function declares before the loop.
     fn lookup(builder: *const Builder, name: []const u8) Error!Place {
+        if (std.mem.eql(u8, name, passes)) return builder.passes_of_loop();
         for (builder.zig_parameters, 0..) |parameter, position| {
             if (!std.mem.eql(u8, parameter, name)) continue;
             if (builder.zig_parameters.len != builder.c_parameters.len) {
@@ -248,6 +249,13 @@ const Builder = struct {
         const variable = c_text.variable_named(builder.locals, place.c_name) orelse
             return builder.refuse("the C keeps {s} in {s}, which it does not declare", .{ name, place.c_name });
         return .{ .c_name = place.c_name, .type_name = variable.type_name, .kind = place.kind };
+    }
+
+    /// The counter of the loop, which only a `for` loop has (decision 72).
+    fn passes_of_loop(builder: *const Builder) Error!Place {
+        const local = loops_counter.counter_of(builder.function, builder.loop) orelse
+            return builder.refuse("{s} counts the passes of a for loop, and the C of .loop {d} of {s} has no such counter; for a while loop, name the variable that it counts with", .{ passes, builder.invariants[builder.index].loop, builder.display_name });
+        return .{ .c_name = local, .type_name = "uintptr_t", .kind = .variable };
     }
 
     /// The places that the loop may write: its locals, and the object behind each slice or
@@ -274,30 +282,6 @@ const Builder = struct {
         return assigns.items;
     }
 };
-
-/// The `symbol_map` of a contract: each C name once, with its symbol in the goto program. The
-/// locals of a function are in its block 1.
-const Symbols = struct {
-    arena: Allocator,
-    function: []const u8,
-    names: std.ArrayList([]const u8) = .empty,
-    text: std.ArrayList(u8) = .empty,
-
-    fn add(symbols: *Symbols, place: Place) Allocator.Error!void {
-        if (contains(symbols.names.items, place.c_name)) return;
-        try symbols.names.append(symbols.arena, place.c_name);
-        if (symbols.text.items.len > 0) try symbols.text.appendSlice(symbols.arena, "; ");
-        const block = if (place.kind == .parameter) "" else "1::";
-        try symbols.text.print(symbols.arena, "{s}, {s}::{s}{s}", .{ place.c_name, symbols.function, block, place.c_name });
-    }
-};
-
-fn contains(names: []const []const u8, name: []const u8) bool {
-    for (names) |known| {
-        if (std.mem.eql(u8, known, name)) return true;
-    }
-    return false;
-}
 
 // Tests.
 
@@ -387,6 +371,20 @@ test "of_proof adds the whole object of each slice and pointer of .modifies" {
     const contracts = try contracts_of(arena_state.allocator(), count_c, .{ .loop = 0, .values = &.{ "index", "index", "total" }, .modifies = &.{ "bytes", "cursor" } }, &refusal);
     try testing.expectEqualStrings("t2, t6, t0, t7, t1, __CPROVER_object_whole(t10.ptr), __CPROVER_object_whole(t11)", contracts[0].assigns);
     try testing.expectEqual(7, contracts[0].targets);
+}
+
+test "of_proof gives the passes of a for loop, and refuses them for a while loop" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var refusal: []const u8 = "";
+    const invariant: manifest.LoopInvariant = .{ .loop = 0, .values = &.{ passes, passes, "total" }, .modifies = &.{} };
+    try testing.expectError(error.InvariantRefused, contracts_of(arena, count_c, invariant, &refusal));
+    try testing.expectEqualStrings("proof proof_a: loop invariant 0: sapo.passes counts the passes of a for loop, and the C of .loop 0 of p_count__341 has no such counter; for a while loop, name the variable that it counts with", refusal);
+    const start = try std.mem.replaceOwned(u8, arena, count_c, " t1 = UINT32_C(0);\n /* dbg_var_ptr:index */", " t1 = (uintptr_t)0ul;");
+    const step = try std.mem.replaceOwned(u8, arena, start, "t1 = t2 + UINT32_C(1);", "t2 = t2 + (uintptr_t)1ul;\n t1 = t2;");
+    const counted = try std.mem.replaceOwned(u8, arena, step, "uint32_t const a0, uint32_t const a1,", "uintptr_t const a0, uintptr_t const a1,");
+    try testing.expectEqualStrings("p_holds__345(t1, t1, t0) != 0", (try contracts_of(arena, counted, invariant, &refusal))[0].invariant);
 }
 
 /// The C of a function whose loop writes the local of a `const`: the C backend reuses `t1` once

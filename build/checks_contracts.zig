@@ -26,5 +26,5 @@ pub const recursion = [_][]const u8{
 
 pub const std_contracts = [_][]const u8{
     "examples/std_contracts.zig:15:15: note: [cover] the check takes the last byte too: SATISFIED\n",
-    "examples/std_contracts.zig:87:16: note: [assert] each payload has a setting\n",
+    "examples/std_contracts.zig:92:16: note: [assert] each payload has a setting\n",
 };

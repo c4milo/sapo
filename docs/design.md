@@ -786,7 +786,9 @@ that a proof has checked (decision 15).
 - `sapo.std_contracts.find_byte` is a contract by the path `mem.findScalarPos` (decision 65). Its
   `ensures` reads a global of the library, `index`, for the fact that no earlier byte holds the value.
   Its `check` gives that global any value before it calls the function, so no check covers one index
-  alone. In a stub, the global has the value that the proof gave it, or 0.
+  alone. In a stub, the global has the value that the proof gave it, or 0. Its `loop_invariants` are the
+  invariants of the two loops of the search, by the same path (decision 72). The invariant of the loop over
+  vectors takes the length of a block from `std.simd.suggestVectorLength`, as the search does.
 
 ## 10. Loop invariants
 
@@ -813,6 +815,11 @@ A loop invariant lets CBMC prove a loop for every count of passes (decision 21).
 - A value is a parameter, by its position among the parameters that the C keeps, or a `var` or a
   `const` that the function declares before the loop (§3). The driver refuses a `const` whose local
   the loop writes. The C type of each value must be the C type of the parameter of `holds`.
+- `sapo.passes` in `.values` is the counter of a `for` loop (decision 72). `loops_counter.zig` reads it
+  from the C, where it has no debug name. The first statement of the loop copies the counter to a second
+  local. The last two add 1 to that local and copy it back. The last assignment of the counter before the
+  loop sets it to 0. A `while` loop with no safety checks can have the same statements, but a debug name
+  follows the assignment of its `var`. For each other loop the driver refuses `sapo.passes`.
 - The driver reads the C of `holds` and of `.decreases`, and of each function that they call.
   Each one may write only its own locals, and may not call through a pointer or use an atomic.
   Otherwise the run stops with exit status 2. A write through a local pointer counts as a write of

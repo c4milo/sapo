@@ -1377,15 +1377,26 @@ A proof of the file checks the contract, as for a contract that you write
 
 ```zig
 /// Checks the contract for each slice of up to 40 bytes, each start and each value. These slices
-/// take each part of the search.
+/// take each part of the search. The invariants of its loops make the check of longer slices faster.
 pub fn proof_search_contract() void {
     var storage: [40]u8 = undefined;
     find_byte.check(.{ sapo.any_slice(u8, &storage), sapo.any(usize), sapo.any(u8) });
     sapo.cover(find_byte.index == 39, "the check takes the last byte too");
 }
 
-pub const proof_search_contract_options: sapo.Options = .{ .unwind = 17, .solver = .cadical, .contract = find_byte.checked };
+pub const proof_search_contract_options: sapo.Options = .{
+    .unwind = 17,
+    .solver = .cadical,
+    .contract = find_byte.checked,
+    .loop_invariants = find_byte.loop_invariants,
+};
 ```
+
+`find_byte.loop_invariants` holds the invariants of the two loops of the search (decision 72). With them,
+CaDiCaL proves the check for any start of 64 bytes in 72 s, and in 223 s without them. It proves 96 bytes in
+249 s. A check of 128 bytes had no result in the 600 s of a run. A check from the first byte alone covers longer slices: 256 bytes take
+about 30 s, with no invariant. For a longer search from any start, write the search yourself, as in
+[Vectors in a loop with an invariant](#vectors-in-a-loop-with-an-invariant).
 
 The other proofs take the stub, which has no loop. The parser that calls `next` for each setting of a
 payload is PROVED for each payload of up to 512 bytes in 7 s, with an invariant of its own loop:
@@ -1676,7 +1687,8 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
 
 - `.loop` names the loop: 0 for the first loop of the function in the source, 1 for the next.
 - `.values` names parameters of the function, and each `var` and `const` that it declares before
-  the loop.
+  the loop. For a `for` loop it also takes `sapo.passes`
+  ([Loop invariants of a `for`](#loop-invariants-of-a-for)).
 - A loop that calls a method of a `var` may write each field of it, since the method takes a
   pointer. So `holds` must also state the fields that stay the same, such as the slice that a parser
   reads: its `ptr` and its `len` ([The search for a byte](#the-search-for-a-byte)).
@@ -1702,6 +1714,45 @@ A failed invariant prints `[loop_invariant]` at the line of the loop. A proof wi
 contract starts at 10 object bits, because CBMC's checks of `modifies` cost about twice as much
 with each bit. Sapo runs it again at 12 and 16 bits when it needs more objects
 ([Object bits](#object-bits)).
+
+### Loop invariants of a `for`
+
+The counter of a `for` loop is no variable of the function. `sapo.passes` in `.values` gives it to
+`holds`, as a `usize`: the passes that the loop finished. This function writes a text with two quotes for
+each one ([`examples/for_invariant.zig`](../examples/for_invariant.zig)):
+
+```zig
+pub fn escape(output: []u8, text: []const u8) []const u8 {
+    var len: usize = 0;
+    for (text) |byte| {
+        if (byte == '\'') {
+            output[len] = '\'';
+            len += 1;
+        }
+        output[len] = byte;
+        len += 1;
+    }
+    return output[0..len];
+}
+
+/// Holds before each pass: each byte of the text gave one byte or two.
+fn escape_holds(passes: usize, len: usize, text: []const u8) bool {
+    return passes <= text.len and passes <= len and len <= 2 * passes;
+}
+
+const escape_invariant = sapo.loop_invariant(escape, escape_holds, .{
+    .values = &.{ sapo.passes, "len", "text" },
+    .modifies = &.{"output"},
+});
+```
+
+- `sapo.passes` is 0 before the first pass, and the length after the last one. So `holds` must say that it
+  is at most the length: CBMC does not know it.
+- The byte that a pass takes is `text[passes]`. With `for (bytes, 4..) |byte, index|`, `index` is
+  `passes + 4`.
+- Each `for` loop has it: over one slice or more, over an array, over a range, and with items by pointer.
+- A `while` loop has none, and Sapo stops with exit status 2. Name the variable that the loop counts with.
+- `holds` takes `sapo.passes` as a `usize`, whatever type the function counts with.
 
 ### Loop invariants by path
 
@@ -2470,8 +2521,9 @@ record the rulings.
 | `sapo.stub_private(path, replacement)` | Makes a proof call `replacement` in place of the private function of another file that `path` names. See [Stubs of private functions](#stubs-of-private-functions). |
 | `sapo.private(module, path)` | The declaration of `module` that `path` names, private or public. The module must be one of `.private_imports`. See [Private declarations of a module](#private-declarations-of-a-module). |
 | `sapo.Contract(function, Spec)` | A contract of `requires`, `modifies`, `old`, `ensures` and `decreases`. `function` is a function, or the path of one ([Contracts by path](#contracts-by-path)). It gives `check`, `checked` and `stub`. |
-| `sapo.std_contracts.find_byte` | The contract of `std.mem.findScalarPos` for bytes, which each search for one byte calls. It gives `check`, `checked`, `stub` and `index`. See [The search for a byte](#the-search-for-a-byte). |
+| `sapo.std_contracts.find_byte` | The contract of `std.mem.findScalarPos` for bytes, which each search for one byte calls. It gives `check`, `checked`, `loop_invariants`, `stub` and `index`. See [The search for a byte](#the-search-for-a-byte). |
 | `sapo.loop_invariant(function, holds, options)` | The invariant of one loop of `function`, with `.loop`, `.values`, `.modifies` and `.decreases`. |
+| `sapo.passes` | A name for `.values`: the passes that a `for` loop finished, as a `usize`. See [Loop invariants of a `for`](#loop-invariants-of-a-for). |
 | `sapo.loop_invariant_private(path, holds, options)` | The same for a private or a generic function, which `path` names. See [Loop invariants by path](#loop-invariants-by-path). |
 | `sapo.automatic(module, options)` | A set of automatic proofs of the public functions of `module`, of each enum of it, and of each other type of it that states a rule. See [Automatic proofs](#automatic-proofs) and [Methods of a type](#methods-of-a-type). |
 | `sapo.AutomaticOptions` | The options of a set of automatic proofs. |

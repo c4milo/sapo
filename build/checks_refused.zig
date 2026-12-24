@@ -36,6 +36,8 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "invariant_not_bool", .error_text = "sapo: the holds of a loop invariant gives a bool" },
     .{ .name = "invariant_name", .error_text = "sapo: .values of a loop invariant names 'the index', which is not a Zig identifier" },
     .{ .name = "invariant_name_twice", .error_text = "sapo: .values of a loop invariant names index twice" },
+    .{ .name = "invariant_passes_type", .error_text = "sapo: value 1 of the holds of a loop invariant is sapo.passes, which is a usize, not a u8" },
+    .{ .name = "invariant_passes_modifies", .error_text = "sapo: .modifies of a loop invariant names 'sapo.passes', which is not a Zig identifier" },
     .{ .name = "invariant_modifies_many", .error_text = "sapo: .modifies of a loop invariant names more than 16 values" },
     .{ .name = "decreases_signed", .error_text = "sapo: the decreases of a loop invariant gives an unsigned integer or a tuple of them, not a i16; CBMC checks only that the value falls, and a signed value can fall forever" },
     .{ .name = "decreases_tuple_signed", .error_text = "sapo: the decreases of a loop invariant gives an unsigned integer or a tuple of them, not a struct { u8, i8 }; CBMC checks only that the value falls, and a signed value can fall forever" },

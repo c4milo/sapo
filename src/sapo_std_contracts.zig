@@ -20,18 +20,44 @@ pub const find_byte = struct {
             return start <= found and found < slice.len and slice[found] == value and passed(slice, start, found, value);
         }
     };
-    const contract = sapo.Contract("mem.findScalarPos", Spec);
+    const path = "mem.findScalarPos";
+    const contract = sapo.Contract(path, Spec);
 
     /// What a proof that calls `check` names: `.contract = sapo.std_contracts.find_byte.checked`.
     pub const checked = contract.checked;
     /// The stub that stands in for the search in the other proofs of the file.
     pub const stub = contract.stub;
 
+    /// The invariants of the two loops of the search (decision 72), for the options of the proof that
+    /// calls `check`. With them CaDiCaL proves any start of 64 bytes in a third of the time, and
+    /// of 96 bytes in some minutes.
+    pub const loop_invariants: []const sapo.LoopInvariant = &.{
+        sapo.loop_invariant_private(path, blocks_hold, .{ .values = &.{ "i", "slice", "start_index", "value" }, .decreases = blocks_left }),
+        sapo.loop_invariant_private(path, rest_holds, .{ .loop = 1, .values = &.{ sapo.passes, "i", "slice", "start_index", "value" } }),
+    };
+
     /// Proves the contract for `arguments`: the slice, the start and the value. The search reads 16
     /// bytes at a time, so the proof needs an `.unwind` of 17 at least.
     pub inline fn check(arguments: struct { []const u8, usize, u8 }) void {
         index = sapo.any(usize);
         contract.check(arguments);
+    }
+
+    /// Holds before each pass of the loop that takes two blocks: more than two blocks are left, and no
+    /// byte before them holds `value`.
+    fn blocks_hold(i: usize, slice: []const u8, start: usize, value: u8) bool {
+        const blocks_len = 2 * std.simd.suggestVectorLength(u8).?;
+        return start <= i and i < slice.len and slice.len - i > blocks_len and passed(slice, start, i, value);
+    }
+
+    /// Each pass of that loop takes two blocks, so the loop ends.
+    fn blocks_left(i: usize, slice: []const u8, _: usize, _: u8) usize {
+        return slice.len - i;
+    }
+
+    /// Holds before each pass of the loop over the last bytes, which start at `i`.
+    fn rest_holds(passes: usize, i: usize, slice: []const u8, start: usize, value: u8) bool {
+        return start <= i and i <= slice.len and passes <= slice.len - i and passed(slice, start, i + passes, value);
     }
 
     /// Whether the byte at `index` is outside `start` to `end`, or does not hold `value`.

@@ -4377,6 +4377,7 @@ What it leaves out:
 - A slip in the fill is caught: 10 mutations of the driver by its unit tests, and 6 of the fill itself
   by the proofs of `examples/long_input.zig` and `examples/undefined.zig`.
 
+
 ## 68. Modules that export their own memset (2026-12-23)
 
 **Ruled** on 2026-12-23: "Rename it in the C", so the function takes a name of its own.
@@ -4425,6 +4426,59 @@ What the build does:
   PROVED as it is.
 - `examples/own_memset.zig` proves that a `memset` of vector stores sets each byte of a slice of up to
   40 bytes and changes no other byte. One that leaves out the last bytes fails there.
+
+## 69. A second stop of CBMC under Z3 (2026-12-23)
+
+**Ruled** on 2026-12-23. The owner took the proposed answer to question 1: the change goes into the next
+bundle that has another reason. The report of question 2 is the owner's to send.
+
+Under Z3, a proof can be NOT DECIDED with this text from CBMC:
+
+```text
+sapo: cbmc: --- begin invariant violation report ---
+TODO typecast8 struct_tag -> struct_tag
+```
+
+It is not the stop of decision 64. `proof_lookup_takes_whole_keys` of `examples/composite.zig` reaches it
+when it runs under Z3. This C program does too:
+
+```c
+struct one { unsigned char a[4]; };
+struct two { unsigned char a[4]; };
+static const struct one first = {{ 1, 2, 3, 4 }};
+static const struct one second = {{ 5, 2, 7, 8 }};
+_Bool nondet_bool(void);
+int main(void) {
+  const struct one *pointer = nondet_bool() ? &first : &second;
+  struct two value = *(const struct two *)pointer;
+  __CPROVER_assert(value.a[0] == 1, "the first byte");
+}
+```
+
+A pointer can point to one of two constants of one struct type, and the code reads it as another struct
+type whose members come first in it. Zig's C backend writes such a read for a search among constant
+strings, such as `std.mem.startsWith` with a table of names. CBMC writes the read as a cast from
+struct to struct. Its SAT path takes the cast member by member. Its path to Z3 has no case for it, and
+stops. So the proof has no verdict under Z3, and never a wrong one. Another solver gives a verdict.
+
+CBMC's development version of 2026-12-22 stops too. Two web searches of CBMC's issues found no report
+of it. The nearest is https://github.com/diffblue/cbmc/pull/9191, which corrects a cast from bits to a struct.
+
+A trial added the case to CBMC 6.11.0, about 30 lines that take each member by its name, as the SAT path
+does. Z3 and MiniSat then gave the same verdicts for four small programs, and the proof above failed as
+its `.should_fail` expects, with its input.
+
+The questions:
+
+1. What Sapo does about it. Proposed: the change goes into the next bundle that has another reason, with
+   the program above as its check. Until then the guide says that another solver has no such stop. The
+   alternatives:
+   - A new bundle now. Each user downloads 13 MB to 16 MB again, soon after the last two bundles, for a
+     stop that no user reported.
+   - Leave it, and wait for a release of CBMC that has the case.
+2. Whether to report it to CBMC. Proposed: yes, by the owner, with the program above and the change. A
+   session does not post to CBMC's issues. The alternative is no report. Sapo then carries the
+   change for as long as it needs CBMC.
 
 ## 70. Bit casts of vectors of bools (2026-12-23)
 
@@ -4562,3 +4616,97 @@ took 5.3 s in place of 7.4 s. That is too little for the second form in the driv
 What stays as it was: CBMC writes a trace for each `sapo.assert` that an input reaches. In a loop with a
 contract, a trace is long. A loop with 13 vector operations and 9 asserts passed the driver's limit of 1 GiB,
 and the run stopped with `StreamTooLong`. One assert of all nine facts was PROVED.
+
+## 72. The counter of a `for` loop in an invariant (2026-12-23)
+
+**Ruled** on 2026-12-23. The owner took each proposed answer: `sapo.passes`, each `for` loop, and the
+invariants of the search beside its contract.
+
+A loop invariant names the values that change in the loop. `.values` names a parameter, or a `var` or a
+`const` before the loop. The counter of a `for` loop is none of them. So an invariant cannot say how far
+the loop got, and correct code fails:
+
+```zig
+fn zeros(bytes: []const u8) usize {
+    var count: usize = 0;
+    for (bytes) |byte| {
+        if (byte == 0) count += 1;
+    }
+    return count;
+}
+```
+
+- With `.values = &.{ "index", "count" }`, Sapo stops: `index is no parameter of zeros, and no var or const
+  that it declares before the loop`. That is so also when the loop has a capture named `index`.
+- With `count <= bytes.len` alone, the proof fails at `[loop_invariant]`, because `count` could be
+  `bytes.len` before a pass.
+- The author must write the loop again as a `while`. A function of another file, such as one of `std`,
+  cannot be written again.
+
+This came from the search for a byte. The owner asked for a check of `std.mem.findScalarPos` from any start for
+more than 40 bytes. The function has a loop over vectors, which decision 71 opened, and then a `for` over
+the last bytes.
+
+A trial gave `holds` the counter: the count of the passes that the loop finished. It reads 0 before the first
+pass and the length after the last one.
+
+| Proof | Result |
+| --- | --- |
+| `zeros` of up to 4,096 bytes, with `passes <= bytes.len and count <= passes` | PROVED in 1.8 s, 116 MiB |
+| `zeros` of up to 512 bytes, unrolled with `.unwind = 513` | no result in 90 s |
+| A `for` over two slices and `4..`, one over `0..limit` with a `break`, and one that writes each item | PROVED in 0.9 s to 1.4 s |
+| `std.mem.findScalarPos`, any start, up to 128 bytes, an invariant for each loop | PROVED in 471 s, 967 MiB |
+| The same with an invariant for the first loop alone | PROVED in 590 s, 1,086 MiB |
+| The same for up to 512 bytes, with an invariant for the first loop alone | no result in 600 s |
+
+The runs of the search shared the machine with other proofs. Today the check of that function covers any
+start for up to 40 bytes, in 86 s. For 128 bytes it had no result in four minutes.
+
+The questions:
+
+1. How a proof names the counter. Proposed: `sapo.passes` in `.values`, as in
+   `.values = &.{ sapo.passes, "count", "bytes" }`. `holds` takes it as a `usize`. The alternatives:
+   - The name of the index capture, such as `index`. A loop with no such capture has no name for it. With
+     `for (bytes, 4..)`, the capture starts at 4. After the last pass, it has a value that no pass had.
+   - The text `"for"`. It is no name of a Zig variable, but a reader cannot tell what it counts.
+2. The loops that have one. Proposed: each `for` loop, with any count of slices and ranges. A `while` loop has
+   none, and Sapo refuses `sapo.passes` there with a text that says so. The alternative is a counter that Sapo
+   adds to each `while` loop, which changes the code under proof.
+3. The search for a byte. Proposed: `sapo.std_contracts.find_byte` holds the invariants of both loops beside the
+   contract, and the proof that checks the contract names them. The check then covers any start of up to 128
+   bytes in place of 40. It takes about 8 minutes, and Sapo's cache keeps the result. A run stops at 600 s, so a
+   slower machine needs a longer `.timeout_seconds` of `add_proofs`. Sapo's own examples keep the check of 40
+   bytes. The alternatives:
+   - No change to `find_byte`. A parser that needs a longer check writes its own search, as
+     `examples/vector_invariant.zig` does. That one took 54 s for 1,024 bytes from any start. The search of `std`
+     is then not proved for these lengths.
+   - A second contract, for calls that start at 0 alone. A parser then calls `findScalar(u8, bytes[at..], 0)`.
+     Its check needs no free start, and took 194 s for 1,024 bytes. The stub fails a call with another start.
+
+What was built:
+
+- `sapo.passes` is a name for `.values`. `holds` takes it as a `usize`, and another type is a compile error.
+  So is `sapo.passes` in `.modifies`.
+- `loops_counter.zig` finds the counter in the C by its three statements, and by the lack of a debug name.
+  A `while` loop with no safety checks can have the same statements, but its `var` has a debug name.
+- `sapo.std_contracts.find_byte.loop_invariants` holds the two invariants, for `.loop_invariants` of the proof
+  that calls `find_byte.check`.
+- `examples/for_invariant.zig` proves each write of a function that writes two quotes for each one. A text of
+  up to 1,024 bytes took 9 s, and one of up to 4,096 bytes 25 s.
+- `examples/std_contracts.zig` checks the search from any start of 40 bytes with the two invariants.
+
+The invariants of the search do not give what question 3 said. The run of 471 s at 128 bytes does not repeat:
+each later run had no result in 600 s. They do make the check of shorter slices faster, under CaDiCaL. These
+runs check any start:
+
+| Slice | With the invariants, CaDiCaL | With the invariants, Z3 | Without them, CaDiCaL |
+| --- | --- | --- | --- |
+| 40 bytes | 66 s, 1,488 MiB | 81 s, 1,100 MiB | 86 s |
+| 64 bytes | 72 s, 1,519 MiB | 233 s, 987 MiB | 223 s, 2,981 MiB |
+| 96 bytes | 249 s, 1,568 MiB | not run | not run |
+| 128 bytes | no result in 600 s | no result in 600 s | no result in 240 s |
+
+The runs of 40 bytes hold a `sapo.cover`. At 128 bytes, Z3 also had no result with an invariant for the first
+loop alone, with a `.decreases` for the last loop, or with the fact that at most 8 bytes are left for it.
+
+A `sapo.cover` that an input satisfies makes CBMC call the solver once more, so leave it out of a long check.
