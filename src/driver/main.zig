@@ -324,6 +324,7 @@ test {
     _ = @import("lines.zig");
     _ = @import("literals.zig");
     _ = @import("locate.zig");
+    _ = @import("locate_links_test.zig");
     _ = locate_cut;
     _ = @import("loops.zig");
     _ = @import("loops_counter.zig");
