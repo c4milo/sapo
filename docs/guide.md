@@ -1691,7 +1691,9 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
   ([Loop invariants of a `for`](#loop-invariants-of-a-for)).
 - A loop that calls a method of a `var` may write each field of it, since the method takes a
   pointer. So `holds` must also state the fields that stay the same, such as the slice that a parser
-  reads: its `ptr` and its `len` ([The search for a byte](#the-search-for-a-byte)).
+  reads: its `ptr` and its `len` ([The search for a byte](#the-search-for-a-byte)). That is not enough
+  when the loop reads the bytes of the slice
+  ([A second walk of a message](#a-second-walk-of-a-message)).
 - After the loop, each `bool`, enum and integer of an odd width that `.values` names holds a value
   of its type, and `holds` need not say so
   ([`examples/loop_invariant.zig`](../examples/loop_invariant.zig), `proof_light_has_a_name`). C
@@ -1792,6 +1794,96 @@ const parse_invariants = [_]sapo.LoopInvariant{
 
 The proof gives `item` any value before it calls `parse`. After the call, it reads the item of that index. Two
 lists of up to 16 items, in a payload of up to 256 bytes, take about 25 s.
+
+### A second walk of a message
+
+A parser often walks a message twice: once to check each length, and again to give the parts to its caller. The
+second walk trusts the first, and has no check of its own
+([`examples/second_walk.zig`](../examples/second_walk.zig)):
+
+```zig
+/// A position in a payload that `is_valid` took. `next` checks no length again.
+pub const Records = struct {
+    at: usize = 0,
+
+    pub fn next(records: *Records, payload: []const u8) ?[]const u8 {
+        const len = payload[records.at];
+        if (len == 0) return null;
+        const start = records.at + 1;
+        records.at = start + len;
+        return payload[start..records.at];
+    }
+};
+```
+
+The invariant of the second loop needs what the first loop saw. No invariant can name that. Ghost state holds it:
+for each position, whether the rest of the payload is valid from there.
+
+```zig
+/// Ghost state: whether the records from each position to the end of the payload are valid.
+var rest_valid: [payload_len_max + 1]bool = undefined;
+
+/// What `rest_valid` holds at a position. It reads `rest_valid` at a later position alone, so each
+/// payload has exactly one `rest_valid` that agrees with it.
+fn is_rest_valid(payload: []const u8, at: usize) bool {
+    if (at >= payload.len) return false;
+    const len = payload[at];
+    if (len == 0) return at + 1 == payload.len;
+    const start = at + 1;
+    return len <= payload.len - start and rest_valid[start + len];
+}
+
+fn agrees(payload: []const u8, at: usize) bool {
+    return rest_valid[at] == is_rest_valid(payload, at);
+}
+```
+
+The invariant of the first loop says that the rest is valid where the whole payload is. That of the second loop
+says that the rest is valid:
+
+```zig
+/// Holds before each pass of the check: the rest is valid where the whole payload is.
+fn is_valid_holds(at: usize, payload: []const u8) bool {
+    return at <= payload.len and rest_valid[at] == rest_valid[0];
+}
+
+/// Holds before each pass of the second walk: the rest is valid.
+fn longest_holds(records: Records, most: usize, payload: []const u8) bool {
+    return records.at < payload.len and rest_valid[records.at] and most < payload.len;
+}
+```
+
+The proof gives `rest_valid` any values, and assumes that they agree at each position:
+
+```zig
+/// The second walk stays inside each payload of up to 64 bytes that the first walk took, and ends.
+pub fn proof_longest_of_a_valid_payload() void {
+    var storage: [payload_len_max]u8 = undefined;
+    const payload = sapo.any_slice(u8, &storage);
+    rest_valid = sapo.any([payload_len_max + 1]bool);
+    sapo.assume(sapo.forall(rest_valid.len, payload.len + 1, payload, agrees));
+    if (!is_valid(payload)) return;
+    sapo.assert(longest(payload) < payload.len, "a record is shorter than the payload");
+}
+```
+
+The proof trusts that assumption. When no `rest_valid` can agree with a payload, the proof passes for that
+payload and shows nothing. So a second proof makes a `rest_valid` for each payload, from its end:
+
+```zig
+/// Makes the `rest_valid` of a payload from its end, so each position reads one that is done.
+fn make_rest_valid(payload: []const u8, rest: []bool) void {
+    var left: usize = payload.len + 1;
+    while (left > 0) : (left -= 1) rest[left - 1] = is_rest_valid(payload, left - 1);
+}
+```
+
+- Let the definition of a position read later positions alone. Then each payload has exactly one ghost state.
+- Keep the second proof. With `!rest_valid[at]` in the definition, the first proof passes, and the second one fails.
+- Keep the payload out of the state that the loop changes, as `Records` does. CBMC forgets the whole `var`, and
+  with a slice in it, which memory the slice points to. An equal `ptr` in `holds` does not bring that back.
+- The two proofs take 14 s and 10 s, for each payload of up to 64 bytes. Plain unrolling had no result in 85 s
+  for a walk like this one.
 
 ### Loop invariants by path
 
