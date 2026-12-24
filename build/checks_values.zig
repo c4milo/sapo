@@ -60,6 +60,14 @@ pub const split_reads = [_][]const u8{
     "examples/split_reads.zig:112:16: note: [assert] one of the reads gives the message\n",
 };
 
+/// CBMC 6.11.0 alone gives the first and the last of these proofs the wrong verdict (decision 74).
+pub const pointer_moves = [_][]const u8{
+    "sapo: proof_the_write_is_after_the_header: PROVED in ",
+    "sapo: proof_trimmed_text_ends_in_no_space: PROVED in ",
+    "sapo: proof_the_write_changes_nothing_slip: FAILED, as should_fail expects in ",
+    "examples/pointer_moves.zig:37:16: note: [assert] the byte after the header stays\n",
+};
+
 pub const enum_values = [_][]const u8{
     "examples/enum_values.zig:19:12: note: [invalid_enum_value] invalid enum value\n    input u8 = ",
     "examples/enum_values.zig:43:20: note: [corrupt_switch] switch on corrupt value\n",

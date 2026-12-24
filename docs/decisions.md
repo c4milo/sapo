@@ -4778,7 +4778,8 @@ What was built:
 
 ## 74. A false PROVED from a pointer that moves on one of two paths (2026-12-24)
 
-**owner**: not ruled yet.
+**Ruled** on 2026-12-24. The owner took each proposed answer: both changes, the driver's change on `main` first, a
+new bundle after it, and v0.2.1 as soon as the driver's change is on `main`.
 
 Sapo can report PROVED for a property that is false. A trial of proofs for a writer of messages found it, as a
 failure of correct code.
@@ -4808,7 +4809,8 @@ The cause has two parts:
 - CBMC keeps the objects that a pointer can point to, each with an offset. Where two paths meet, one path can give
   `buffer` at offset 0, and the other `buffer` at an offset that CBMC does not know. For a pointer that comes from
   an integer, `value_sett::get_value_set_rec` adds the second entry with the `insert` of a map. An `insert` changes
-  no entry that is there. So offset 0 stays, and a write through the pointer changes no byte of `buffer[4..]`.
+  no entry that is there. So offset 0 stays, and a write through the pointer changes no byte of `buffer[4..]`. A
+  read through it gives any value, so correct code can fail.
 
 The unpatched CBMC 6.11.0 has the fault, and its development version of 2026-12-22 holds the same line. Two web
 searches found no report of it.
@@ -4827,7 +4829,8 @@ Two trials corrected it:
 | a move with `@intFromPtr` and `@ptrFromInt` in the program itself | FAILED | PROVED | PROVED | FAILED |
 | a value of up to 64 bytes, written and read back | PROVED | FAILED | PROVED, 3 s, 179 MiB | PROVED, 20 s, 1,445 MiB |
 
-With the driver's change, each example gives the verdict that it gave before, on x86-64 Linux.
+With the driver's change, each example gives the verdict that it gave before, on x86-64 Linux. So it does with
+both changes.
 
 The questions:
 
@@ -4842,8 +4845,14 @@ The questions:
    waits for a bundle with another reason.
 3. The checks. Proposed: the two proofs above become an example with one proof that passes and one with `.should_fail`.
    `tools/bundle_check` gets the proof with `@ptrFromInt`, which fails under each older bundle.
-4. The releases. Proposed: a release v0.2.1 as soon as the driver's change is on `main`, whose notes say that v0.1.0
+4. The releases. Proposed: a release v0.2.1 as soon as the driver's change is on `main`. Its notes say that v0.1.0
    and v0.2.0 can give a false PROVED, and show the code above. Each user should then run each proof again. The
    alternative waits for the bundle, so that one release holds both.
 5. The report to CBMC. Proposed: the owner sends it, with a C program of 18 lines and the one-line change. A session
    does not post to CBMC's issues.
+
+What was built in the driver:
+
+- `pointer_move.zig` rewrites each statement of the form above, with `+` and with `-`.
+- `examples/pointer_moves.zig` holds the write that CBMC lost, the slip that passed, and a pointer that moves back.
+- The guide names the case that the driver cannot rewrite, a pointer that the code itself makes from an integer.

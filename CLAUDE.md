@@ -212,6 +212,7 @@ does not compile counts as neither.
   `examples/message_lists.zig` parses a message with two lists, with an invariant for each list,
   `examples/second_walk.zig` walks a message again that a first walk checked, with ghost state,
   `examples/split_reads.zig` proves a scanner for each way that the reads of a socket split a stream,
+  `examples/pointer_moves.zig` writes through a slice that moves on one of two paths (decision 74),
   `examples/extern_stub.zig` shows a stub of an extern C function, `examples/vector.zig` shows a
   scan on `@Vector` of 128 bytes with an `.unwind` of 17, `examples/formatting.zig` shows a
   line that `std.Io.Writer` formats, with `.paths`, and `examples/recursion.zig` shows the contract
