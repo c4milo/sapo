@@ -223,7 +223,7 @@ const Rewriter = struct {
 
     /// Puts the reach check of the call of an automatic proof on the line of its mark, once a
     /// statement after the mark calls a Zig function: the function that the proof calls, since
-    /// sapo calls it inline right after the mark (decision 38), or after the step of its contract
+    /// Sapo calls it inline right after the mark (decision 38), or after the step of its contract
     /// that comes first (decision 39). The check adds no line, so each `#line` still holds.
     fn follow_call_mark(rewriter: *Rewriter, statement: []const u8) !void {
         const mark = rewriter.call_mark orelse return;

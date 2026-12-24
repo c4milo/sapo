@@ -168,7 +168,7 @@ test "the walk leaves out an excluded instance before it makes it, and each of a
 }
 
 /// The table that `sapo refusals` writes when Zig refuses `even(bool)` and `last(u8)` on the two
-/// architectures that sapo builds for, which run the tests, and `even(u8)` on another one.
+/// architectures that Sapo builds for, which run the tests, and `even(u8)` on another one.
 const bytes_refusals = struct {
     const modules = struct {
         pub const @"sapo_automatic_generic.Bytes" = struct {
@@ -206,7 +206,7 @@ test "the list of a walk makes no instance, not even one that does not compile" 
     try expect_paths(&.{ "last(bool)", "even(bool)", "plain", "Box.scaled(2)" }, found);
 }
 
-/// A module of the tests whose instance takes an argument that sapo does not make.
+/// A module of the tests whose instance takes an argument that Sapo does not make.
 const Callbacks = struct {
     pub fn called(comptime T: type, callback: *const fn () void) T {
         callback();
@@ -220,12 +220,12 @@ const callbacks_shapes = struct {
     };
 };
 
-test "the list of a walk gives an instance no reason, and the walk gives the reason of sapo" {
+test "the list of a walk gives an instance no reason, and the walk gives the reason of Sapo" {
     const listed = comptime sapo_automatic_walk.listed(Callbacks, .{}, .{ .shapes = callbacks_shapes });
     try testing.expectEqualStrings("called(u8)", listed[0].path);
     try testing.expectEqual(null, listed[0].refused);
     const found = comptime functions(Callbacks, .{}, .{ .shapes = callbacks_shapes });
-    try testing.expectEqualStrings("sapo makes no argument of type *const fn () void", found[0].refused.?);
+    try testing.expectEqualStrings("Sapo makes no argument of type *const fn () void", found[0].refused.?);
 }
 
 test "a set gives the proof of an instance by its path" {

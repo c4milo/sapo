@@ -1,4 +1,4 @@
-//! The step of sapo's build that checks the names of the command line (decision 37):
+//! The step of Sapo's build that checks the names of the command line (decision 37):
 //! `zig build verify -- <part>` stops before any run of CBMC when a part matches no proof of any
 //! proof file of the build. The step is one run of the driver, `sapo names`, which each run of
 //! `add_proofs` in the build gives its C and its proof file to. A part matches a proof's name, or
@@ -26,7 +26,7 @@ pub fn of_build(b: *std.Build, driver: *std.Build.Step.Compile, given: ?[]const 
     return entry.value_ptr.*;
 }
 
-/// Names of their own, with a check of their own, as a check of sapo's own examples takes them.
+/// Names of their own, with a check of their own, as a check of Sapo's own examples takes them.
 pub fn make(b: *std.Build, driver: *std.Build.Step.Compile, parts: []const []const u8) Names {
     std.debug.assert(parts.len > 0);
     const check = b.addRunArtifact(driver);

@@ -1,4 +1,4 @@
-//! A module whose types state how sapo makes their values (decision 32). `Range` states its rule.
+//! A module whose types state how Sapo makes their values (decision 32). `Range` states its rule.
 //! `Reader` holds a slice, so it also makes its values. Two functions have a slip.
 
 const sapo = @import("sapo");

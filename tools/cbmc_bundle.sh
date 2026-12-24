@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# cbmc_bundle.sh: build the bundle that sapo's build fetches for this machine (decisions 23, 60,
+# cbmc_bundle.sh: build the bundle that Sapo's build fetches for this machine (decisions 23, 60,
 # 64 and 66). The bundle holds CBMC with MiniSat and CaDiCaL linked in, its goto-cc and
 # goto-instrument, Kissat, and Z3. It prints the path of the archive.
 #
@@ -19,7 +19,7 @@ set -euo pipefail
 
 readonly cbmc_version="6.11.0"
 readonly cbmc_commit="820ff0f555b43fb78e0cd9332e498461bd14244b"
-# The name of the changes that sapo makes to this version of CBMC. Another set takes another name.
+# The name of the changes that Sapo makes to this version of CBMC. Another set takes another name.
 readonly cbmc_changes="sapo2"
 readonly kissat_version="4.0.4"
 readonly kissat_commit="8af8e56f174b778aef3aa45af9f739b2a5f492c2"
@@ -295,12 +295,12 @@ check_linux_libraries() {
 # Writes the bundle's README, which names each source and how the script built it.
 write_readme() {
   cat >"${bundle}/README" <<EOF
-CBMC ${cbmc_version}, Kissat ${kissat_version} and Z3 ${z3_version} for ${machine}, as sapo's
+CBMC ${cbmc_version}, Kissat ${kissat_version} and Z3 ${z3_version} for ${machine}, as Sapo's
 build fetches them.
 
 bin/cbmc, bin/goto-cc and bin/goto-instrument: CBMC ${cbmc_version}, with MiniSat 2.2.1 and
   CaDiCaL 3.0.0 linked in. Source: https://github.com/diffblue/cbmc, commit
-  ${cbmc_commit}, with two changes of sapo's repository:
+  ${cbmc_commit}, with two changes of Sapo's repository:
   tools/cbmc_9161.patch, a part of https://github.com/diffblue/cbmc/pull/9161, lets CBMC write the
   trace of an array whose items Z3 gives no value. tools/cbmc_9164.patch, a part of
   https://github.com/diffblue/cbmc/pull/9164, lets a loop with an invariant call a function that

@@ -52,7 +52,7 @@ fn Context(comptime Predicate: type) type {
     return @typeInfo(Predicate).@"fn".params[0].type.?;
 }
 
-/// An assert of sapo's own code, which takes no reach check (decision 38). It stays inline, so the
+/// An assert of Sapo's own code, which takes no reach check (decision 38). It stays inline, so the
 /// report gives it the line of the call.
 inline fn check(condition: bool) void {
     if (!proof_build) {

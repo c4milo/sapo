@@ -39,7 +39,7 @@ fn copy_of(b: *std.Build, module: *Module, copied: *std.AutoHashMapUnmanaged(*Mo
 /// The root file of each module of the graph of `imports`, each module once, in the order that a
 /// walk from `imports` reaches them. The driver indexes the files under the directory of each
 /// root, to find the Zig line of each check. The walk does not enter `sapo`, whose imports are
-/// tables that sapo's build writes. A module with no root file holds no Zig.
+/// tables that Sapo's build writes. A module with no root file holds no Zig.
 pub fn graph_roots(b: *std.Build, imports: []const Module.Import, sapo: *Module) []const std.Build.LazyPath {
     var modules: std.ArrayList(*Module) = .empty;
     for (imports) |import| append_new(b, &modules, import.module);
@@ -99,7 +99,7 @@ test "copies drop the target and the mode, and leave the modules of the build as
     try std.testing.expect(codec.resolved_target != null);
 }
 
-test "copies give a module that two modules import one copy, and keep sapo" {
+test "copies give a module that two modules import one copy, and keep Sapo" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var b = test_build(&arena);
@@ -143,7 +143,7 @@ fn expect_roots(expected: []const []const u8, roots: []const std.Build.LazyPath)
     for (expected, roots) |name, root| try std.testing.expectEqualStrings(name, root.cwd_relative);
 }
 
-test "graph_roots gives the root of each module that an import imports, once, and none of sapo" {
+test "graph_roots gives the root of each module that an import imports, once, and none of Sapo" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var b = test_build(&arena);

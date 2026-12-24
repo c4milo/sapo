@@ -13,7 +13,7 @@ pub const comptime_int_value = 2;
 pub const instances_max = 64;
 
 /// The reason of a generic function whose shapes the step did not read.
-pub const no_shapes_reason = "it is generic, and sapo read no shape of its parameters";
+pub const no_shapes_reason = "it is generic, and Sapo read no shape of its parameters";
 
 /// How a proof gives one argument of an instance.
 pub const Argument = union(enum) {
@@ -123,16 +123,16 @@ fn comptime_flags(comptime F: type) [@typeInfo(F).@"fn".params.len]bool {
     return flags;
 }
 
-/// Why the parameters take no instance: a shape that sapo does not read, or a `comptime`
+/// Why the parameters take no instance: a shape that Sapo does not read, or a `comptime`
 /// parameter that takes no value. Null when each one takes its argument.
 fn refusal(comptime F: type, comptime params: []const Param) ?[]const u8 {
     const info = @typeInfo(F).@"fn";
     for (params, info.params, 1..) |param, actual, number| {
-        if (param.kind == .other) return std.fmt.comptimePrint("sapo reads no shape of argument {d}", .{number});
+        if (param.kind == .other) return std.fmt.comptimePrint("Sapo reads no shape of argument {d}", .{number});
         if (param.kind != .comptime_value) continue;
         const T = actual.type.?;
         if (@typeInfo(T) != .int or std.math.maxInt(T) < comptime_int_value) {
-            return std.fmt.comptimePrint("sapo gives no value to comptime argument {d}, of type {s}", .{ number, @typeName(T) });
+            return std.fmt.comptimePrint("Sapo gives no value to comptime argument {d}, of type {s}", .{ number, @typeName(T) });
         }
     }
     return null;
@@ -274,7 +274,7 @@ fn runtime_index(comptime arguments: []const Argument, comptime index: usize) us
 const testing = std.testing;
 
 /// A module of the tests: a generic function of each shape that `sapo shapes` reads, and of
-/// each that sapo refuses.
+/// each that Sapo refuses.
 const Generics = struct {
     pub fn last(comptime T: type, items: []const T) ?T {
         return if (items.len == 0) null else items[items.len - 1];
@@ -344,9 +344,9 @@ fn expect_refused(comptime name: []const u8, comptime types: []const type, compt
 
 test "plans refuses a function with no shape, an unread shape, a comptime value of no integer, and too many instances" {
     try expect_refused("unread", &.{u8}, no_shapes_reason);
-    try expect_refused("nested", &.{u8}, "sapo reads no shape of argument 2");
-    try expect_refused("flagged", &.{u8}, "sapo gives no value to comptime argument 1, of type bool");
-    try expect_refused("narrow", &.{u8}, "sapo gives no value to comptime argument 1, of type u1");
+    try expect_refused("nested", &.{u8}, "Sapo reads no shape of argument 2");
+    try expect_refused("flagged", &.{u8}, "Sapo gives no value to comptime argument 1, of type bool");
+    try expect_refused("narrow", &.{u8}, "Sapo gives no value to comptime argument 1, of type u1");
     comptime std.debug.assert(instances_max == 64);
     const types = [_]type{ u8, u16, u32, u64, i8, i16, i32, i64, usize };
     try expect_refused("pair", &types, "it takes more than 64 instances");

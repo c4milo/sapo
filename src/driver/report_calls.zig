@@ -19,7 +19,7 @@ pub fn frames_of(arena: Allocator, locator: *Locator, property: cbmc.Property) !
     var frames: std.ArrayList(Frame) = .empty;
     var buffer: [report_place.calls_max]Call = undefined;
     const calls = report_place.active_calls(property.trace, &buffer);
-    // An automatic proof is sapo's code, so its calls start at the function that it proves.
+    // An automatic proof is Sapo's code, so its calls start at the function that it proves.
     const first = report_place.first_call(property.trace);
     var path = property.path;
     var line = property.line;
@@ -28,7 +28,7 @@ pub fn frames_of(arena: Allocator, locator: *Locator, property: cbmc.Property) !
         index -= 1;
         const call = calls[index];
         if (try locator.of_c_name(call.function)) |function| {
-            // A step of a contract is sapo's code, as the calls outside `first` are.
+            // A step of a contract is Sapo's code, as the calls outside `first` are.
             if (!report_place.is_contract_step(function)) try frames.append(arena, .{ .name = function.name, .path = path, .line = line });
         }
         path = call.path;

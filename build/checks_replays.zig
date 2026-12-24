@@ -1,5 +1,5 @@
 //! The replay tests of the examples, and the name of the part that each one takes: a table of
-//! `checks.zig`, in a file of its own. Only sapo's own `zig build examples` reads it.
+//! `checks.zig`, in a file of its own. Only Sapo's own `zig build examples` reads it.
 
 const std = @import("std");
 const checks = @import("checks.zig");

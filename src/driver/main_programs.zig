@@ -27,17 +27,17 @@ pub const Program = struct {
     hint: []const u8,
 };
 
-/// How to install CBMC on the host, and where sapo's build fetches it (decision 23).
+/// How to install CBMC on the host, and where Sapo's build fetches it (decision 23).
 pub const cbmc_hint = switch (builtin.os.tag) {
     .macos => "Install CBMC 6.11.0 with brew install cbmc, or name it with .cbmc of add_proofs. " ++ bundle_hint,
     else => "Install CBMC 6.11.0 from https://github.com/diffblue/cbmc/releases, or name it with .cbmc of add_proofs. " ++ bundle_hint,
 };
 
-/// The hosts whose bundle sapo's build fetches.
+/// The hosts whose bundle Sapo's build fetches.
 const bundle_hint = "With no cbmc on PATH, sapo's build fetches CBMC for x86-64 Linux, arm64 Linux and arm64 macOS.";
 
 /// What to give the driver's gcc, which runs `zig cc -E` on the C of each proof (decision 25).
-pub const preprocessor_hint = "sapo writes this gcc, which runs zig cc -E to read the C. Pass --zig=<program>: add_proofs gives the zig that runs the build.";
+pub const preprocessor_hint = "Sapo writes this gcc, which runs zig cc -E to read the C. Pass --zig=<program>: add_proofs gives the zig that runs the build.";
 
 /// How to install goto-cc and goto-instrument, which a proof with loop invariants or a contract
 /// runs.

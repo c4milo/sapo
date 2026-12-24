@@ -27,7 +27,7 @@ pub fn prefix(comptime count: usize, comptime T: type, items: []const T) ?[count
 }
 
 /// The value halfway between `a` and `b`, rounded toward `a`. The type of `b` is the type of `a`,
-/// a shape that sapo does not read, so the set skips this function.
+/// a shape that Sapo does not read, so the set skips this function.
 pub fn midpoint(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
     return a + (b - a) / 2;
 }

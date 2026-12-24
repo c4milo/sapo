@@ -1,4 +1,4 @@
-//! The slots of memory that every run of sapo's driver shares (decision 20). Each driver keeps the
+//! The slots of memory that every run of Sapo's driver shares (decision 20). Each driver keeps the
 //! memory limits of its own runs within `--memory-total`, but it does not see the runs of another
 //! driver. So before a run starts, its driver locks one slot file for each `slot_mib` of the run's
 //! limit, in a directory that every build of the user shares. The driver unlocks the slots when

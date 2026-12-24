@@ -32,7 +32,7 @@ fn alloc(_: *anyopaque, len: usize, alignment: Alignment, return_address: usize)
     return memory;
 }
 
-/// An assert of the allocator, as `sapo.assert` writes one. It calls the symbol of sapo's own
+/// An assert of the allocator, as `sapo.assert` writes one. It calls the symbol of Sapo's own
 /// asserts, which takes no reach check, since a proof need not reach each line of the allocator
 /// (decision 38). It stays inline, so each caller gets a property of its own.
 inline fn check(condition: bool, comptime message: []const u8) void {

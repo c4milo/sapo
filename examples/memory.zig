@@ -19,7 +19,7 @@ pub fn proof_fixed_buffer_allocations_differ() void {
     allocator.destroy(first);
 }
 
-/// A buffer of 16 bytes holds four `u32`, and no fifth. `catch unreachable` is a property: sapo
+/// A buffer of 16 bytes holds four `u32`, and no fifth. `catch unreachable` is a property: Sapo
 /// proves that the first allocation cannot fail.
 pub fn proof_fixed_buffer_runs_out() void {
     var buffer: [16]u8 align(@alignOf(u32)) = undefined;
@@ -34,7 +34,7 @@ noinline fn address_of_caller() usize {
     return @returnAddress();
 }
 
-/// `std.debug` reads `@returnAddress()` and `@frameAddress()`. sapo gives each the value 0, as
+/// `std.debug` reads `@returnAddress()` and `@frameAddress()`. Sapo gives each the value 0, as
 /// zig.h does for a C compiler without the builtins (decision 27).
 pub fn proof_addresses_are_zero() void {
     sapo.assert(address_of_caller() == 0, "the return address is 0");

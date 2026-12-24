@@ -1,5 +1,5 @@
 //! Casts of vectors whose items fill no whole bytes (decision 70). A fast scan compares 16 bytes at
-//! once, and `@bitCast` gives it one bit for each lane. Zig 0.16's C gets such a cast wrong, and sapo
+//! once, and `@bitCast` gives it one bit for each lane. Zig 0.16's C gets such a cast wrong, and Sapo
 //! writes it as Zig defines it: item `i` has the bits after those of item `i - 1`.
 
 const std = @import("std");
@@ -90,7 +90,7 @@ pub fn proof_a_wide_mask_and_flags() void {
     sapo.assert(flags.first == eight[0] and flags.rest >> 6 == @intFromBool(eight[7]), "a field takes the bits of its lanes");
 }
 
-/// sapo does not write a cast to a float, so this proof is NOT DECIDED, and the report names the line.
+/// Sapo does not write a cast to a float, so this proof is NOT DECIDED, and the report names the line.
 pub fn proof_a_cast_to_a_float_is_not_decided() void {
     const float: f32 = @bitCast(sapo.any(@Vector(32, bool)));
     sapo.assert(float != 1.5, "some lanes give 1.5");

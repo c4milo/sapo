@@ -1,5 +1,5 @@
-//! A project that depends on sapo as the README's Install section says, for
-//! `tools/bundle_check.sh` (decision 23). `build.zig.zon` names sapo with `.lazy = true`, and the
+//! A project that depends on Sapo as the README's Install section says, for
+//! `tools/bundle_check.sh` (decision 23). `build.zig.zon` names Sapo with `.lazy = true`, and the
 //! README quotes `build` and `add_verify_step` as they are. Its options name no CBMC, no Kissat
 //! and no Z3, so the build takes them from PATH, or from the bundle of the host.
 
@@ -18,8 +18,8 @@ pub fn build(b: *std.Build) void {
 
 /// `zig build verify`: the proofs of `src/codec_proofs.zig`, and the replay tests in that file.
 fn add_verify_step(b: *std.Build, codec: *std.Build.Module) void {
-    const verify = b.step("verify", "Prove the sapo proofs");
-    // Until Zig has fetched sapo, each call gives null: Zig fetches it and runs `build` again.
+    const verify = b.step("verify", "Prove the Sapo proofs");
+    // Until Zig has fetched Sapo, each call gives null: Zig fetches it and runs `build` again.
     const sapo = b.lazyImport(@This(), "sapo") orelse return;
     const dependency = b.lazyDependency("sapo", .{}) orelse return;
     // The proofs build `codec` for the architecture that CBMC models, and the replay tests build

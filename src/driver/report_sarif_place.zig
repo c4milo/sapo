@@ -42,7 +42,7 @@ pub const Places = struct {
         if (places.holds(place)) return place;
         var buffer: [report_place.calls_max]report_place.Call = undefined;
         const calls = report_place.active_calls(property.trace, &buffer);
-        // The calls outside the function of an automatic proof are sapo's own.
+        // The calls outside the function of an automatic proof are Sapo's own.
         const first = report_place.first_call(property.trace);
         var index = calls.len;
         while (index > first + 1) {
@@ -221,13 +221,13 @@ test "of_property gives the innermost call in the project for a check outside it
     try testing.expect(!places.holds(.{ .path = try tree.path("a b/src/q.c"), .line = 7, .column = 0 }));
 }
 
-test "of_property passes over the call that sapo makes of the function of an automatic proof" {
+test "of_property passes over the call that Sapo makes of the function of an automatic proof" {
     var tree: TestTree = undefined;
     try tree.init();
     defer tree.deinit();
     const places = try tree.places();
     const proof: manifest.Proof = .{ .name = "automatic_f", .namespace = "proofs", .automatic_set = "set", .automatic_function = "f", .unwind = null, .should_fail = false };
-    // In sapo's own repository, the code that calls the function is in the project too.
+    // In Sapo's own repository, the code that calls the function is in the project too.
     const automatic = try tree.path("a b/src/sapo_automatic.zig");
     const trace = [_]cbmc.Step{
         .{ .kind = .call, .function = report_place.call_marker, .path = automatic, .line = 9 },

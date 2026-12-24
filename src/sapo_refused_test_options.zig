@@ -1,4 +1,4 @@
-//! Proof files whose options sapo refuses: a limit out of its range (decision 65), or two options
+//! Proof files whose options Sapo refuses: a limit out of its range (decision 65), or two options
 //! that do not go together (decision 58). `zig build test` compiles each case through
 //! `src/sapo_refused_test.zig`, and expects the error that `build.zig` names.
 

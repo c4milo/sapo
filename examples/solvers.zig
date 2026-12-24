@@ -1,6 +1,6 @@
 //! The solvers that a proof can choose (decisions 13 and 60). Z3 proves that two forms of one
 //! product are equal. Each solver must also give the right result of each operation that Zig checks
-//! for overflow, since CBMC 6.11.0 writes a wrong formula of them for one solver that sapo refuses.
+//! for overflow, since CBMC 6.11.0 writes a wrong formula of them for one solver that Sapo refuses.
 
 const std = @import("std");
 const sapo = @import("sapo");

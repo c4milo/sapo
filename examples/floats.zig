@@ -1,5 +1,5 @@
 //! Proofs of conversions between integers and floats (decision 42). Zig's C backend calls a
-//! function of compiler-rt for each conversion, and sapo gives each one the C cast as its body.
+//! function of compiler-rt for each conversion, and Sapo gives each one the C cast as its body.
 //! CBMC computes the cast as IEEE 754 does, so a proof gets the value that Zig gives. The report
 //! gives the value of each float input (decision 43).
 
@@ -45,7 +45,7 @@ pub fn proof_u32_comes_back_through_f32() void {
     sapo.assert(@as(u64, @intFromFloat(narrow)) == value, "a u32 comes back through an f32");
 }
 
-/// CBMC has no model of `tan`, so sapo gives it bounds: NaN for NaN and the infinities, 0 for 0,
+/// CBMC has no model of `tan`, so Sapo gives it bounds: NaN for NaN and the infinities, 0 for 0,
 /// and a finite value for each other input (decision 42).
 pub fn proof_tan_keeps_zero() void {
     const angle = sapo.any(f64);

@@ -19,7 +19,7 @@ pub const type_methods = [_][]const u8{
 };
 
 pub const slices = [_][]const u8{
-    "sapo: automatic_cell_count: skipped, since sapo makes no argument of type automatic_slices_headers.Table\n",
+    "sapo: automatic_cell_count: skipped, since Sapo makes no argument of type automatic_slices_headers.Table\n",
     "sapo: automatic_find: PROVED in ",
     "examples/automatic_slices_headers.zig:21:24: error: [index_out_of_bounds] index out of bounds\n",
     "    input []const automatic_slices_headers.Header = .{ .{ .name = \"",

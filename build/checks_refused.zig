@@ -1,5 +1,5 @@
-//! The proof files of `src/sapo_refused_test.zig`, and the error that sapo gives each one: a table
-//! of `checks.zig`, in a file of its own. Only sapo's own `zig build test` reads it.
+//! The proof files of `src/sapo_refused_test.zig`, and the error that Sapo gives each one: a table
+//! of `checks.zig`, in a file of its own. Only Sapo's own `zig build test` reads it.
 
 pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }{
     .{ .name = "memory_zero", .error_text = "sapo: proof proof_a sets .memory_mib to 0; give it the MiB that CBMC may hold, or null" },
@@ -64,7 +64,7 @@ pub const refused_cases = [_]struct { name: []const u8, error_text: []const u8 }
     .{ .name = "automatic_twice_method", .error_text = "sapo.automatic: two sets prove a function named Counter.add; exclude it from one of them" },
     .{ .name = "automatic_contract_unproved", .error_text = "sapo.automatic: .contracts holds a contract of a function that the set does not prove" },
     .{ .name = "automatic_contract_excluded", .error_text = "sapo.automatic: .contracts holds the contract of doubled, which .exclude names" },
-    .{ .name = "automatic_contract_refused", .error_text = "sapo.automatic: .contracts holds the contract of length, which takes no proof: sapo makes no argument of type [*]const u8" },
+    .{ .name = "automatic_contract_refused", .error_text = "sapo.automatic: .contracts holds the contract of length, which takes no proof: Sapo makes no argument of type [*]const u8" },
     .{ .name = "automatic_contract_twice", .error_text = "sapo.automatic: .contracts holds two contracts of one function" },
     .{ .name = "type_any_signature", .error_text = "sapo: sapo_refused_test.TakesAny.sapo_any must be a function that takes nothing and gives a sapo_refused_test.TakesAny" },
     .{ .name = "type_invariant_signature", .error_text = "sapo: sapo_refused_test.CountsRule.sapo_invariant must be a function that takes a sapo_refused_test.CountsRule or a *const sapo_refused_test.CountsRule and gives a bool" },

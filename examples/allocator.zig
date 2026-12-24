@@ -6,7 +6,7 @@ const std = @import("std");
 const sapo = @import("sapo");
 
 /// A list with room for one item takes a second one. The append moves the list to new memory, or
-/// fails and keeps the list as it was. sapo proves both paths.
+/// fails and keeps the list as it was. Sapo proves both paths.
 pub fn proof_append_moves_the_list() void {
     var list: std.ArrayList(u32) = .empty;
     defer list.deinit(sapo.allocator);

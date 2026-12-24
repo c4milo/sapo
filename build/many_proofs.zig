@@ -1,5 +1,5 @@
 //! The checks of proof files of many proofs or declarations: `zig build test` writes each file,
-//! runs `sapo shapes` and `sapo refusals` on it as `add_proofs` does, compiles it to C with sapo's
+//! runs `sapo shapes` and `sapo refusals` on it as `add_proofs` does, compiles it to C with Sapo's
 //! proof root, and asks the driver for its last proofs. Zig's default quota of comptime branches
 //! stopped a file of 56 proofs, in the code that reads the proofs of a file.
 
@@ -50,7 +50,7 @@ pub const enum_tags_count = 256;
 /// and `export_instance` need the quota of the declarations too.
 pub const public_declarations_count = 600;
 
-/// Makes `test_step` run the three checks with a sapo module of its own, whose tables `driver`
+/// Makes `test_step` run the three checks with a Sapo module of its own, whose tables `driver`
 /// writes with the slots of memory at `memory_slots`.
 pub fn add(b: *std.Build, test_step: *std.Build.Step, driver: *std.Build.Step.Compile, memory_slots: []const u8) void {
     const module = b.createModule(.{ .root_source_file = b.path("src/sapo.zig") });

@@ -161,7 +161,7 @@ fn append_items(arena: Allocator, texts: *std.ArrayList([]const u8)) Allocator.E
 }
 
 /// The checks of a copy, which stand at its Zig line. Each one is an assertion and an assumption,
-/// so a copy that fails one adds no failure inside sapo's C. A copy of no items checks
+/// so a copy that fails one adds no failure inside Sapo's C. A copy of no items checks
 /// nothing of its pointers, as the `if` of the C backend has it. Those of the pointers have the name
 /// and the messages of CBMC's own `memcpy` and `memmove`.
 const check_macros = [_][]const u8{

@@ -22,7 +22,7 @@ pub const prelude =
     \\uint64_t sapo_nondet_f128(void) { uint64_t value; return value; }
     \\void sapo_assume(bool condition) { __CPROVER_assume(condition); }
     \\void sapo_unrewritten(void) {
-    \\  __CPROVER_assert(0, "unrewritten|0|a safety check failed that sapo did not turn into a property");
+    \\  __CPROVER_assert(0, "unrewritten|0|a safety check failed that Sapo did not turn into a property");
     \\  __CPROVER_assume(0);
     \\}
 ++ address_builtins ++ allocator_externs ++ new_memory_extern ++ rewrite_floats.prelude ++ rewrite_remainder.prelude;

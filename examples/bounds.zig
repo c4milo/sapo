@@ -51,7 +51,7 @@ fn table_bytes_wrapping(header: u32, count: u32) u32 {
     return header +% count *% record_bytes;
 }
 
-/// The naive check halts on an overflow: sapo finds it with no assertion in the proof.
+/// The naive check halts on an overflow: Sapo finds it with no assertion in the proof.
 pub fn proof_range_fits_naive_overflows() void {
     _ = range_fits_naive(sapo.any(usize), sapo.any(usize), sapo.any(usize));
 }

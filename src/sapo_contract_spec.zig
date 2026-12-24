@@ -28,7 +28,7 @@ pub fn function_type_of(comptime Spec: type) type {
 const clause_names = [_][]const u8{ "requires", "ensures", "modifies", "old", "decreases" };
 
 /// Refuses a spec with no clause, a public declaration with another name, and a clause of the
-/// wrong shape. sapo cannot see a declaration that is not `pub`, so a `requires` without `pub`
+/// wrong shape. Sapo cannot see a declaration that is not `pub`, so a `requires` without `pub`
 /// would hold for each value.
 pub fn check_spec(comptime Function: type, comptime Spec: type) void {
     const decls = @typeInfo(Spec).@"struct".decls;

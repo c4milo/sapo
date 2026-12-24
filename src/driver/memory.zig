@@ -60,7 +60,7 @@ pub fn read(io: Io, pid: Id) ?Usage {
     return switch (builtin.os.tag) {
         .macos => read_macos(pid),
         .linux => read_linux(io, pid),
-        else => @compileError("sapo reads the memory of a CBMC run on macOS and Linux alone"),
+        else => @compileError("Sapo reads the memory of a CBMC run on macOS and Linux alone"),
     };
 }
 
@@ -83,7 +83,7 @@ pub fn children(io: Io, pid: Id, buffer: []Id) []Id {
     return switch (builtin.os.tag) {
         .macos => children_macos(pid, buffer),
         .linux => children_linux(io, pid, buffer),
-        else => @compileError("sapo reads the children of a CBMC run on macOS and Linux alone"),
+        else => @compileError("Sapo reads the children of a CBMC run on macOS and Linux alone"),
     };
 }
 

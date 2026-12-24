@@ -1,19 +1,19 @@
-# sapo decisions
+# Sapo decisions
 
 Each decision has a number, the date, what it rules, and the alternatives it beat. An entry marked
 **owner** waits on a ruling.
 
 ## 1. Zig's C backend and CBMC, with no patched compiler (2026-12-16)
 
-sapo compiles a proof with `zig build-obj -ofmt=c` and runs CBMC on the C. The owner chose this
+Sapo compiles a proof with `zig build-obj -ofmt=c` and runs CBMC on the C. The owner chose this
 over the other front ends.
 
 - A patched Zig that writes CBMC's goto programs, as Kani's patched rustc does. It reads Zig's
-  types exactly, but it ties sapo to one fork of the compiler.
+  types exactly, but it ties Sapo to one fork of the compiler.
 - LLVM IR to a checker that reads it, such as SeaHorn or KLEE. Zig's Debug IR keeps a named call
   for each safety check, and its debug metadata gives the exact line and column of each one. That
   would replace the line map of design §4. But Zig 0.16 writes LLVM 21 IR, with opaque pointers,
-  and no checker that sapo tried reads it.
+  and no checker that Sapo tried reads it.
   - On 2026-12-17, KLEE 3.1 could not parse it: its LLVM 13 has no opaque pointers.
   - SeaHorn on LLVM 14 parsed it only after a rewrite of the LLVM 16 attributes, and then its own
     pass that lowers global initializers crashed.
@@ -35,9 +35,9 @@ its options. The owner chose this over two alternatives.
 `@typeInfo` lists the public declarations of the file at compile time, so `src/root.zig` exports
 each proof and writes the manifest with no list to keep.
 
-## 3. The name sapo (2026-12-16)
+## 3. The name Sapo (2026-12-16)
 
-A toad eats bugs, and in Colombian Spanish a sapo tells on someone. The owner chose it.
+A toad eats bugs, and in Colombian Spanish a Sapo tells on someone. The owner chose it.
 
 ## 4. A property at each check site (2026-12-16)
 
@@ -56,7 +56,7 @@ with a frame for each inline call (design §4).
 
 - A map from the C file's own lines gives the C line, which a Zig programmer cannot use.
 - A patch to the C backend that writes `#line` itself would be exact. The C backend has a TODO for
-  it, but sapo patches no compiler (decision 1).
+  it, but Sapo patches no compiler (decision 1).
 
 The map can show the wrong line for a check after an inline call (design §4). It never joins two
 checks into one property.
@@ -66,7 +66,7 @@ checks into one property.
 A failed property prints `path:line:column: error: [check] message`, then the inputs that fail it
 and the calls that reach it. Each proof prints one line with its verdict and its time, and the run
 ends with a count of the proofs that gave the result they expect. Exit 0 when each did, 1 when
-one did not, and 2 when sapo cannot run.
+one did not, and 2 when Sapo cannot run.
 
 ## 7. The C is for x86-64, and CBMC models x86-64 Linux (2026-12-16)
 
@@ -118,7 +118,7 @@ proof reaches it (design §6).
 ## 10. CBMC's object bits default to 16 (2026-12-17)
 
 CBMC numbers each object in a pointer's high bits, 8 of them by default, so a proof may hold 256
-objects. A proof over a slice of 31 bytes ran out. Kani passes 16, and so does sapo; `--object-bits`
+objects. A proof over a slice of 31 bytes ran out. Kani passes 16, and so does Sapo; `--object-bits`
 sets another number.
 
 Amended 2026-12-17 by the owner, for loop invariants (decision 21). CBMC's checks of a loop
@@ -154,7 +154,7 @@ NOT DECIDED, with a hint to give the loop a bound. The owner ruled the time limi
 
 - A default bound fails each proof with a longer loop, as a sort of 16 values, until the proof
   states a larger bound.
-- With no bound and no limit, a loop whose count depends on an input never ends, and sapo prints
+- With no bound and no limit, a loop whose count depends on an input never ends, and Sapo prints
   nothing. Two proofs of stdx hung so until they stated `.unwind`.
 - The limit is a deadline for the whole run of CBMC, not for each read of its output: CBMC writes
   progress messages, so a limit on each read could never expire.
@@ -165,7 +165,7 @@ The driver runs one CBMC process for each proof, and runs up to `--jobs` of them
 default is the number of CPUs. The report still lists the proofs in the order of the proof file,
 so two runs print the same lines but for the times.
 
-- Kani runs one proof at a time unless `-j` asks for more. sapo runs them at once by default: a
+- Kani runs one proof at a time unless `-j` asks for more. Sapo runs them at once by default: a
   proof file of many proofs is the common case, and CBMC runs on one thread.
 - On the M1 Pro, stdx's six proofs took 1 min 55 s one after another, and 1 min 13 s at once. Each
   proof ran about 45% slower at once, since the runs share the cores and the memory.
@@ -180,7 +180,7 @@ so two runs print the same lines but for the times.
   17 s at 8 bytes. On another proof, another solver can be much faster.
 - Kissat works only with a CBMC whose build includes it. Homebrew's CBMC 6.11.0 does not, and
   reports `unknown solver 'kissat'`, which the report shows.
-- Kani also takes any solver program, `bin=`. sapo leaves that out until a proof needs it.
+- Kani also takes any solver program, `bin=`. Sapo leaves that out until a proof needs it.
 
 Amended 2026-12-18 by the owner, through the question prompt. No build of CBMC 6.11.0 links
 Kissat: its `--sat-solver` knows MiniSat, CaDiCaL, Glucose and a few older solvers, and answers
@@ -207,7 +207,7 @@ concrete playback does the same.
   the same order, so one list serves each type.
 - The report prints the test, and leaves it to the user to add it to the proof file. Kani can also
   write it into the file. A file that the driver changes is a change that the user did not make.
-- `sapo.any` tells a proof build from a native one by a declaration of sapo's proof root. A wrong
+- `sapo.any` tells a proof build from a native one by a declaration of Sapo's proof root. A wrong
   answer gives a compile error, not a wrong run.
 - A replay of CBMC's own checks would run with no failure, so the report gives none.
 
@@ -229,7 +229,7 @@ A proof can replace a function with another in `.stubs`, as `#[kani::stub]` does
 - The contract's `check` assumes `requires` and asserts `ensures`. Its stub asserts `requires`,
   gives any value to each value that a mutable pointer or slice argument reaches, and assumes
   `ensures`. Kani does the same with the places that `modifies` names.
-- sapo has no `modifies`. The stub cannot know what else the function writes, so a function that
+- Sapo has no `modifies`. The stub cannot know what else the function writes, so a function that
   writes a global, or through a pointer that an argument holds, is not sound to stub (design §11).
   It has no `old` either: `ensures` sees the arguments after the call.
 - Options and stubs name a contract by the address of its `check`, not by its type. A field of
@@ -238,7 +238,7 @@ A proof can replace a function with another in `.stubs`, as `#[kani::stub]` does
   Kani refuses `stub_verified` with no `proof_for_contract`. Two stubs of one function in one proof
   are a compile error too.
 - A failed clause reports `[requires]` or `[ensures]` at the first place on the call trail outside
-  sapo's contract code. A failed `requires` then names the line of the function under contract,
+  Sapo's contract code. A failed `requires` then names the line of the function under contract,
   and a failed `ensures` names the call to `check`.
 - A native test cannot replace a function, so a proof with stubs prints no replay.
 
@@ -259,8 +259,8 @@ pinned at the commit that stdx pins.
   the worst scored 34.
 - The owner ruled that the check belongs in pepegrillo. stdx's own entry point only calls
   `pepegrillo.complexity.main`, and `tools/cognitive_complexity.zig` does the same here.
-- sapo's build returns before the lint when it is a dependency, as pepegrillo's and stdx's builds
-  do. A project that proves its code with sapo does not fetch pepegrillo.
+- Sapo's build returns before the lint when it is a dependency, as pepegrillo's and stdx's builds
+  do. A project that proves its code with Sapo does not fetch pepegrillo.
 
 As amended on 2026-12-17: `tools/file_length.zig` runs pepegrillo's `file_length` rule in the same
 step, at 500 lines.
@@ -272,16 +272,16 @@ step, at 500 lines.
 ## 17. The driver reads CBMC's report with stdx's json (2026-12-17)
 
 The driver reads CBMC's JSON with stdx's json decoder, and not with `std.json`. stdx is a
-dependency of sapo, pinned at a commit of stdx's main. `cbmc_json.zig` builds a tree of values
+dependency of Sapo, pinned at a commit of stdx's main. `cbmc_json.zig` builds a tree of values
 from the decoder's tokens, and `cbmc.zig` reads the properties and the trace from it.
 
 - The owner ruled this. stdx keeps one copy of each algorithm, with its own tests, so a second
   JSON reader in the owner's projects can drift from it.
 - stdx's typed `ValueDecoder` decodes only arrays of a fixed length. A report holds arrays of any
   length, so the tree comes from `TextReader`'s tokens.
-- stdx already depends on sapo, so each pins an older commit of the other. A build of stdx's
+- stdx already depends on Sapo, so each pins an older commit of the other. A build of stdx's
   proofs fetches a second copy of stdx. stdx's build returns before its own steps when it is a
-  dependency, so that copy fetches no further copy of sapo.
+  dependency, so that copy fetches no further copy of Sapo.
 - `main` reads the CPU features once when the driver starts, as stdx asks of each program, and
   passes them to the decoder.
 
@@ -300,7 +300,7 @@ owner chose this over two alternatives.
 The facts it rests on:
 
 - Zig 0.16 analyzes a declaration only when code refers to it. A normal build and `zig test` of
-  the file then need no sapo module, although the file imports sapo. A test that refers to each
+  the file then need no Sapo module, although the file imports Sapo. A test that refers to each
   declaration, such as `std.testing.refAllDeclsRecursive`, needs one.
 - The file is the root of a module in the proof build. Zig refuses an import of a file outside the
   directory of a module's root, so a file that imports `../` cannot hold the struct. The root file
@@ -330,7 +330,7 @@ prompt, after the runs of stdx's proofs left the Mac short of memory.
 The facts it rests on:
 
 - On 2026-12-17, stdx's proof of `valid_by` at 32 lanes and 35 bytes grew past 2.8 GB with no
-  result in 18 minutes. sapo started one run for each CPU, with no bound on their memory.
+  result in 18 minutes. Sapo started one run for each CPU, with no bound on their memory.
 - macOS ignores RLIMIT_AS and RLIMIT_DATA. Under a limit of 200 MB of each, a process took
   600 MB.
 
@@ -365,7 +365,7 @@ no ESRCH. A Debug build of the driver then prints a stack trace.
 
 Before a run of CBMC starts, its driver locks one slot file for each GiB of the run's memory limit.
 The slots are in Zig's global cache, so every driver of the user shares them. The owner chose this
-through the question prompt. sapo's own `zig build examples` had started three drivers at once,
+through the question prompt. Sapo's own `zig build examples` had started three drivers at once,
 and each took half of the machine's memory as its total (decision 19).
 
 - `add_proofs` gives the driver `--memory-slots=<global cache>/sapo/memory-slots`. A driver
@@ -407,7 +407,7 @@ A loop invariant lets CBMC prove a loop for every count of passes, as Kani's
 `#[kani::loop_invariant]` does. The owner chose this gap among four, and made three rulings:
 
 - The invariant is in the proof's options: `.loop_invariants = &.{sapo.loop_invariant(function,
-  holds, .{ .loop, .values, .modifies })}`. The code under proof does not import sapo, so a
+  holds, .{ .loop, .values, .modifies })}`. The code under proof does not import Sapo, so a
   library such as stdx keeps its proofs out of its own code (stdx INV-14).
 - The invariant is a Zig function `holds` that gives a `bool`, and the driver checks that it is
   pure. CBMC's own check refuses each call in an invariant, so the driver passes
@@ -422,12 +422,12 @@ a broken step and a missing `.modifies` each failed at their Zig line.
 
 The alternatives refused:
 
-- A call in the loop, as `sapo.invariant(...)`. The code under proof would import sapo.
+- A call in the loop, as `sapo.invariant(...)`. The code under proof would import Sapo.
 - The invariant as C text in the options. Zig would not check its types, and it would name C
   locals.
 - `.modifies` that DFCC infers. Its write set missed the writes through zig.h's helpers, such as
   `zig_addo_u64(&t6.f0, ...)`, and the writes to the elements of a slice.
-- A rewrite of the C by sapo that gives the loop's locals any value. It cannot check that the loop
+- A rewrite of the C by Sapo that gives the loop's locals any value. It cannot check that the loop
   writes only its own memory.
 
 What it leaves out:
@@ -491,7 +491,7 @@ The write-set unwind of design §10 counts the places of loop contracts alone. D
 own loops over the places of a function contract, and a mutation that left them out changed no
 verdict.
 
-## 23. sapo's build fetches CBMC and Kissat for the host (2026-12-18)
+## 23. Sapo's build fetches CBMC and Kissat for the host (2026-12-18)
 
 Before, a user installed CBMC 6.11.0 and put `cbmc` on PATH, and Kissat too for a proof that chose
 it. CBMC has no release for macOS, and its releases for Linux are Debian packages. So a first
@@ -503,10 +503,10 @@ the name then has `sapo2`.
 
 The owner made four rulings, through the question prompt:
 
-- sapo's CI builds a bundle for each of three machines: x86-64 Linux, arm64 Linux and arm64
+- Sapo's CI builds a bundle for each of three machines: x86-64 Linux, arm64 Linux and arm64
   macOS. A bundle holds `cbmc`, `goto-cc` and `goto-instrument` of CBMC 6.11.0, with MiniSat and
   CaDiCaL linked in, and Kissat 4.0.4.
-- The bundles are files of a release of sapo. `.github/workflows/bundle.yml` builds them with
+- The bundles are files of a release of Sapo. `.github/workflows/bundle.yml` builds them with
   `tools/cbmc_bundle.sh` when a person starts it, and names the release
   `bundle-cbmc-<version>-kissat-<version>`. It refuses a tag whose release holds a file: a run
   again would replace a file whose hash `build.zig.zon` pins, and each fetch of it would fail.
@@ -533,7 +533,7 @@ How the script builds a bundle:
   of the bundle on PATH.
 - The workflow `examples` runs `zig build test examples` on the three machines, on each push to
   main and each pull request. No runner holds a `cbmc`, so each proof runs on the bundle.
-- `tools/bundle_check.sh` runs the proofs of a project that depends on sapo, with a `cbmc` on
+- `tools/bundle_check.sh` runs the proofs of a project that depends on Sapo, with a `cbmc` on
   PATH and with none. Each run must take CBMC from where this decision says. The workflow
   `bundle check` runs it on the three machines, on each push to main and each pull request, with
   no cache of packages, so each run downloads the bundle as a user's first build does.
@@ -548,11 +548,11 @@ The alternatives refused:
   and Zig cannot unpack a Debian package.
 - A build of CBMC from source in each user's build, with Zig's build system. CBMC is about 900
   files of C++, with parsers that flex and bison write. The first build of each user would take
-  many minutes, and sapo would keep a second build of CBMC.
+  many minutes, and Sapo would keep a second build of CBMC.
 - A bundle that comes before PATH. A user who installed CBMC would fetch a bundle that the build
   does not use.
 - musl in place of glibc, for programs that need no C library of the host. musl's `malloc` is
-  slow for a program that allocates as much as CBMC does. sapo did not measure this.
+  slow for a program that allocates as much as CBMC does. Sapo did not measure this.
 - Bundles for x86-64 macOS and for Windows. The owner chose the three machines above.
 
 Amended 2026-12-23 by the owner: no workflow runs on macOS. GitHub rarely has a free macOS runner,
@@ -560,9 +560,9 @@ and a job waited for hours or ended with no run.
 
 - The workflows `examples` and `bundle check` run on x86-64 Linux and arm64 Linux.
 - The workflow `bundle` builds the two Linux bundles. A person builds the bundle of arm64 macOS on a
-  Mac with the same script, and adds it to the release. sapo still has the three bundles.
+  Mac with the same script, and adds it to the release. Sapo still has the three bundles.
 - On a Mac, a person runs `zig build test examples` and `tools/bundle_check.sh` before a release. A
-  change that breaks sapo on macOS alone stays unseen until then.
+  change that breaks Sapo on macOS alone stays unseen until then.
 
 ## 24. The driver runs the C preprocessor, without `-m64` (2026-12-18)
 
@@ -601,7 +601,7 @@ The alternatives refused:
   driver would write a program for each run, and the arguments would still be CBMC's to choose.
 - `zig cc -E -target <architecture>-linux-gnu`. It gives the C the macros of its architecture on
   each host, and needs no gcc. But zig.h then takes clang's branches on Linux, where it takes
-  gcc's now. That can change a verdict on x86-64 Linux, and sapo did not measure it.
+  gcc's now. That can change a verdict on x86-64 Linux, and Sapo did not measure it.
 - Proofs for the host's architecture alone. The default architecture would change with the host,
   so the same proof would check another program.
 
@@ -655,7 +655,7 @@ The alternatives refused:
 ## 26. `sapo.allocator`: an allocator whose each allocation can fail (2026-12-18)
 
 **Ruled** on 2026-12-18. The owner took the proposed answer of rulings 1 to 4 at its end. The
-owner did not rule on 5, and sapo follows its proposal. `src/sapo_allocator.zig` holds the
+owner did not rule on 5, and Sapo follows its proposal. `src/sapo_allocator.zig` holds the
 allocator, and the driver's prelude gives its three externs a body. `free` checks the length
 alone: CBMC keeps no alignment of an object, and gives each object an address that 2^48 divides,
 so `alloc` asserts the alignment that its caller asks for. CBMC 6.11.0's `malloc` can return null
@@ -663,16 +663,16 @@ by default, and a replay cannot make it fail. So the prelude assumes that it doe
 failure of an allocation comes from `sapo.any`.
 
 CBMC runs each proof with `--memory-leak-check`, and the report names its check `[leak]`, at the
-line of the proof (ruling 3). For ruling 5, sapo reads "outside `sapo.zig`" as outside the
+line of the proof (ruling 3). For ruling 5, Sapo reads "outside `sapo.zig`" as outside the
 allocator's file and Zig's standard library. `std.mem.Allocator` calls the allocator, so the
-first frame outside sapo alone is in `std` and names no line of the user's. The report puts each
+first frame outside Sapo alone is in `std` and names no line of the user's. The report puts each
 check that fails inside the allocator, the double free among them, at that caller. Each input
 that the allocator takes from `sapo.any`, which says whether an allocation fails, is at the line
 of that caller too.
 
 Zig code takes its allocator as an argument, and each allocation can return `error.OutOfMemory`.
 A test reaches few of those paths, and a bug there is common. Kani models the heap of Rust and
-finds a use after free and a double free. sapo has no model of the heap.
+finds a use after free and a double free. Sapo has no model of the heap.
 
 The proposal:
 
@@ -686,7 +686,7 @@ The proposal:
 - In a replay, `sapo.allocator` passes each call that does not fail to `std.testing.allocator`,
   which finds a leak and a double free natively.
 
-On 2026-12-18, a spike held such an allocator in a proof file, with no change to sapo. It ran
+On 2026-12-18, a spike held such an allocator in a proof file, with no change to Sapo. It ran
 on x86-64 Linux with CBMC 6.11.0. The leak and the last two rows ran by hand, on the driver's
 `.i` files, with `--memory-leak-check` and a body for the two builtins of item 1 below.
 
@@ -834,7 +834,7 @@ What the build does:
 The proposal wrote a cover as `(void)(c);` in a run of coverage. The driver passes
 `--no-assertions` in its place, which drops each assertion and so each cover. A line that holds
 only a cover then holds no instruction, and is neither reached nor not reached. Each check of
-sapo still holds, since the driver writes an assumption after each assertion. The C of the two
+Sapo still holds, since the driver writes an assumption after each assertion. The C of the two
 runs is then the same file.
 
 A proof that replaces a function with its contract's stub does not run the function's body
@@ -842,7 +842,7 @@ A proof that replaces a function with its contract's stub does not run the funct
 contract runs the body.
 
 Each line of the report and each record of the file is of a `.zig` file outside Zig's standard
-library and outside sapo (ruling 3). sapo's files are the files under the directory of the
+library and outside Sapo (ruling 3). Sapo's files are the files under the directory of the
 module `sapo`'s root, `sapo.zig`. Zig's files are the files under `std` in the library directory
 of the Zig that built the proofs.
 
@@ -850,7 +850,7 @@ The proposal follows.
 
 A proof that passes can check less than its author thinks. An `assume` can remove the inputs that
 reach a branch, and a loop bound can stop a loop before a line. Kani has a `--coverage` option
-for this. sapo shows nothing of it today.
+for this. Sapo shows nothing of it today.
 
 The proposal:
 
@@ -860,12 +860,12 @@ The proposal:
 - A line is reached when some block that holds it is reached. A line is not reached when blocks
   hold it and CBMC reaches none of them. A line that no block holds, such as a comment or an
   `} else |_| {`, is neither.
-- The report gives the lines of each `.zig` file outside Zig's standard library and outside sapo.
+- The report gives the lines of each `.zig` file outside Zig's standard library and outside Sapo.
 - Coverage does not change a verdict or the exit status.
 
 In this mode, CBMC turns each assertion into an assumption. So a line is reached when some input
 reaches it with each check before it holding. A line after a check that fails for each input is
-not reached. sapo writes a cover as `__CPROVER_assert(!(c), ...)`, which this mode turns into
+not reached. Sapo writes a cover as `__CPROVER_assert(!(c), ...)`, which this mode turns into
 `assume(!c)`. That cuts each path where the cover's condition holds, so in a run of coverage the
 driver writes a cover as `(void)(c);`, which keeps the cover's line in its block. CBMC also
 refuses `--unwinding-assertions` in this mode, so a line past a loop bound is not reached.
@@ -901,7 +901,7 @@ The rulings asked:
    `proofs.zig:82: note: [coverage] no input reaches this line`. A note never fails a run. The
    alternative also writes an LCOV file, which editors and coverage services read.
 3. Which files the report gives. Proposed: each `.zig` file outside Zig's standard library and
-   outside sapo. The alternatives are the proof's file alone, or each file, Zig's included.
+   outside Sapo. The alternatives are the proof's file alone, or each file, Zig's included.
 4. What a line of a function that a contract replaces shows. Proposed: not reached, as CBMC
    gives it. That function's body does not run in that proof.
 
@@ -931,7 +931,7 @@ What the build does:
   calls `sapo_argument_0` before the call. The report names an input after a marker of an
   argument as `at argument <n> of <function>`. An input after the call, such as one of
   `sapo.allocator`, keeps the line of its caller.
-- The proof is sapo's code. So the calls of a failure end at the function, and a leak names the
+- The proof is Sapo's code. So the calls of a failure end at the function, and a leak names the
   line of the function's declaration.
 - The replay test calls `<set>.proof("<function>")`.
 - `.exclude` excludes each alias of the names that it gives. These stop the build with an error:
@@ -948,8 +948,8 @@ overflow of `findIgnoreCasePosLinear`.
 
 The proposal follows.
 
-A user writes each proof of sapo by hand. Kani's `autoharness` writes a harness for each function
-whose arguments it can make, and checks that no input makes the function panic. sapo can do the
+A user writes each proof of Sapo by hand. Kani's `autoharness` writes a harness for each function
+whose arguments it can make, and checks that no input makes the function panic. Sapo can do the
 same when Zig compiles the proofs: `@typeInfo` gives the public declarations of a module and the
 type of each parameter of a function.
 
@@ -960,13 +960,13 @@ The proposal:
   `automatic_<function>`.
 - The proof calls the function once, with any value for each parameter, and drops the result. It
   fails where a check of the function can fail. An error that the function returns is a result.
-- sapo makes a parameter of each of these types:
+- Sapo makes a parameter of each of these types:
   - a type that `sapo.any` gives a value of;
   - a pointer `*T` or `*const T` to such a value;
   - a slice `[]T` or `[]const T` of such values, of any length up to `.slice_len_max`;
   - `std.mem.Allocator`, which takes `sapo.allocator`. The proof frees a slice that the function
     returns, since the caller owns it.
-- sapo skips a generic function, a function with a `comptime` parameter, a variadic function, a
+- Sapo skips a generic function, a function with a `comptime` parameter, a variadic function, a
   function that returns `noreturn` or a `type`, and a function with a parameter of another type.
   The report lists each function that it skips, with the reason.
 - A name that holds the function of an earlier name, such as a deprecated alias, takes no proof.
@@ -1008,7 +1008,7 @@ The walk of `std.unicode` passed Zig's quota of 1000 backward branches at compil
 walk raises it. In the spike, the report gave each input at a line of the C, and not at a Zig
 line.
 
-The spike also found two faults of sapo, which main fixes. The C backend writes a manifest of 4096
+The spike also found two faults of Sapo, which main fixes. The C backend writes a manifest of 4096
 bytes or more as a list of characters (design §3). CBMC misreads a digit after an octal escape
 (design §7), so the proof of `std.unicode.utf8ValidateSlice` failed on a check that holds.
 
@@ -1031,7 +1031,7 @@ The rulings asked:
 The alternative refused: a program that writes the Zig of each proof into the tree. Its proofs
 go out of date when the module changes. The walk at compile time makes them again at each build.
 
-## 32. A type that states how sapo makes its values (2026-12-19)
+## 32. A type that states how Sapo makes its values (2026-12-19)
 
 **Ruled** on 2026-12-19. The owner took the proposed answer of rulings 1 to 4 at its end.
 `src/sapo_type.zig` reads the declarations of a type, and
@@ -1043,7 +1043,7 @@ What the build does:
 - `sapo.any(T)` calls `T.sapo_any()` when `T` declares it. It assumes `T.sapo_invariant` of each
   value of a struct, an enum or a union that declares it, also of a packed struct. The rule can
   take a `T` or a `*const T`.
-- A `sapo_any` or a `sapo_invariant` of another type stops the build with an error. Zig gives sapo
+- A `sapo_any` or a `sapo_invariant` of another type stops the build with an error. Zig gives Sapo
   no private declaration of another file, so each one is `pub`. A build that does not call
   `sapo_any` does not need the module `sapo`.
 - `sapo.any_new_slice(T, len_max)` calls the extern `sapo_new_memory`, whose body in the prelude
@@ -1083,7 +1083,7 @@ Kani has two traits for this. On 2026-12-19, Kani's source on its main branch he
 
 The proposal:
 
-- A struct, an enum or a union can declare two public functions. sapo finds each one with
+- A struct, an enum or a union can declare two public functions. Sapo finds each one with
   `@hasDecl`.
   - `pub fn sapo_invariant(value: T) bool` states the rule of the type. `sapo.any(T)` gives any
     value in each field, and then assumes the rule.
@@ -1159,9 +1159,9 @@ The rulings asked:
 1. The form. Proposed: two declarations, each one optional. `sapo_invariant` states the rule, and
    `sapo_any` makes the values of a type that holds memory or that has its own set of values. The
    alternatives:
-   - `sapo_any` alone, which assumes the rule itself. sapo then does not know the rule, so no
+   - `sapo_any` alone, which assumes the rule itself. Sapo then does not know the rule, so no
      automatic proof can check it after a call.
-   - `sapo_invariant` alone. sapo then gives no value of a type that holds a slice or a pointer.
+   - `sapo_invariant` alone. Sapo then gives no value of a type that holds a slice or a pointer.
    - `sapo.any_where(T, predicate)` alone, in a proof that a user writes. Each proof then states
      the rule again, and an automatic proof has no predicate.
 2. The names. Proposed: `sapo_any` and `sapo_invariant`. The prefix keeps them apart from the
@@ -1237,7 +1237,7 @@ On 2026-12-19, the reference page of Kani's autoharness, on Kani's main branch, 
 - It names a function by its path, such as `my_crate::foo`, and its patterns of `--include` and
   `--exclude` match that path.
 - Its `--check-invariants` checks the conditions that it mines from a type's methods, on the
-  returned value alone. It does not "check modified input arguments". sapo checks the rule of
+  returned value alone. It does not "check modified input arguments". Sapo checks the rule of
   `sapo_invariant` on the result and on each argument that the call can change (decision 32).
 
 The proposal:
@@ -1285,7 +1285,7 @@ The rulings asked:
 ## 34. Automatic proofs of generic functions (2026-12-19)
 
 **Ruled** on 2026-12-19. The owner took the proposed answer of rulings 1, 2 and 4, and the
-alternative of ruling 3: sapo gives an `anytype` parameter each type of `.types`, and an integer
+alternative of ruling 3: Sapo gives an `anytype` parameter each type of `.types`, and an integer
 `comptime` parameter the value 2. A user excludes each function that refuses. Built on
 2026-12-19, as "What the build does" at the end of this entry says.
 
@@ -1320,7 +1320,7 @@ On 2026-12-19, a spike asked Zig 0.16.0 what it tells of a generic function, on 
     28 FAILED and 2 were NOT DECIDED at the limit of 4096 MiB. The proofs took 838 s, and 11 min
     on 4 cores. Most failures are preconditions that std documents. `min` asserts that its slice
     is not empty, and `alignForward` asserts that its alignment is a power of two.
-  - `math.zig`: each of the 21 wrappers compiled at the first try. sapo skipped `maxInt` and
+  - `math.zig`: each of the 21 wrappers compiled at the first try. Sapo skipped `maxInt` and
     `minInt`, which return a `comptime_int`. Of the other 19, 12 PROVED and 7 FAILED, in 7 s.
     `approxEqAbs` failed at its `assert` that `T` is a float.
 - The script also gave `u8` to each `anytype` parameter of `mem.zig` and `math.zig`, and compiled
@@ -1334,20 +1334,20 @@ On 2026-12-19, a spike asked Zig 0.16.0 what it tells of a generic function, on 
 
 The proposal:
 
-- sapo makes an instance of a generic function when each `comptime` parameter is a `type`. Each
+- Sapo makes an instance of a generic function when each `comptime` parameter is a `type`. Each
   dependent parameter must have one of the 6 shapes. Each `comptime` parameter takes each type of
-  the set's `.types`, `&.{u8}` by default. sapo makes each runtime argument as decision 31 does.
+  the set's `.types`, `&.{u8}` by default. Sapo makes each runtime argument as decision 31 does.
 - A step of the build reads the shapes from the source, before the proof build. It finds the
   file of each set's module from the proof file: an `@import` of a file, of `std`, or of a module
   that `add_proofs` gives, and the declarations that name it. The driver writes the shapes as a
-  Zig file that the proof build and the replay build import. sapo checks each shape against
+  Zig file that the proof build and the replay build import. Sapo checks each shape against
   `@typeInfo`. A function whose shapes do not fit keeps the reason "it is generic".
 - An instance takes its types in its path, as `eql(u8)`, and its proof is `automatic_eql_u8`.
   `proof("eql(u8)")` gives it to a replay. `.exclude` takes `eql`, for each instance, or
   `eql(u8)`.
 - An instance that does not compile stops the build with Zig's error. The user excludes it, or
   gives the function types of its own, as `.types_of = &.{.{ "approxEqAbs", &.{f32} }}`.
-- sapo skips a function with an `anytype` parameter, or with a `comptime` parameter of another
+- Sapo skips a function with an `anytype` parameter, or with a `comptime` parameter of another
   type than `type`, with the reason.
 - The methods of decision 33 take instances the same way.
 
@@ -1360,21 +1360,21 @@ What it leaves out:
 
 The rulings asked:
 
-1. Where sapo reads the type of each dependent parameter. Proposed: a step of the build reads the
+1. Where Sapo reads the type of each dependent parameter. Proposed: a step of the build reads the
    source. The alternatives:
    - The proof file gives the source of its module, as `.source = @embedFile("bytes.zig")`, and
-     sapo reads it at comptime. It needs no step, but a set over std gets no instance, and a large
+     Sapo reads it at comptime. It needs no step, but a set over std gets no instance, and a large
      file adds seconds of compile time.
    - The type of the function alone. It needs no source, but about 1 generic function in 10 of
      the 8 modules takes an instance.
-2. The types that sapo gives a `comptime` parameter. Proposed: each type of `.types`, `&.{u8}` by
+2. The types that Sapo gives a `comptime` parameter. Proposed: each type of `.types`, `&.{u8}` by
    default, and `.types_of` for one function. `u8` compiled each instance of the spike that
    returns no type. The alternatives:
    - Kani's 10 types, one proof each. Many functions refuse a float or a signed type with
      `@compileError`, as `std.math.log2_int` refuses each type but an unsigned integer. Each such
      refusal stops the build.
    - `u8` alone, with no option.
-3. An `anytype` parameter, and a `comptime` parameter of another type than `type`. Proposed: sapo
+3. An `anytype` parameter, and a `comptime` parameter of another type than `type`. Proposed: Sapo
    skips the function. In the spike, 28 of 44 functions refused `u8` in an `anytype` parameter.
    The alternative gives an `anytype` parameter each type of `.types`, and an integer `comptime`
    parameter the value 2, as Kani gives a `usize` const generic. A user then excludes each
@@ -1394,13 +1394,13 @@ What the build does:
 - Each `comptime` type parameter and each `anytype` parameter takes each type of `.types` or of
   the function's `.types_of`. An integer `comptime` parameter takes 2. One function takes at most
   64 instances, `instances_max`.
-- sapo makes no instance that `.exclude` names, so an exclusion keeps a type that the function
+- Sapo makes no instance that `.exclude` names, so an exclusion keeps a type that the function
   refuses out of the build. These are compile errors: an exclusion of an instance that the set
   does not make, a path of `.types_of` that the module does not declare, an entry of `.types_of`
   with no type, and an empty `.types`.
 - A function that takes no instance keeps a skip, with one of four reasons in place of "it is
-  generic": "it is generic, and sapo read no shape of its parameters", "sapo reads no shape of
-  argument N", "sapo gives no value to comptime argument N, of type T" and "it takes more than 64
+  generic": "it is generic, and Sapo read no shape of its parameters", "Sapo reads no shape of
+  argument N", "Sapo gives no value to comptime argument N, of type T" and "it takes more than 64
   instances".
 - `examples/automatic.zig` gives 6 proofs in place of 5: `larger` takes `automatic_larger_u8`,
   which passes. `examples/generic.zig` gives 6 proofs over 4 functions and 2 types. The proof of
@@ -1431,10 +1431,10 @@ of 4 x86-64 cores:
   a function for each of 5 functions of `std.math` over `u8` gave 2 errors, at `sin` and at
   `cos`.
 - The reference trace of each error names the line of the `@export` that reached the function.
-  sapo exports each proof of a set from one line, so the trace does not tell which instance Zig
+  Sapo exports each proof of a set from one line, so the trace does not tell which instance Zig
   refused.
 - The spike compiled each instance of the `u8` set over `std.math` on its own, with
-  `zig build-obj -fno-emit-bin`. Each root exported the proof of one instance, with sapo's
+  `zig build-obj -fno-emit-bin`. Each root exported the proof of one instance, with Sapo's
   module, the shapes of decision 34 and the proof file. The spike wrote 54 paths, and the set
   makes 51 of them. Each compile took 0.04 to 0.05 s, and the 54 took 0.6 s, 4 at a time.
 - Zig refused 13 of the 51 instances. `sin`, `cos`, `tan`, `exp`, `exp2`, `round`, `trunc`,
@@ -1663,7 +1663,7 @@ The proposal:
   `sapo: no proof of <file> matches <names>`.
 - `add_replays` gives the same names to Zig's test filter. So `zig build verify -- parse` also
   runs only the replay tests whose names hold `parse`.
-- The runs of sapo's own `zig build examples` take no names, since their checks expect each proof.
+- The runs of Sapo's own `zig build examples` take no names, since their checks expect each proof.
 
 What it leaves out:
 
@@ -1712,7 +1712,7 @@ What the build does:
   architectures share one check. A step of its own, whose part `naive` matches only a proof that
   `.proofs` leaves out, must exit with status 2. `tools/bundle_check.sh` runs
   `zig build verify -- kissat` and `zig build verify -- no_such` in a project that depends on
-  sapo, with a replay test.
+  Sapo, with a replay test.
 - On 4 x86-64 cores, in `zig build examples`, the step read the C of four proof builds in 2 to
   3 ms.
 - `build.zig` passed 500 lines. Where the build takes CBMC and Kissat from moved to
@@ -1752,7 +1752,7 @@ The spike then wrote reach checks into the C of the examples, and ran CBMC 6.11.
 on 4 x86-64 cores. It ran the 84 proofs for x86-64 that hold no stubs, loop invariants or
 contract, as each is and with the checks:
 
-- Zig writes each safety check as a branch of the C, and sapo writes its property in the branch
+- Zig writes each safety check as a branch of the C, and Sapo writes its property in the branch
   where the check fails. A reach check there fails only when the check fails, so it adds nothing.
 - Neither batch below put a reach check before an assert of the constant false.
 - A reach check before each `sapo.assert`, each `std.debug.assert` and each `sapo.cover`: the
@@ -1788,7 +1788,7 @@ The proposal:
   asserts take none:
   - an assert of the constant false, which states that no input reaches it, as Zig's
     `unreachable` does;
-  - an assert in sapo's own files, such as those of `sapo.allocator`.
+  - an assert in Sapo's own files, such as those of `sapo.allocator`.
 - A proof that no check fails, and that holds a reach check that no input reaches, is
   `VACUOUS`, and the driver exits with status 1. The report writes a line for each such check:
 
@@ -1878,7 +1878,7 @@ What the build does:
   gives. `zig build examples` requires the two lines `[reach]` and the two VACUOUS verdicts.
 - Each other proof of `examples/` reached each of its reach checks, for x86-64 and for aarch64.
   Each passing proof over `sapo.allocator` reached both of its asserts too, so no example showed
-  the asserts of sapo's own code. `examples/allocator.zig` now holds a proof whose list allocates
+  the asserts of Sapo's own code. `examples/allocator.zig` now holds a proof whose list allocates
   nothing. With a reach check before the asserts of `sapo.allocator`, it was VACUOUS.
 - On 4 x86-64 cores, with an empty cache of results, two runs of `zig build examples` took
   101.0 s and 101.2 s. At the commit before the build, they took 96.9 s and 94.9 s. The build also
@@ -1920,7 +1920,7 @@ CBMC 6.11.0 and MiniSat:
 - The set of `examples/automatic_bytes.zig`, with a contract of `at` that requires
   `index < bytes.len` and ensures `result == bytes[index]`: `automatic_at` was PROVED in
   0.76 s. With `ensures` changed to `result == bytes[0]`, it FAILED at `[ensures]`. The report
-  put the check in `src/sapo_automatic.zig`, at the call of `check`, and named sapo's `check` in
+  put the check in `src/sapo_automatic.zig`, at the call of `check`, and named Sapo's `check` in
   the trail.
 - A contract of `increment` that states `modifies` and `old`: PROVED in 0.66 s. With no
   `modifies`, it FAILED at `[modifies]` at the line of the write, `examples/automatic_bytes.zig:20`.
@@ -1960,7 +1960,7 @@ The proposal:
   and frees a returned slice, as each automatic proof does. The library needs a form of `check`
   that gives the result.
 - The report puts a failed `[ensures]` at the line of the function, as it puts
-  `[type_invariant]`, since the call of `check` is in sapo's code. The trail leaves out sapo's
+  `[type_invariant]`, since the call of `check` is in Sapo's code. The trail leaves out Sapo's
   `check`.
 - A contract whose function the set does not prove stops the build with an error, as an unknown
   name of `.exclude` does. So does a contract of a function that `.exclude` names.
@@ -1977,13 +1977,13 @@ What it leaves out:
 The rulings asked:
 
 1. Where a set finds the contract of a function. Proposed: `.contracts` in the options of the
-   set, as a hand proof names its contract in `.contract`. The module then needs no sapo. The
+   set, as a hand proof names its contract in `.contract`. The module then needs no Sapo. The
    alternatives:
    - Each `pub` contract of the proof file, with no option. A contract that is not `pub`, as each
      one of `examples/contract.zig` is, stays out, and the report cannot say why.
    - A clause that the module declares beside its function, as Kani reads `#[kani::requires]` on
      the function, such as `pub fn sapo_requires_at(bytes: []const u8, index: usize) bool`. Each
-     set over the module then uses it, but the module names sapo's clauses among its public
+     set over the module then uses it, but the module names Sapo's clauses among its public
      declarations.
 2. What the proof of a function with a contract checks. Proposed: the whole contract, as `check`
    does, and the rules of the values that the call changes. The alternative: `requires` alone, as
@@ -2003,13 +2003,13 @@ The rulings asked:
 What the build does:
 
 - The proposal asked for a form of `check` that gives the result. A call of it would put a
-  function of sapo's between the marker and the function under the contract. The rewrite, the
+  function of Sapo's between the marker and the function under the contract. The rewrite, the
   place of a check, and the trail would read that function as the one that the proof proves.
   So the proof calls the function itself, between two steps of the contract.
 - `sapo.ContractCheck` holds three more pointers: `requires`, `before_call` and `after_call`.
   `before_call` keeps the value of `old` and the places of `modifies`, and `after_call` checks
   `ensures`. `check` holds the same steps as inline functions, so a trace of `check` holds no
-  call of sapo's own.
+  call of Sapo's own.
 - The proof assumes `requires` before it calls the marker of its call (ruling 3). The manifest
   gives `contract=<places>`, and the proof root exports the pointers of the contract, as for a
   proof with `.contract`. The driver then runs the steps of goto-instrument on the proof.
@@ -2041,7 +2041,7 @@ An automatic proof (decision 31) makes an argument of a value type, of a pointer
 to one, and of a slice `[]T` or `[]const T` of them. It skips a function with a parameter of a
 pointer type with a sentinel, such as `[:0]const u8` or `[*:0]const u8`. Zig names a C string with
 these types. In Zig 0.16.0's `std.ascii`, a set skips `orderIgnoreCaseZ` and
-`boundedOrderIgnoreCaseZ`, whose parameters are `[*:0]const u8`, with the reason `sapo makes no
+`boundedOrderIgnoreCaseZ`, whose parameters are `[*:0]const u8`, with the reason `Sapo makes no
 argument of type [*:0]const u8`.
 
 On 2026-12-19 a spike read what Kani does, in its guide to autoharness on Kani's main at commit
@@ -2353,7 +2353,7 @@ What the build does:
   types in `zig.h`.
 - `sapo.any` of an 80-bit float is a compile error that gives the reason (ruling 2). That holds
   for `f80`, and for `c_longdouble` on x86-64. An automatic set skips a function with such a
-  parameter, as `sapo makes no argument of type f80`.
+  parameter, as `Sapo makes no argument of type f80`.
 - `tan`, `tanf` and `tanl` give NaN for NaN and the infinities, and 0 for 0 (ruling 3). For each
   other input they give a finite value, not any value: the tangent of a finite float is a finite
   number. A first body that gave any value failed the census's proofs of `@tan`, at a check that
@@ -2367,7 +2367,7 @@ What the build does:
 - The list above names `fmod` an exact model, and it is not. CBMC 6.11.0's `fmod` gives 0.0 for 7
   and 3, for 8.5 and 3, and for -8.5 and 3, also in C with no Zig. The census's proofs of `@rem`
   passed, since they check only that the result is not NaN. A proof that `@rem` of 7.0 and 3.0 is
-  1.0 fails. sapo gives `fmod` no body of its own, and the guide, the README and design §7 name the
+  1.0 fails. Sapo gives `fmod` no body of its own, and the guide, the README and design §7 name the
   fault.
 - Zig 0.16.0 writes no check of a NaN in `@intFromFloat`. Of a NaN to a `u8`, the native Debug
   build gave 0 and the C gave 255, with no panic. So the first slip of the example, a NaN that
@@ -2539,7 +2539,7 @@ The ruling beat these alternatives:
 
 The owner ruled on a long division of the significands, one bit of the quotient a step. That body
 needs a step for each value of `d`: 276 for an `f32`, 2,097 for an `f64` and 32,877 for an `f128`.
-Through sapo, with MiniSat, a proof that 7 rem 3 is 1 for an `f128` gave no result in 600 s, and
+Through Sapo, with MiniSat, a proof that 7 rem 3 is 1 for an `f128` gave no result in 600 s, and
 held 6,683 MiB. At the default limit of 4,096 MiB it stopped at the limit. So the build takes the
 remainder by squares: `d` has at most 9, 12 or 16 bits, and a product takes one step for each bit
 of the significand. The result is the same exact value.
@@ -2574,7 +2574,7 @@ zig.h writes `@mod` of a float as `lhs - floor(lhs / rhs) * rhs`, with each step
 with LLVM, and 1 with Zig's own x86-64 backend and with the C. The ruling keeps zig.h's formula,
 and the guide says that a proof of `@mod` of a float checks it. This beat two alternatives:
 
-- LLVM's steps for each `@mod` of a float. sapo would then check another computation than the C
+- LLVM's steps for each `@mod` of a float. Sapo would then check another computation than the C
   that it reads.
 - No change and no note.
 
@@ -2593,7 +2593,7 @@ and the guide says that a proof of `@mod` of a float checks it. This beat two al
   `f32`, `f64` and `f16` values, and on 50,000 pairs of `f128` values. There the assumed bounds
   stop the test where they do not hold.
 - A search over many `f128` values can pass its time limit and end NOT DECIDED, as the table shows.
-- Decision 42's note on `fmod` is history: sapo now gives `fmod` a body.
+- Decision 42's note on `fmod` is history: Sapo now gives `fmod` a body.
 
 ## 46. Composite inputs as Zig values (2026-12-20)
 
@@ -2652,7 +2652,7 @@ This beat two alternatives:
 
 1. The line names the type as `@typeName` gives it, which is the name that the Zig compiler gives
    in an error: `struct_proof.Point`. This beat the name with no path of its module, as `Point`.
-   sapo would need a rule of its own to shorten the name of a generic type.
+   Sapo would need a rule of its own to shorten the name of a generic type.
 2. A value inside a composite input shows no bits. The replay test holds every bit, and a scalar
    input on its own line keeps its bits. This beat each value with its bits, which makes the lines
    about twice as long.
@@ -2745,7 +2745,7 @@ CBMC 6.11.0 reads a key `decreases` in the file of loop contracts, beside `invar
 2. The value is an unsigned integer, or a tuple of 1 to 8 of them, which CBMC orders field by
    field. `sapo.loop_invariant` refuses each other type at compile time. An unsigned value cannot
    fall forever. This beat a signed value with a check that it stays at 0 or more, which adds a
-   property that sapo would write, and an integer alone, which cannot show a loop whose inner count
+   property that Sapo would write, and an integer alone, which cannot show a loop whose inner count
    starts again, as the grid of `examples/loop_termination.zig` does.
 3. A pass that does not lower the value fails as `[loop_decreases] a pass of the loop does not
    lower its decreases value`, at the line of the loop. This beat `[decreases]`, which does not say
@@ -2836,8 +2836,8 @@ them. A spike on 2026-12-20 showed these facts:
 
 ### Choices with no ruling
 
-- sapo's module stays itself. A copy of it held its tables, which are the outputs of the steps of
-  shapes and of refusals (decisions 34 and 35). A project module that imports sapo, for
+- Sapo's module stays itself. A copy of it held its tables, which are the outputs of the steps of
+  shapes and of refusals (decisions 34 and 35). A project module that imports Sapo, for
   `pub const proofs`, then made a dependency loop: the step of refusals read its own output.
 - A module that two modules import has one copy, and modules that import each other end.
 - The copies hold the imports that each module has when `add_proofs` or `add_replays` runs. An
@@ -2856,7 +2856,7 @@ its own copies, a struct for each module of the graph.
   mode of the proofs, and to a word of 8 bytes. Its replay test must stop at the overflow of a count
   of 2^61 words, which a word of 4 bytes does not reach.
 - The unit tests of `build/imports.zig` hold the copies to no target and no mode. They also hold
-  them to one copy of a module that two modules import, to sapo's own module, and to modules that
+  them to one copy of a module that two modules import, to Sapo's own module, and to modules that
   import each other.
 - `tools/bundle_check` makes `codec` with the build's target and mode, as the README shows.
 
@@ -2942,7 +2942,7 @@ file with no such stub reads nothing more.
 
 The driver gets the root file of some modules. It finds the Zig function of each C function in the
 `.zig` files under the directories of those roots (design §4). `add_proofs` gave it the root of
-the proof file, of sapo's module and of each module of `.imports`. It did not give the root of a
+the proof file, of Sapo's module and of each module of `.imports`. It did not give the root of a
 module that an import imports. Such a root can sit in a directory of its own. A failure in its
 code then printed at a line of the C, and the trail named none of its functions.
 
@@ -2960,8 +2960,8 @@ colibri's module `colibri` has its root in `src/colibri/`, and it imports `h11`,
 
 - `add_proofs` gives the driver the root of each module of the graph of `.imports`. The graph
   holds each import, each module that it imports, and so on. Each module comes once.
-- The walk does not enter sapo's module. Its imports are the tables of shapes and of refusals,
-  which steps of the build write (decisions 34 and 35). The driver already gets sapo's root.
+- The walk does not enter Sapo's module. Its imports are the tables of shapes and of refusals,
+  which steps of the build write (decisions 34 and 35). The driver already gets Sapo's root.
 - A module with no root file holds no Zig, so it gives no root.
 - The walk reads the copies of decision 48. So it sees the imports that each module has when
   `add_proofs` runs.
@@ -2988,7 +2988,7 @@ leads to it.
   `examples/module_graph/digits.zig`, in a directory of its own. Its failure must print at the line
   of `digits`, with each call in the trail.
 - A unit test of `build/imports.zig` holds the walk to each module once, to no module with no root,
-  and to no module of sapo.
+  and to no module of Sapo.
 
 ## 51. A proof reads a private declaration of a module by its path (2026-12-20)
 
@@ -3141,9 +3141,9 @@ value did not change.
 - The refused proof files `stub_inline` and `contract_extern` hold the two messages of the calling
   convention: an inline function in a stub, and a function of C's in a contract.
 
-## 53. sapo's fills run in full (2026-12-21)
+## 53. Sapo's fills run in full (2026-12-21)
 
-**Ruled** on 2026-12-21. The owner took each proposed answer: sapo's fills run every pass, and no
+**Ruled** on 2026-12-21. The owner took each proposed answer: Sapo's fills run every pass, and no
 bound for one loop yet. The owner first ruled that the rewrite write out each loop over the lanes
 of a vector operation, then ruled against it once its cost showed. Built on 2026-12-21.
 
@@ -3167,7 +3167,7 @@ with a scan of one byte a step.
 
 ### The rulings
 
-1. sapo's fills run every pass, whatever `.unwind` says: `any_slice`, `any_sentinel_slice`,
+1. Sapo's fills run every pass, whatever `.unwind` says: `any_slice`, `any_sentinel_slice`,
    `any_new_slice`, `any_new_sentinel_slice`, and `any` of an array or a vector. This beat one
    bound for every loop, which makes each loop pay for the length of the input.
 2. A loop over the lanes of a vector operation stays a loop that `.unwind` bounds. So a proof that
@@ -3257,7 +3257,7 @@ What the build does:
 the owner first took the model, then left it out once an A/B showed that it saved almost no time.
 Built on 2026-12-21, as "What the build does" at the end of this entry says.
 
-On 2026-12-21 a spike ran sapo on connect-zig's protobuf and connect modules. Proofs of the wire
+On 2026-12-21 a spike ran Sapo on connect-zig's protobuf and connect modules. Proofs of the wire
 format took about 1 s each. A proof of a line that `std.Io.Writer` formats stopped at the memory
 limit of 4096 MiB in 13 to 17 s. This happened with `bufPrint`, `Writer.printInt` and connect-zig's
 gRPC timeout, even for the digits of a `u8`.
@@ -3285,7 +3285,7 @@ its error. The alternatives:
 
 The second question asked about a stub of `writeAll` that copies once for a fixed writer. The
 spike had timed `printInt` of a `u8` with it in 6 s, against `bufPrint` without it in 100 s. The
-owner took `sapo.models.write_all`, a stub that sapo would export, with a unit test that holds it
+owner took `sapo.models.write_all`, a stub that Sapo would export, with a unit test that holds it
 to std. Then an A/B timed the same proof with the stub and without it, each with `.paths`:
 
 | Proof | With the stub | Without it |
@@ -3324,7 +3324,7 @@ What the build does:
 The spike of decision 55 tried the `skip` of connect-zig's protobuf decoder, which calls itself
 through `skip_group` for each nested group. A proof of the whole recursion of any 3 bytes took 97
 to 119 s, and the solver took about 26 s of it. With 5 bytes it gave no result after 9 minutes.
-DFCC refused a contract of `skip`: it reads the recursive call as `no_recursive_call`, and sapo
+DFCC refused a contract of `skip`: it reads the recursive call as `no_recursive_call`, and Sapo
 reported it as `[contract]`.
 
 A hand copy of `skip` and `skip_group`, with each inner call replaced by a stub of the contract,
@@ -3346,7 +3346,7 @@ The second question asked how a proof shows that the recursion ends. Proposed: a
 stub asserts at each inner call that the value is lower than at the call of `check`. A contract
 with no `decreases` proves the function for each run that ends. The alternatives:
 
-- A `decreases` that each contract of a recursive function must give. sapo cannot see from the
+- A `decreases` that each contract of a recursive function must give. Sapo cannot see from the
   Zig that a function calls itself, so it could not require one.
 - A bound on the depth through `--unwindset`. On `skip_group` it gave no gain, and it shows
   nothing about the end of the recursion.
@@ -3371,7 +3371,7 @@ What the build does:
 - `sapo.Contract` takes `decreases`, and `ContractCheck` gives `inner`, the stand-in of inner
   calls, which asserts `decreases` and then does what `stub` does. The report names the check
   `decreases`, and puts it, as `requires`, at the line of the inner call.
-- The trail leaves out `inner` and `abstraction`, which are sapo's code, and the call of the body
+- The trail leaves out `inner` and `abstraction`, which are Sapo's code, and the call of the body
   from DFCC's wrapper, `<C name>_wrapped_for_contract_checking`. Before, a trail through the body
   of a function under a contract gave the line of the function and not the line of the call.
 - `examples/recursion.zig` proves the contract of a skip over nested groups for any 8 bytes in
@@ -3398,7 +3398,7 @@ costs time and memory. One run of each file, one file after another, on 4 x86-64
 | `proof_lower_bound_ends` | 2.7 s, 73 MiB | 2.5 s, 97 MiB | 4.7 s, 221 MiB | 40.4 s, 2181 MiB |
 | `automatic_copy` | 1.8 s, 100 MiB | 1.9 s, 108 MiB | 2.0 s, 143 MiB | 6.9 s, 841 MiB |
 
-The question asked how sapo picks the bits. Ruled: a proof with loop invariants or a contract
+The question asked how Sapo picks the bits. Ruled: a proof with loop invariants or a contract
 whose bits nothing sets starts at 10 bits, 1024 objects. When CBMC stops with "too many addressed
 objects", the driver runs the proof again at 12 bits, then at 16. The alternatives:
 
@@ -3452,7 +3452,7 @@ never wrote, as in a parser that leaves a field undefined on one path.
 
 The questions, each ruled as proposed:
 
-- How sapo finds a read. Ruled, as amended: each run of CBMC follows one undefined byte, which CBMC
+- How Sapo finds a read. Ruled, as amended: each run of CBMC follows one undefined byte, which CBMC
   chooses. The `memset` of 0xaa that Zig writes for `undefined` can start one. A store over the byte
   drops it. A copy can move it: an assignment of a struct, `memcpy` and `memmove`. A read of a
   scalar that holds the byte fails as `[undefined] a read of undefined memory`, at its Zig line. A
@@ -3554,7 +3554,7 @@ the proof holds for each item. It cannot prove a loop whose pass needs the fact 
 
 The questions, each ruled as proposed:
 
-- How sapo checks the fact: sapo's library calls the predicate at each index. It is exact in an
+- How Sapo checks the fact: Sapo's library calls the predicate at each index. It is exact in an
   assertion, in an assumption, in `holds` and in a contract, and a replay runs it as it is. It takes
   any predicate. The alternatives:
   - CBMC's quantifier. The driver would write the C of the predicate as one expression, and refuse a
@@ -3574,7 +3574,7 @@ The questions, each ruled as proposed:
 What the build does:
 
 - The compiler writes out each call of the predicate, up to `len_max`, with an `inline for`. The
-  proposal had a loop that the driver gives a count, as it does for sapo's fills. That loop also ran
+  proposal had a loop that the driver gives a count, as it does for Sapo's fills. That loop also ran
   in `holds`, where the inline step gives it another name, and it took more time. The proof of the
   table below states the fact in the invariant and in its last assertion:
 
@@ -3585,7 +3585,7 @@ What the build does:
   | written out, with a `return` at `len` and at the first item that decides | 5.6 s, 369 MiB | past 3500 MiB |
 
 - The last form of the table is the one that suits `.paths`: with it, 12 items took 1.2 s. The form
-  that sapo has makes more paths at each index, and had no result in 100 s. A proof with `.paths`
+  that Sapo has makes more paths at each index, and had no result in 100 s. A proof with `.paths`
   writes a loop of its own, and the guide says so.
 - `len_max` is at most 1,024. An assumption about 1,024 items took 60 s.
 - The first trials of `forall` in `holds` had no result at 16 items. The cause was not the
@@ -3599,7 +3599,7 @@ next proposal. The answer here may change when CBMC's quantifiers run under one.
 ## 60. SMT solvers (2026-12-22)
 
 **Ruled** on 2026-12-22. The owner took the proposed answer to the first and the third question
-below. For the second the owner chose the alternative: Z3 comes in sapo's bundles. Built on the same
+below. For the second the owner chose the alternative: Z3 comes in Sapo's bundles. Built on the same
 day.
 
 `.solver` took MiniSat, CaDiCaL and Kissat, which are SAT solvers. CBMC turns each product, each
@@ -3654,7 +3654,7 @@ quantifier back from Z3, and answers `ERROR` for each check of a run where one c
 The questions, with the answer that was proposed for each:
 
 - Which solvers. Proposed, and ruled: Z3 alone, as `.solver = .z3`. The alternatives:
-  - Bitwuzla too. It has the best times of the arithmetic, and sapo would have to correct CBMC's
+  - Bitwuzla too. It has the best times of the arithmetic, and Sapo would have to correct CBMC's
     formula on its way to the solver. A form that the correction misses gives a false proof. It can
     come when a release of CBMC has the fix.
   - cvc5 too. It has the most examples with no result, and none ran 1.5 times as fast as under
@@ -3665,7 +3665,7 @@ The questions, with the answer that was proposed for each:
   Kissat came before the bundles. Ruled: Z3 is in each bundle of decision 23. Then no user installs
   it, but its program is about 30 MB, each fetch of the bundle grows for the users who never choose
   it, and it needs a new release.
-- How sapo keeps the wrong formula out. Proposed, and ruled: an example that runs the overflow
+- How Sapo keeps the wrong formula out. Proposed, and ruled: an example that runs the overflow
   checks of each width under each solver of `.solver`, with the false statements as `should_fail`
   proofs. A CBMC that writes a wrong formula for Z3 then fails `zig build examples`. The alternative
   trusts CBMC.
@@ -3691,20 +3691,20 @@ What the build does:
   answers `unsat` to all proves nothing that has a `sapo.assert`: the reach check gives VACUOUS.
 - Loop invariants, contracts, `.paths`, `.undefined_reads` and line coverage run under Z3. Of 51
   proofs of six examples, one gave no verdict: `proof_allocated_kind_reads_undefined` fails, as it
-  must, and CBMC then stops on a check of its own as it writes the inputs. sapo gives NOT DECIDED.
+  must, and CBMC then stops on a check of its own as it writes the inputs. Sapo gives NOT DECIDED.
   The two proofs with `.paths` took 88 s and 49 s, and 27 s and 19 s under MiniSat.
 - The archive for x86-64 Linux grows from 8.2 MB to 15.3 MB. Z3's program is 26 MB there.
 
-What it leaves out: Z3 as a default, and a choice of the solver by sapo.
+What it leaves out: Z3 as a default, and a choice of the solver by Sapo.
 
 ## 61. A SARIF file of the failures (2026-12-22)
 
 **Ruled** on 2026-12-22. The owner took the proposed answer to each of the three questions below.
 Built on the same day.
 
-sapo's report is text. SARIF 2.1.0 is the JSON format of OASIS for the results of analysis tools.
+Sapo's report is text. SARIF 2.1.0 is the JSON format of OASIS for the results of analysis tools.
 GitHub reads it, shows each result as an alert, and marks the line in a pull request. Today a user
-who wants this must parse sapo's text.
+who wants this must parse Sapo's text.
 
 What a file needs, from GitHub's page "SARIF support for code scanning":
 
@@ -3723,9 +3723,9 @@ Tried by hand: a file with a rule, a result, its inputs and its calls, written b
 `encode_value` from a Zig struct. The schema of OASIS decided whether it is valid. No file was
 uploaded to GitHub.
 
-- stdx 0.12.0, which sapo pins, writes an optional field with no value as `null`. The schema refuses
+- stdx 0.12.0, which Sapo pins, writes an optional field with no value as `null`. The schema refuses
   it.
-- stdx 0.13.0 can leave such a field out, and its file is valid. sapo's tests pass with it.
+- stdx 0.13.0 can leave such a field out, and its file is valid. Sapo's tests pass with it.
 
 The proposal:
 
@@ -3754,12 +3754,12 @@ The questions:
   innermost call in a file under the directory of the build. The message and the code flow name the
   line of the check. The alternative is the line of the check, as in the text report. The
   repository holds no such file, so GitHub would have no line to mark.
-- What writes the JSON. Proposed: `encode_value` of stdx 0.13.0, so sapo's pin of stdx moves by one
+- What writes the JSON. Proposed: `encode_value` of stdx 0.13.0, so Sapo's pin of stdx moves by one
   release. The alternative keeps the pin, and writes each member with `TextWriter`. It is more code,
   and a test must hold each member to the schema's names.
 
 What it leaves out: line coverage, which the LCOV file holds, one file for all the runs of a build,
-and an upload by sapo.
+and an upload by Sapo.
 
 What the build does:
 
@@ -3771,7 +3771,7 @@ What the build does:
 - A proof with no verdict and no undecided check has the rule `not_decided`. A `should_fail` proof
   that passes has the rule `should_fail`. Each other rule is a check name.
 - The columns count characters, and the file says so.
-- `examples/automatic.zig` and `examples/vacuous.zig` write their files in sapo's own checks, which
+- `examples/automatic.zig` and `examples/vacuous.zig` write their files in Sapo's own checks, which
   hold parts of each one. One run by hand gave each of 41 example files a SARIF file on both
   architectures. The schema of OASIS took all 82, and each of their 28 results ends where its line
   ends.
@@ -3781,7 +3781,7 @@ Two choices of the build that the proposal did not hold:
 
 - Each path starts from the nearest directory that holds the project and a `.git`. With the
   directory of the build, the paths of a project in a folder of its repository would name no file.
-- SARIF asks for `{{` in place of a literal brace in a message, since `{0}` names an argument. sapo
+- SARIF asks for `{{` in place of a literal brace in a message, since `{0}` names an argument. Sapo
   writes one brace. GitHub's page does not say that it reads the two as one, and a replay test that
   a person copies from an alert must compile. A replay test holds no digit after a brace, but the
   message of an assert or a string input can hold `{0}`. The owner ruled one brace on 2026-12-22.
@@ -3825,9 +3825,9 @@ What the build does:
   asserts.
 - For question 4, the line of a type counts its functions, but not those that `.exclude` names. The
   C of a file with no proof holds `sapo_architecture`, and no manifest. So the driver tells such a
-  file from a C that sapo's root did not make, which still stops with `ManifestMissing`.
+  file from a C that Sapo's root did not make, which still stops with `ManifestMissing`.
 
-On 2026-12-22, sapo ran on connect-zig at the commit `9bb5b17`: on its `protobuf` module, the
+On 2026-12-22, Sapo ran on connect-zig at the commit `9bb5b17`: on its `protobuf` module, the
 runtime of protocol buffers, and on its `connect` module, the core of the RPC protocols. A scratch
 project held the proofs, on x86-64 Linux with CBMC 6.11.0 and MiniSat. The trial found no bug in
 connect-zig.
@@ -3836,9 +3836,9 @@ connect-zig.
   value of each of seven scalar kinds. Each took less than 3 s.
 - One automatic set for each of 22 files gave 28 proofs. 18 passed, and 6 had no result after 12 s.
   4 failed: 2 at an assert that the function's caller must meet, and 2 at an `.unwind` too small.
-- The sets skipped 49 functions. 27 of them take an argument of a type that sapo makes no value of.
+- The sets skipped 49 functions. 27 of them take an argument of a type that Sapo makes no value of.
 
-One failure was sapo's own. CBMC gave a `bool` of `sapo.any` any byte, and not only 0 and 1, so a
+One failure was Sapo's own. CBMC gave a `bool` of `sapo.any` any byte, and not only 0 and 1, so a
 proof of right code failed. The commit `a4fb6a0` fixes it. These gaps remain:
 
 - **A loop invariant frees a `bool` or an enum to a value that the type does not have.** After the
@@ -3848,11 +3848,11 @@ proof of right code failed. The commit `a4fb6a0` fixes it. These gaps remain:
 - **A set makes no value that holds a slice.** At least 22 of the 27 functions take only values and
   slices, as `[]const Header` does, where a `Header` holds two strings. A set also proves no
   method of `wire.Reader`, which holds the bytes that it reads. A `sapo_invariant` in the type does
-  not help: sapo then names each method as skipped.
+  not help: Sapo then names each method as skipped.
 - **A set proves no method of an enum with no rule.** Decision 33 left out a type with no rule,
   because each of its fields gets any value. An enum has no field, and each of its values is legal.
 - **The report does not tell what a set left out.** A file whose sets give no proof stops with
-  `ManifestMissing`, and tells the user to build it from sapo's proof root, which the user did. The
+  `ManifestMissing`, and tells the user to build it from Sapo's proof root, which the user did. The
   report names no type that has no rule. `parse_timestamp` passed with texts of up to 6 bytes, but
   it refuses each text under 20 bytes at its first line.
 
@@ -3874,7 +3874,7 @@ The questions:
 2. Arguments that hold slices. Proposed: a set makes a struct, an optional or a slice whose parts
    are values and slices, to a depth of 4. Each slice inside is new memory of up to
    `.slice_len_max` items, as `sapo.any_new_slice` gives. A type with a rule keeps its rule. The
-   alternative is that a type declares `sapo_any`, as today. That puts sapo's calls in a library
+   alternative is that a type declares `sapo_any`, as today. That puts Sapo's calls in a library
    that a project may not want to change.
 3. Methods of an enum. Proposed: the set of a module also proves the methods of each enum that the
    module declares. The new proofs can fail at an assert that the caller must meet, so a project's
@@ -3897,7 +3897,7 @@ What it leaves out:
 writes, and this decision comes before question 2 of decision 62. Built on the same day, as "What
 the build does" at the end of this entry says.
 
-sapo gives PROVED for code that panics. The example of an enum for decision 62 showed it. Its method
+Sapo gives PROVED for code that panics. The example of an enum for decision 62 showed it. Its method
 gave `@enumFromInt(8)` for an `enum(u8)` whose names are 1 to 7. A native program panics there with
 `invalid enum value`, in Debug and in ReleaseSafe. The proof passed.
 
@@ -3905,7 +3905,7 @@ The cause is Zig's compiler. Two of its checks need help of the backend: a test 
 the names of an enum, and a test of an error against a set. Zig 0.16.0's C backend has neither test,
 so the compiler leaves both checks out and says nothing.
 
-A sweep then ran 38 functions in a native ReleaseSafe program and under sapo. They reach each panic
+A sweep then ran 38 functions in a native ReleaseSafe program and under Sapo. They reach each panic
 of `std.debug.FullPanic` but `noreturnReturned`. 34 gave the same result. 4 panicked and passed the
 proof:
 
@@ -3942,13 +3942,13 @@ The questions:
      and it cannot for an enum that `@Enum` makes or a generic type holds.
    - Fail each conversion that a proof reaches, unless the enum has a name for each number of its
      bits. It is simple, but correct code then fails, and 581 lines are too many for that.
-   - The text in the guide alone. sapo then keeps a verdict that can be false.
+   - The text in the guide alone. Sapo then keeps a verdict that can be false.
 2. The check of `@errorCast`. Proposed: the same IR gives the set of each call, by its line and
    column. The driver joins the numbers of the two compiles by the names of the errors. The
-   alternative fails each `@errorCast` that a proof reaches, with the message that sapo cannot check
+   alternative fails each `@errorCast` that a proof reaches, with the message that Sapo cannot check
    it, as inline assembly does.
 3. An enum or a call that the driver finds in the C and not in the IR. Proposed: the proof fails
-   there, at `invalid_enum_value` or `invalid_error_code`, with a message that sapo does not know the
+   there, at `invalid_enum_value` or `invalid_error_code`, with a message that Sapo does not know the
    legal values. The alternative is a note beside PROVED, which a user can miss.
 4. The order of the work. Proposed: this decision comes before question 2 of decision 62, because a
    false PROVED is worse than a missing proof.
@@ -3960,7 +3960,7 @@ What the build does:
 
 - The proposal named two checks. The IR showed a third with the same cause: the check of a corrupt
   value at a `switch` with an `else`, and at each `continue` to a labeled `switch`. The C keeps the
-  check of a `switch` with no `else`, or with `inline else`. sapo puts back all of them, as
+  check of a `switch` with no `else`, or with `inline else`. Sapo puts back all of them, as
   `corrupt_switch`.
 - `add_proofs` makes two objects of one root: the C, and LLVM IR for the same target. The driver
   takes the IR as `--ir=<file.ll>`, which it requires.
@@ -3969,20 +3969,20 @@ What the build does:
   held the other branch. It also failed each function that only the C held. So `sapo zig-lib` writes
   a Zig library of links, and one file of its own, `std/builtin.zig`. There the name
   `CompilerBackend.stage2_llvm`, which Zig's generated `builtin` reads, gives `.stage2_c`. The
-  alternatives were a module `builtin` of sapo's, which Zig refuses, and a failure at each branch
+  alternatives were a module `builtin` of Sapo's, which Zig refuses, and a failure at each branch
   on the backend, which fails correct proofs. `examples/backend.zig` holds the shapes.
 - `builtin.object_format` still differs, `.c` in one compile and `.elf` in the other, and no file of
   Zig's library decides it. A conversion in a branch that only `.c` takes has no check. No source
-  that sapo saw has such a branch.
+  that Sapo saw has such a branch.
 - The driver joins the two by place and by type, not by the text of a statement alone. The C also
   makes an enum of a number with no check in Zig: a read from a packed struct, and code under
-  `@setRuntimeSafety(false)`. The IR holds no check for them, so sapo writes none.
+  `@setRuntimeSafety(false)`. The IR holds no check for them, so Sapo writes none.
 - For question 3, the rule reads from the other side. A check of the IR that finds no statement in
   the C fails the proof at its place. A function of the C that the IR lacks fails as
   `missing_checks`. Each message starts with `sapo cannot`. The C backend also writes functions
   that no Zig source holds: one for each `@tagName`, and a wrapper for a `@call` with
   `.never_inline` or `.never_tail`. A wrapper only calls its function, so none of them fails.
-- An enum with a tag of more than 64 bits always fails so. No enum of the projects that sapo saw has
+- An enum with a tag of more than 64 bits always fails so. No enum of the projects that Sapo saw has
   one.
 - C keeps an error and a `u16` in one type. So a copy of a `u16` at the place of an `@errorCast` is
   checked as an error, and can fail with no fault. The alternative was to check the first copy
@@ -3994,7 +3994,7 @@ What showed that it holds:
   PROVED.
 - 61 shapes of code around these checks, as the operand of a call, a field, an optional, an inline
   function, a generic function and a loop. A native ReleaseSafe program ran each shape on all 256
-  values of a byte. sapo proved the values that return and failed the values that panic, for 60
+  values of a byte. Sapo proved the values that return and failed the values that panic, for 60
   shapes. The one left is the enum with a tag of 100 bits, which fails on each value.
 - Names of functions, enums and errors that are no identifiers, and names longer than the 100 bytes
   at which the C backend cuts them.
@@ -4006,10 +4006,10 @@ What showed that it holds:
 
 What it cost, on a machine with 4 CPUs: each of the two compiles takes 0.06 s to 0.25 s for three
 examples. A module of connect-zig that imports the codecs of stdx takes 4 s with an empty cache,
-against 2 s for the C. The first compile with a new version of sapo also reads Zig's library again,
+against 2 s for the C. The first compile with a new version of Sapo also reads Zig's library again,
 since its path is new.
 
-## 64. A change to CBMC in sapo's bundles (2026-12-22)
+## 64. A change to CBMC in Sapo's bundles (2026-12-22)
 
 **Ruled** on 2026-12-22: the owner took each proposed answer below.
 
@@ -4034,7 +4034,7 @@ A trial compared CBMC 6.11.0 with the same version and this change, on x86-64 Li
 - One of the 3 proofs has no fault. Each `sapo.assert` has a reach check that must fail (decision
   38), so CBMC writes a trace for a correct proof too.
 - The other 10 of the 13 gave the same verdict with both. Two of them, over `u32`, fail at a read of
-  memory that `@memset` did set. That was a fault of sapo with each solver, which decision 58 names
+  memory that `@memset` did set. That was a fault of Sapo with each solver, which decision 58 names
   and which is corrected.
 - The proof of decision 60 stopped in each of 5 runs before, and in none with the change.
 - CBMC ran alone on the C of 194 proofs of the examples, with 12 s for each. No check that both
@@ -4042,7 +4042,7 @@ A trial compared CBMC 6.11.0 with the same version and this change, on x86-64 Li
 
 The questions:
 
-1. What sapo does about it. Proposed, and ruled: each bundle holds CBMC 6.11.0 with this one
+1. What Sapo does about it. Proposed, and ruled: each bundle holds CBMC 6.11.0 with this one
    change. The alternatives:
    - Wait for a release of CBMC with the fix. It costs nothing, and no verdict is false. But the
      last three releases came 2 to 5 months apart, and the change is not merged.
@@ -4056,7 +4056,7 @@ The questions:
    checks CBMC's commit as today, then runs `git apply`, and stops when that fails. So the patch
    cannot stay by accident once a release has the change. Before it writes the archive, the script
    gives CBMC a short C file that stops 6.11.0, and requires its trace. The README of the
-   bundle names the patch. The alternative is a fork of CBMC, which sapo would have to keep.
+   bundle names the patch. The alternative is a fork of CBMC, which Sapo would have to keep.
 3. The name. Proposed, and ruled: `cbmc-6.11.0-sapo1-kissat-4.0.4-z3-5.5.0`, for the archive and
    the release. The alternative keeps the archive's name and changes the tag alone. Two different
    programs then have one name.
@@ -4090,7 +4090,7 @@ What it leaves out:
 of question 5. Question 4, a bound for each loop, stays out. Questions 1, 2 and 3 are built.
 
 The owner asked for the features that a parser of the Postgres wire protocol needs. A trial wrote
-proofs of one such parser with the sapo of today. It has three parts:
+proofs of one such parser with the Sapo of today. It has three parts:
 
 - The header of a message: a tag byte and a length word.
 - The startup packet: a length word, a code, and pairs of C strings up to an empty name.
@@ -4143,7 +4143,7 @@ The questions:
    instances in one proof stops the run, as it does for a stub. The alternative is
    `sapo.instance(function, .{ u8 })`, which names the types. For a function that takes another
    function at compile time, the proof must then repeat each such argument.
-3. The searches of `std`. Proposed, and ruled: sapo holds a contract of `std.mem.findScalarPos` for bytes, and
+3. The searches of `std`. Proposed, and ruled: Sapo holds a contract of `std.mem.findScalarPos` for bytes, and
    its own examples check it. A proof then names `sapo.std_contracts.find_byte`. It needs question
    2. The trial did not check that contract, so the build must show first that CBMC can. The
    alternative is that each user writes the contract.
@@ -4151,7 +4151,7 @@ The questions:
    and the bound. Each other loop takes `.unwind`. The alternative, which the owner took, is
    to leave it out, since questions 1 and 2 remove the need in most proofs of the trial.
 5. The order. Proposed, and ruled: 1, 2, then 3, each in a commit of its own, with an example of a parser
-   of messages and C strings that sapo's repository holds.
+   of messages and C strings that Sapo's repository holds.
 
 What the build does for the copies:
 
@@ -4170,7 +4170,7 @@ What the build does for the copies:
 - An item has two forms. With an `if` around it, four copies into 130 bytes took 6 s, and 11 s when
   the function returned after the last item. With `.paths`, one copy took 19 s with the `if`, and 1 s
   with the return. So a proof with `.paths` takes the second form.
-- The largest limit is 4,096, as for a fill of sapo (decision 53).
+- The largest limit is 4,096, as for a fill of Sapo (decision 53).
 - On the unchanged code of the trial's scanner, one read of up to 5 bytes takes 12 s and 430 MiB. The
   proof that a split of 10 bytes changes no message takes 87 s and 2,240 MiB, at an `.unwind` of 5.
   Both ran out of memory before.
@@ -4226,14 +4226,14 @@ What it leaves out:
   length. The walk trusts the parse, and an invariant of one loop cannot state what the other loop
   saw. For 16 bytes, it takes 134 s today.
 - Packets of more than 2,048 bytes. A free array of 10,000 bytes passed 4 GiB in the trial. The
-  cause was sapo's own fill of the array, which wrote each element in a pass of its own. Decision 67
+  cause was Sapo's own fill of the array, which wrote each element in a pass of its own. Decision 67
   fills it in one step.
 - An invariant of a loop that holds a vector operation, such as the loop of `findScalarPos`. CBMC
   refuses it, since the operation is a loop over its lanes in the C. A trial unwound those loops first,
   with `goto-instrument`. The search was then PROVED for 64 bytes in 134 s, and had no result for 256
   bytes in 600 s. So it helps the contract little, and the check from a fixed start helps more.
 
-## 66. A second change to CBMC in sapo's bundles (2026-12-23)
+## 66. A second change to CBMC in Sapo's bundles (2026-12-23)
 
 **Ruled** on 2026-12-23. The owner took each proposed answer: the bundles hold this change too, under a
 new name, and they are built now.
@@ -4274,13 +4274,13 @@ proofs of two such functions:
 
 The questions:
 
-1. What sapo does about it. Proposed, and ruled: each bundle holds this change too, as decision 64 did for the
+1. What Sapo does about it. Proposed, and ruled: each bundle holds this change too, as decision 64 did for the
    first one. `tools/cbmc_9164.patch` holds it, and the script stops when it no longer applies. The
    alternatives:
    - Wait for a release of CBMC with the change. It costs nothing. Until then, a user gives each inner
      loop an invariant of its own, which passes today, or a stub of the function.
    - The driver drops the check of a write to a local of a called function, since such a write is
-     always allowed. This helps a user whose own `cbmc` is on PATH too. But sapo then overrules a
+     always allowed. This helps a user whose own `cbmc` is on PATH too. But Sapo then overrules a
      failed check of CBMC, and a mistake there hides a fault.
 2. The check of a bundle. Proposed, and ruled: `tools/bundle_check` gets the proof of correct code above. It
    fails under 6.11.0 in each run, so the bundle cannot lack the change by accident.
@@ -4312,7 +4312,7 @@ filled in one step, the report stays as it is, and the bound of 4,096 stays for 
 Decision 65 left one case out: a proof over a long free array passed 4 GiB. Postgres takes a
 startup packet of up to 10,000 bytes, and the longest that a proof of the trial held was 2,048.
 
-The cause is sapo's own fill (decision 53). `sapo.any_slice` writes each element of its storage in a
+The cause is Sapo's own fill (decision 53). `sapo.any_slice` writes each element of its storage in a
 pass of its own. CBMC keeps a version of the array for each write, so its memory grows with the
 square of the length. The code under proof has no part in this. These proofs read one byte of the
 slice, on x86-64 Linux:
@@ -4323,7 +4323,7 @@ slice, on x86-64 Linux:
 | 2,048 | 9.3 | 562 |
 | 4,096 | 29.5 | 1,873 |
 
-A trial changed the fill in sapo's C by hand, to one `__CPROVER_havoc_slice` over the storage. The
+A trial changed the fill in Sapo's C by hand, to one `__CPROVER_havoc_slice` over the storage. The
 same properties hold and fail:
 
 | proof over 4,096 free bytes | each byte | in one step |
@@ -4362,7 +4362,7 @@ What it leaves out:
   writeable, drops the followed undefined byte from it (decision 58), and copies an array with no
   value over it with `__CPROVER_array_replace`.
 - The trial used `__CPROVER_havoc_slice`. The trace then holds the values in a variable of CBMC's own,
-  whose name can change with a release. The array of the body has a name that sapo gives.
+  whose name can change with a release. The array of the body has a name that Sapo gives.
   `__CPROVER_array_copy` is no choice: it writes past the end of a shorter array.
 - `cbmc_trace.zig` splits the array into one value for each element, so the report and the replay read
   both kinds of fills the same way. A replay of an earlier version still runs.
@@ -4395,12 +4395,12 @@ Zig's C backend gives the exported function its C name, by `#define codec_memset
 declaration of `memset` with Zig's types. CBMC holds a declaration of `memset` with C's types, and
 stops. It does not matter whether the proof reaches a `@memset`.
 
-A trial changed those two lines by hand, to a name that sapo gives. The proof of a function that sets
+A trial changed those two lines by hand, to a name that Sapo gives. The proof of a function that sets
 a slice to 0 was then PROVED, in 0.6 s and 36 MiB.
 
 The questions:
 
-1. What sapo does about it. Proposed, and ruled: the driver gives the module's function a name of its own
+1. What Sapo does about it. Proposed, and ruled: the driver gives the module's function a name of its own
    in the C, so each `@memset` takes CBMC's model of `memset`. That model writes the byte to each place
    and nothing else, and it costs no loop. A proof can still call the module's function by its Zig name,
    and prove that it does the same. The alternatives:
@@ -4431,7 +4431,7 @@ What the build does:
 **Ruled** on 2026-12-23. The owner took each proposed answer: the driver writes the cast right, and the
 release v0.2.0 waits for it.
 
-sapo can say PROVED for wrong code when the code casts a vector of bools to an integer. A fast scan does
+Sapo can say PROVED for wrong code when the code casts a vector of bools to an integer. A fast scan does
 this often: it compares 16 bytes at once and takes the bits of the result with `@bitCast`.
 
 ```zig
@@ -4450,14 +4450,14 @@ On 2026-12-23, these verdicts were wrong:
 
 The same eight casts were built with LLVM, with Zig's own x86-64 backend and with the C backend. The
 first two gave the same values. The program from the C stopped at a bool with the value 8. So the fault is
-in Zig's C backend, and sapo reads its C. One web search found no report of it.
+in Zig's C backend, and Sapo reads its C. One web search found no report of it.
 
 A trial rewrote each such `memcpy` lane by lane. All eight proofs of the trial then had the right verdict,
 and the scan above was PROVED in 3.7 s.
 
 The questions:
 
-1. What sapo does about it. Proposed, and ruled: the driver writes the cast in the C as Zig defines it.
+1. What Sapo does about it. Proposed, and ruled: the driver writes the cast in the C as Zig defines it.
    Bit 0 of the integer is the first bit of lane 0. This is for a cast between an integer or a packed struct of up to
    128 bits and a vector whose items are bools or integers that fill no whole bytes. A cast of such a
    vector that the driver cannot write is NOT DECIDED, and names its line. The alternatives:
@@ -4497,7 +4497,7 @@ The report then holds `goto-instrument failed:` and no cause.
 A trial wrote each lane out as a statement of its own, in the function of the invariant alone. CBMC then
 took the loop. An operation in a function that the loop calls, such as `std.simd.firstTrue`, needed no
 change. The scan of the trial finds the first zero byte, 16 bytes a step, with an invariant about any
-one place. The same scan was also unrolled, with no invariant, as sapo does today:
+one place. The same scan was also unrolled, with no invariant, as Sapo does today:
 
 | Bytes | With an invariant | Unrolled |
 | --- | --- | --- |
@@ -4518,14 +4518,14 @@ one place. The same scan was also unrolled, with no invariant, as sapo does toda
 
 The questions:
 
-1. What sapo does. Proposed, and ruled: the driver writes the lanes out in a function whose loop has an invariant, and
+1. What Sapo does. Proposed, and ruled: the driver writes the lanes out in a function whose loop has an invariant, and
    in no other function. Decision 53 dropped this for every function, because a loop that is unrolled
    repeats the lanes in each pass. A loop with an invariant is read once. The alternatives:
    - No change, a text that names the line of the vector operation, and a guide that says to unroll the scan
      and give its contract to the parser. A scan then has a proof for up to about 2,048 bytes.
    - Unroll the loops over the lanes with `goto-instrument` first. In the trial of decision 65, that took
      134 s for 64 bytes.
-2. The option of CBMC. Proposed, and ruled: sapo passes it to a proof whose lanes it wrote out, and to no other proof.
+2. The option of CBMC. Proposed, and ruled: Sapo passes it to a proof whose lanes it wrote out, and to no other proof.
    The alternative is an option of a proof, which each such proof must then set.
 3. The example. Proposed, and ruled: a scan with `@bitCast` and `@ctz` in a parser of name and value strings, the shape
    of a fast parser of a wire protocol, once decision 70 is built. The alternative is a scan alone.

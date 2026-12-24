@@ -17,7 +17,7 @@ pub const Kind = enum {
     comptime_value,
     /// `anytype`: the parameter takes each type of the set's `.types`.
     any,
-    /// A type that names no `comptime` parameter: sapo reads it from `@typeInfo`.
+    /// A type that names no `comptime` parameter: Sapo reads it from `@typeInfo`.
     runtime,
     /// `T`, where `T` is the parameter `of`.
     value,

@@ -79,7 +79,7 @@ pub const Options = struct {
     coverage: bool = false,
     /// The cache of results, or null to keep none (decision 36).
     cache: ?*const cache.Cache = null,
-    /// The CBMC names of the loops of sapo's fills, each with its bound (decision 53).
+    /// The CBMC names of the loops of Sapo's fills, each with its bound (decision 53).
     fill_loops: []const []const u8 = &.{},
     /// Whether CBMC checks each path apart, with `--paths lifo` (decision 55).
     paths: bool = false,
@@ -174,10 +174,10 @@ pub const Step = struct {
 
 pub const Property = struct {
     id: []const u8,
-    /// The check: one of sapo's (decision 4), or the class CBMC gives its own checks, such as
+    /// The check: one of Sapo's (decision 4), or the class CBMC gives its own checks, such as
     /// `pointer_dereference` or `unwind`.
     check: []const u8,
-    /// The Zig column of one of sapo's checks, or 0.
+    /// The Zig column of one of Sapo's checks, or 0.
     column: u32,
     message: []const u8,
     path: []const u8,

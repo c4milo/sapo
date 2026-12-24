@@ -3,14 +3,14 @@
 //! `refusals.zig`.
 //!
 //! Each group of the arguments starts with `--group=<architecture>`. Module 0 of a group is the
-//! proof file, and `--sapo=<index>` names sapo's module. The build leaves out the import
-//! `sapo_refusals` of sapo's module, since the step writes it, and each compile gives sapo a file
+//! proof file, and `--sapo=<index>` names Sapo's module. The build leaves out the import
+//! `sapo_refusals` of Sapo's module, since the step writes it, and each compile gives Sapo a file
 //! with no refusal in its place.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-/// The import of sapo's module that holds the refusals, which no compile of the step reads.
+/// The import of Sapo's module that holds the refusals, which no compile of the step reads.
 pub const refusals_import = "sapo_refusals";
 
 /// The most modules of one group.
@@ -75,7 +75,7 @@ fn parse_member(arena: Allocator, group: *Group, argument: []const u8) ParseErro
     group.sapo = try index_of(value_of(argument, "--sapo=").?);
 }
 
-/// Refuses a group with no module, with no sapo, or with an import of a module that it does not
+/// Refuses a group with no module, with no Sapo, or with an import of a module that it does not
 /// give.
 pub fn check(group: Group) ParseError!void {
     const count = group.roots.items.len;
@@ -101,7 +101,7 @@ pub const Compile = struct {
     zig_lib: []const u8,
     cache: []const u8,
     global_cache: []const u8,
-    /// The file that each compile gives sapo as `sapo_refusals`.
+    /// The file that each compile gives Sapo as `sapo_refusals`.
     no_refusals: []const u8,
     /// The root of the compile, which imports `sapo` and `proofs`.
     root: []const u8,

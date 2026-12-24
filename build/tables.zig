@@ -1,4 +1,4 @@
-//! The steps of sapo's build that write the tables of the automatic sets, which sapo's module
+//! The steps of Sapo's build that write the tables of the automatic sets, which Sapo's module
 //! imports: the shapes of the generic functions (decision 34) and the instances that Zig refuses
 //! (decision 35). Each step is one run of the driver, which each proof build of a build shares.
 
@@ -56,9 +56,9 @@ fn place_of(b: *std.Build, modules: *std.ArrayList(*std.Build.Module), module: *
     return modules.items.len - 1;
 }
 
-/// The name of the import of sapo's module that holds the shapes of the generic functions.
+/// The name of the import of Sapo's module that holds the shapes of the generic functions.
 pub const shapes_import = "sapo_shapes";
-/// The name of the import of sapo's module that holds the instances that Zig refuses.
+/// The name of the import of Sapo's module that holds the instances that Zig refuses.
 pub const refusals_import = "sapo_refusals";
 
 /// The module of the file that `sapo shapes` writes: the parameters of each generic function of
@@ -147,7 +147,7 @@ const TableCopy = struct {
     }
 };
 
-/// A step of sapo's own tests: two tables with the same bytes at two paths get one copy, and a
+/// A step of Sapo's own tests: two tables with the same bytes at two paths get one copy, and a
 /// table with other bytes gets another (decision 36).
 pub fn add_copy_check(b: *std.Build) *std.Build.Step {
     const text = "pub const table = 1;\n";

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install_zig.sh: install the Zig release sapo builds with, checked against a pinned SHA-256, on
+# install_zig.sh: install the Zig release Sapo builds with, checked against a pinned SHA-256, on
 # the runners of the bundle workflow (decision 23): Linux on x86-64 and aarch64, macOS on arm64.
 # It prints the directory to add to PATH. It is a copy of stdx's tools/install_zig.sh.
 #

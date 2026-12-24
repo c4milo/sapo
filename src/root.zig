@@ -1,5 +1,5 @@
 //! The root of a proof build: the build compiles it to C with the module `proofs`, the user's
-//! proof file, and the module `sapo`. It installs sapo's panic handler, exports each proof as
+//! proof file, and the module `sapo`. It installs Sapo's panic handler, exports each proof as
 //! `sapo_<proof>`, and exports the manifest and the architecture that the driver reads. The build
 //! compiles it to LLVM IR too, for the safety checks that the C leaves out (decision 63).
 
@@ -9,7 +9,7 @@ const proofs = @import("proofs");
 
 pub const panic = sapo.panic;
 
-/// Tells sapo that this build is a proof build, so that `sapo.any` asks CBMC for its values.
+/// Tells Sapo that this build is a proof build, so that `sapo.any` asks CBMC for its values.
 pub const sapo_proof_root = true;
 
 const manifest_text = sapo.manifest(proofs);

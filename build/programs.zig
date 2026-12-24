@@ -1,6 +1,6 @@
-//! Where sapo's build takes the programs of the proofs from (decisions 23 and 60): CBMC,
+//! Where Sapo's build takes the programs of the proofs from (decisions 23 and 60): CBMC,
 //! Kissat and Z3 from the proofs' options, else from PATH, else from the bundle of the host, which
-//! sapo's build.zig.zon pins.
+//! Sapo's build.zig.zon pins.
 
 const std = @import("std");
 
@@ -38,7 +38,7 @@ fn solver_source(solver: ?[]const u8, cbmc: Source) Source {
 pub const Named = struct { cbmc: ?[]const u8, kissat: ?[]const u8, z3: ?[]const u8 };
 
 /// Gives the driver the CBMC, the Kissat and the Z3 that the proofs run (decision 23). `owner` is
-/// sapo's own build, whose build.zig.zon names the bundles. The driver finds goto-cc and
+/// Sapo's own build, whose build.zig.zon names the bundles. The driver finds goto-cc and
 /// goto-instrument beside cbmc.
 pub fn add(b: *std.Build, owner: *std.Build, run: *std.Build.Step.Run, named: Named) void {
     const host = b.graph.host.result;

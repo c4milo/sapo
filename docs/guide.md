@@ -1,6 +1,6 @@
-# sapo guide
+# Sapo guide
 
-This guide holds each feature of sapo in detail, and the reference of its library and its options.
+This guide holds each feature of Sapo in detail, and the reference of its library and its options.
 The [README](../README.md) holds a first proof, the install, and what a proof does not cover.
 
 - [Patterns of proofs](#patterns-of-proofs)
@@ -134,21 +134,21 @@ The report names each check that fails:
   `corrupt_switch`, `invalid_enum_value`, `for_len_mismatch`, `copy_len_mismatch`,
   `memcpy_alias`, `noreturn_returned`, and `panic` for a call of `@panic`.
 - `invalid_enum_value`, `corrupt_switch` and `invalid_error_code` are checks that Zig's C leaves out
-  in part, and sapo puts them back. `missing_checks` is a function whose checks sapo cannot read.
+  in part, and Sapo puts them back. `missing_checks` is a function whose checks Sapo cannot read.
   See [Values with no name](#values-with-no-name).
 - `assert` is a failed `std.debug.assert` or `sapo.assert`, and `cover` is a `sapo.cover`.
 - `undefined` is a read of a byte that `undefined` wrote, in a proof that sets `.undefined_reads`.
   See [Reads of undefined memory](#reads-of-undefined-memory).
 - `unwind` is a loop that can run more passes than `.unwind` allows, or a copy of more items than
   `.copy_len_max` allows. See [Copies of a free length](#copies-of-a-free-length).
-- `assembly` is inline assembly that sapo cannot model.
-- `bit_cast` is a `@bitCast` of a vector that sapo cannot write. It is never a failure: the proof that
+- `assembly` is inline assembly that Sapo cannot model.
+- `bit_cast` is a `@bitCast` of a vector that Sapo cannot write. It is never a failure: the proof that
   reaches it is NOT DECIDED. See [Bit casts of vectors](#bit-casts-of-vectors).
 - `no-body` is a call of a function with no body in the C, such as an `extern` function with no
   stub. See [Stubs of extern functions](#stubs-of-extern-functions).
 - `leak` is memory of `sapo.allocator` that the proof did not free. The report puts it at the
   line of the proof. It puts each other check that fails inside `sapo.allocator`, such as a
-  double free, at the innermost call outside sapo and Zig's standard library. Each input `bool`
+  double free, at the innermost call outside Sapo and Zig's standard library. Each input `bool`
   of the allocator is at that line too, and it is `TRUE` where the allocation fails.
 - `requires`, `ensures`, `modifies`, `decreases` and `contract` come from a contract.
 - `loop_invariant` and `loop_decreases` come from a loop invariant, and `type_invariant` from the
@@ -177,7 +177,7 @@ the proof file. A plain `zig test` cannot find the module `sapo`, so run the tes
 options of `add_proofs`, and runs the tests of the proof file for the host in Debug. The failure
 then happens again with Zig's own panic, where a debugger can stop at it.
 
-sapo writes the call for a proof in `pub const proofs` as `proofs.proof_<name>`. A proof with
+Sapo writes the call for a proof in `pub const proofs` as `proofs.proof_<name>`. A proof with
 stubs prints no replay, since a native test cannot replace a function. A failed check of CBMC's
 own, such as a pointer check, prints no replay either, since the native code does not hold that
 check.
@@ -268,7 +268,7 @@ examples/composite.zig:42:16: note: [assert] a put of up to size_max bytes runs
   `error.Full`. A payload of no bits, as of `?void`, shows as `{}`.
 - An array or a slice of `u8` gives its bytes as a string literal. A byte that is not printable
   ASCII shows as an escape, as Zig writes it: `"h\n"`, `"\x80"`.
-- A slice of `sapo.any_slice`, or of the other slice functions of sapo, gives its elements up to
+- A slice of `sapo.any_slice`, or of the other slice functions of Sapo, gives its elements up to
   its length alone. The proof reads no element past the length. The slip of `lookup` shows a key
   of one byte:
 
@@ -312,7 +312,7 @@ pub const proofs = struct {
 
 Then give that file to `add_proofs` as `.root_source_file`. When a file declares `proofs`, the
 proofs are the functions of that struct, and the `proof_` functions of the file are not. A normal
-build and `zig test` of the file do not need sapo, since Zig does not compile `proofs` there. The
+build and `zig test` of the file do not need Sapo, since Zig does not compile `proofs` there. The
 file becomes the root of a module, so it cannot import a file above its own directory. The root
 file of a module can always hold `proofs`.
 
@@ -499,7 +499,7 @@ examples/automatic_slices_headers.zig:21:24: error: [index_out_of_bounds] index 
 
 ## Types that state their values
 
-A struct, an enum or a union can tell sapo how to make its values, as Kani's `Arbitrary` and
+A struct, an enum or a union can tell Sapo how to make its values, as Kani's `Arbitrary` and
 `Invariant` traits do. It declares one or two public functions:
 
 - `pub fn sapo_invariant(value: T) bool` states the rule that each value of the type keeps. It
@@ -544,7 +544,7 @@ pub const Reader = struct {
 };
 ```
 
-- Each function is `pub`, since Zig gives sapo no private declaration of another file. A
+- Each function is `pub`, since Zig gives Sapo no private declaration of another file. A
   function of another type is a compile error.
 - A value inside another value keeps its rule, since `sapo.any` of a struct takes each field from
   `sapo.any` of the type of the field.
@@ -680,7 +680,7 @@ The report names each instance by its types:
 
 ```text
 sapo: automatic_is_even_i16: skipped, since Zig refuses it: examples/generic_items.zig:20:12: error: remainder division with 'i16' and 'comptime_int': signed integers and floats must use @rem or @mod
-sapo: automatic_midpoint: skipped, since sapo reads no shape of argument 2
+sapo: automatic_midpoint: skipped, since Sapo reads no shape of argument 2
 sapo: automatic_last_u8: FAILED in 0.46 s, 52 checks, 42 MiB
 examples/generic_items.zig:8:28: error: [integer_overflow] integer overflow
     input []u8 = "" at argument 2 of last(u8)
@@ -848,7 +848,7 @@ pub const proof_length_counts_each_byte_options: sapo.Options = .{ .unwind = 6 }
 ## Floats
 
 Zig's C backend calls a function of compiler-rt for each conversion between an integer and a float,
-and for each cast between two float types. CBMC has no body for them, so sapo gives each one the C
+and for each cast between two float types. CBMC has no body for them, so Sapo gives each one the C
 cast as its body (decision 42). CBMC computes the cast as IEEE 754 does, so a proof gets the value
 that Zig gives. The example finds a factor that is too large
 ([`examples/floats.zig`](../examples/floats.zig)):
@@ -879,10 +879,10 @@ examples/floats.zig:14:12: error: [float_to_int_out_of_bounds] integer part of f
   to a `u8` gave 0 natively and 255 in the C, with no panic. So compare a float with its range
   before the conversion, as `!(percent >= 0)` does.
 - CBMC models `@sqrt`, `@floor`, `@ceil`, `@trunc`, `@round`, `@abs`, `@min`, `@max` and
-  `@mulAdd` exactly. sapo gives `@rem` an exact body, as
+  `@mulAdd` exactly. Sapo gives `@rem` an exact body, as
   [The remainder of a float](#the-remainder-of-a-float) says.
 - CBMC models `@sin`, `@cos`, `@exp`, `@exp2`, `@log`, `@log2` and `@log10` by bounds: each gives
-  any value between two bounds. sapo gives `@tan` bounds too: NaN for NaN and the infinities, 0
+  any value between two bounds. Sapo gives `@tan` bounds too: NaN for NaN and the infinities, 0
   for 0, and a finite value for each other input. So a check that needs the value of one of these
   can fail on correct code: a proof that `@exp(0)` is 1 fails. Run the replay test of such a
   failure. It runs the code natively, and shows whether the failure is real.
@@ -896,7 +896,7 @@ examples/floats.zig:14:12: error: [float_to_int_out_of_bounds] integer part of f
 ### The remainder of a float
 
 `@rem` of a float calls `fmodf`, `fmod`, `fmodq` or `__fmodh`. CBMC 6.11.0's own `fmod` gives 0 for
-7 and 3, and CBMC has no body for `fmodq` and `__fmodh`. So sapo gives each one a body that computes
+7 and 3, and CBMC has no body for `fmodq` and `__fmodh`. So Sapo gives each one a body that computes
 the remainder exactly, as IEEE 754 states (decision 45). The example wraps an angle into degrees
 ([`examples/remainder.zig`](../examples/remainder.zig)):
 
@@ -938,7 +938,7 @@ examples/remainder.zig:26:16: note: [assert] the wrapped angle is less than 360
 
 ## Vectors
 
-sapo's fills of an input run in full, whatever `.unwind` says: `any_slice`,
+Sapo's fills of an input run in full, whatever `.unwind` says: `any_slice`,
 `any_sentinel_slice`, `any_new_slice`, `any_new_sentinel_slice`, and `any` of an array or a vector
 (decisions 53 and 67). So `.unwind` bounds the loops of the code under proof alone. Zig's C backend writes
 each operation on a `@Vector` as a loop over its lanes, so a proof that reaches one sets `.unwind`
@@ -1007,22 +1007,22 @@ A fast scan compares many bytes at once, and `@bitCast` gives it a bit for each 
     }
 ```
 
-Bit `i` of `equal` is lane `i`. Zig 0.16's C backend gets this cast wrong, and sapo reads its C. So sapo
+Bit `i` of `equal` is lane `i`. Zig 0.16's C backend gets this cast wrong, and Sapo reads its C. So Sapo
 writes the cast as Zig defines it. Before that, a proof could pass for wrong code: `equal <= 1` was
 PROVED.
 
-- sapo writes a cast between a vector of bools, or of integers such as `u4` and `u24`, and one of
+- Sapo writes a cast between a vector of bools, or of integers such as `u4` and `u24`, and one of
   these: an integer or a packed struct of up to 128 bits, an array of bytes, or another vector.
 - It does not write a cast to or from another type, such as a float. A proof that reaches one is NOT
   DECIDED:
 
   ```text
   sapo: proof_a_cast_to_a_float_is_not_decided: NOT DECIDED in 0.45 s, 12 checks, 36 MiB
-  examples/bit_cast.zig:95: error: [bit_cast] sapo cannot write this @bitCast of a vector, which Zig's C gets wrong (not decided)
+  examples/bit_cast.zig:95: error: [bit_cast] Sapo cannot write this @bitCast of a vector, which Zig's C gets wrong (not decided)
   ```
 
 - Cast the vector, and not a pointer to it. Zig gives a `@Vector(16, bool)` 2 bytes of memory, and its C
-  gives it 16. So a read of a vector of bools through a `*const u16` is wrong in a proof, and sapo does
+  gives it 16. So a read of a vector of bools through a `*const u16` is wrong in a proof, and Sapo does
   not see it.
 
 ### Vectors in a loop with an invariant
@@ -1288,7 +1288,7 @@ pub const proof_search_with_midpoint_contract_options: sapo.Options = .{
 - A proof calls the contract's `check` once. A second call fails as `[contract]`.
 - A contract can state a recursive function, as [Recursive functions](#recursive-functions)
   shows.
-- The clauses run in Zig and must not write memory. sapo does not check that.
+- The clauses run in Zig and must not write memory. Sapo does not check that.
 - An automatic set can check a contract too, as [Contracts in a set](#contracts-in-a-set) shows.
 
 ### Contracts by path
@@ -1343,12 +1343,12 @@ pub const proof_payload_is_in_the_bytes_options: sapo.Options = .{
 
 - A `comptime` parameter is no parameter of the contract. The types of `ensures` choose the instance,
   here the one for `u16`.
-- The Zig types must be those of the function. sapo stops the run with exit status 2 when they
+- The Zig types must be those of the function. Sapo stops the run with exit status 2 when they
   differ, and names the first type that does. A contract for a `u3` would check 8 of the 256 values
   that a `u8` takes, and its stub would stand for each one.
 - Some proof of the file must call the function, or the C does not hold it. The proof that uses the
   stub does.
-- When the file calls two instances with the same types, sapo stops the run. The contract would
+- When the file calls two instances with the same types, Sapo stops the run. The contract would
   check one of them, and the stub could replace the other.
 - A failure in a proof that checks such a contract prints no replay, since a test cannot call the
   function.
@@ -1436,7 +1436,7 @@ pub fn proof_string_ends_at_its_first_zero() void {
 pub const proof_string_ends_at_its_first_zero_options: sapo.Options = .{ .stubs = &.{find_byte.stub} };
 ```
 
-- The check covers the slices that its proof gives, and sapo does not compare them with the slices of
+- The check covers the slices that its proof gives, and Sapo does not compare them with the slices of
   the stub's calls. This is so for each contract. In the example, one check takes each slice of up to 40
   bytes with each start, in 86 s and 2,200 MiB. The other takes up to 256 bytes from the start of
   the slice, in 30 s and 1,500 MiB.
@@ -1622,7 +1622,7 @@ examples/automatic_contracts_buffers.zig:17: error: [ensures] the result meets t
 ```
 
 - `.contracts` takes each contract as `<contract>.checked`, as the option `.contract` of a proof
-  takes it. The contracts stay in the proof file, so the module needs no sapo.
+  takes it. The contracts stay in the proof file, so the module needs no Sapo.
 - A `requires` that no input of the set meets makes the proof fail as `VACUOUS`. The proof assumes
   `requires` before the reach check of its call. A `.slice_len_max` that is too small for a
   `requires` does this. A header is 8 bytes, and the set gives slices of 4 bytes at most:
@@ -1688,19 +1688,19 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
   nor false.
 - `.modifies` names each slice or pointer whose memory the loop writes. The loop may write only
   its own locals and that memory. Each other write fails as `[modifies]`.
-- `holds` may write only its own locals. sapo checks its C, and stops with exit status 2 when it
+- `holds` may write only its own locals. Sapo checks its C, and stops with exit status 2 when it
   writes other memory.
 - `.decreases` names a function that shows that the loop ends. The next section tells how.
 - A loop inside a loop with an invariant needs an invariant of its own. A vector operation needs none
   ([Vectors in a loop with an invariant](#vectors-in-a-loop-with-an-invariant)).
 - A function that the loop calls can hold a loop with no invariant, which `.unwind` bounds. The CBMC
-  that sapo's build fetches proves such a loop (decision 66). A `cbmc` 6.11.0 of your own on PATH fails
+  that Sapo's build fetches proves such a loop (decision 66). A `cbmc` 6.11.0 of your own on PATH fails
   each write to a local of the inner loop as `[modifies]`, although the code is correct. With it, give
   the inner loop an invariant too, or give the proof a stub of the function.
 
 A failed invariant prints `[loop_invariant]` at the line of the loop. A proof with loop invariants or a
 contract starts at 10 object bits, because CBMC's checks of `modifies` cost about twice as much
-with each bit. sapo runs it again at 12 and 16 bits when it needs more objects
+with each bit. Sapo runs it again at 12 and 16 bits when it needs more objects
 ([Object bits](#object-bits)).
 
 ### Loop invariants by path
@@ -1779,7 +1779,7 @@ pub const proof_count_grid_ends_options: sapo.Options = .{ .loop_invariants = &.
 - The function takes the values of `holds`, in the same order and of the same types.
 - It gives an unsigned integer, or a tuple of 1 to 8 unsigned integers. CBMC compares two tuples
   by their first fields, and by the next fields when those are equal.
-- sapo refuses a signed value at compile time. CBMC checks only that the value falls, and a signed
+- Sapo refuses a signed value at compile time. CBMC checks only that the value falls, and a signed
   value can fall forever. An unsigned value cannot fall below 0, so the loop ends.
 - The function may write only its own locals, as `holds` may.
 - A pass that does not lower the value fails as `[loop_decreases]` at the line of the loop. With
@@ -1891,7 +1891,7 @@ assertion, a slice of 256 items took 63 s.
 
 A proof passes when no input makes one of its checks fail. It also passes when no input reaches
 its checks, and then it proves nothing: it is vacuous. An assume that no input meets makes a
-vacuous proof. So sapo puts a reach check before each `sapo.assert`, and before the call of each
+vacuous proof. So Sapo puts a reach check before each `sapo.assert`, and before the call of each
 automatic proof. A proof that holds a reach check that no input reaches fails as `VACUOUS`.
 
 In this proof the last assume is a slip ([`examples/vacuous.zig`](../examples/vacuous.zig)):
@@ -1932,7 +1932,7 @@ examples/vacuous_levels.zig:19: error: [reach] no input reaches the call of rais
 - A proof that a check fails, or that CBMC did not decide, writes no reach line.
 - The count of checks leaves out the reach checks. The report writes no trace of a reach check.
 - An assert of the constant false takes no reach check: `sapo.assert(false, "...")` states that
-  no input reaches it, as Zig's `unreachable` does. The asserts of sapo's own code take none
+  no input reaches it, as Zig's `unreachable` does. The asserts of Sapo's own code take none
   either.
 - A stub jumps over the body of the function that it replaces. So no reach check in that body
   counts, in the proof that holds the stub.
@@ -2021,7 +2021,7 @@ examples/coverage.zig:14: note: [coverage] no input reaches this line
 - After the result line of each proof, the report gives one line for each file, and then a note
   for each line that no input reaches. A note never fails a run. Coverage changes no verdict and
   no exit status.
-- The report gives each `.zig` file outside Zig's standard library and outside sapo.
+- The report gives each `.zig` file outside Zig's standard library and outside Sapo.
 - A line is reached when an input reaches it, with each check before it holding. A line after a
   check that fails for each input is not reached, and neither is a line past a loop's `.unwind`.
 - A line that holds no code, such as a comment, is not counted. Neither is a line that holds only
@@ -2033,7 +2033,7 @@ examples/coverage.zig:14: note: [coverage] no input reaches this line
   `zig-out/coverage/codec_proofs.x86_64.lcov`. It holds one record for each proof and each file,
   with the proof's name as the test name.
 
-sapo runs CBMC a second time on each proof, in CBMC's mode of coverage, `--cover location`. On
+Sapo runs CBMC a second time on each proof, in CBMC's mode of coverage, `--cover location`. On
 seven proofs of `examples/`, the second run took about the time of the first
 ([decision 30](decisions.md#30-line-coverage-of-a-proof-2026-12-18)).
 
@@ -2082,7 +2082,7 @@ jobs:
 
 ## The cache of results
 
-sapo keeps the result of each run of CBMC in the project's Zig cache, in
+Sapo keeps the result of each run of CBMC in the project's Zig cache, in
 `.zig-cache/sapo/results/`. A later build gives a proof the result that the cache holds, and does
 not run CBMC again. The result serves while the C of the proof file and CBMC's arguments for the
 proof do not change. The report marks each line that the cache gave:
@@ -2117,7 +2117,7 @@ bits holds 1024 objects. A proof with no contract and no loop invariants takes 1
 objects. A proof with a contract or loop invariants starts at 10 bits, because CBMC's checks of
 `modifies` hold arrays of 2^bits elements, and each bit costs about twice the time and memory.
 
-When CBMC stops with "too many addressed objects", sapo runs the proof again at 12 bits, then at
+When CBMC stops with "too many addressed objects", Sapo runs the proof again at 12 bits, then at
 16. The table of `examples/object_bits.zig` points at 1100 constants, each an object of its own:
 
 ```zig
@@ -2147,7 +2147,7 @@ sapo: proof_cell_contract_at_12_bits: PROVED in 7.26 s, 14 checks, 84 MiB
 - The run at 10 bits took 5 s. Set `.object_bits = 12`, as the mark names, and the proof runs
   once.
 - A proof's `.object_bits`, the `.object_bits` of `add_proofs` and `--object-bits` set the bits of
-  each run, and sapo runs the proof once.
+  each run, and Sapo runs the proof once.
 - The runs share the proof's time limit. Each run keeps the proof's memory limit.
 - The cache keeps a run that ran out of objects. A later build reads it, and goes on to the run
   at the next bits.
@@ -2201,19 +2201,19 @@ fn kind_of(byte: u8) ?Kind {
 }
 ```
 
-A `@ptrCast` or a `@bitCast` that makes an enum of any byte takes no check in Zig, and none in sapo.
+A `@ptrCast` or a `@bitCast` that makes an enum of any byte takes no check in Zig, and none in Sapo.
 The check comes at the first `@tagName` or `switch` that reads the value.
 
 Zig 0.16.0's C backend leaves out most of these checks, so the C alone would give PROVED for code
 that panics. The build compiles each proof file a second time, to LLVM IR, where Zig writes each
-check. sapo puts them in the C (decision 63).
+check. Sapo puts them in the C (decision 63).
 
 Both compiles hold the same code. `builtin.zig_backend` is `.stage2_c` in each one, so a proof takes
 the branch of Zig's C backend, as `examples/backend.zig` shows. Only `builtin.object_format`
-differs: it is `.c` in the C alone. sapo misses these checks in a branch that only that format
+differs: it is `.c` in the C alone. Sapo misses these checks in a branch that only that format
 takes.
 
-When sapo cannot put a check in the C, the proof fails, and the message starts with `sapo cannot`.
+When Sapo cannot put a check in the C, the proof fails, and the message starts with `sapo cannot`.
 Two cases are known:
 
 - An enum whose tag has more than 64 bits fails at each of these places.
@@ -2237,7 +2237,7 @@ bytes of a message that arrives in pieces:
 ```
 
 An input decides how many bytes `feed` copies. CBMC copies them through a new array of that length,
-which can take more memory than the limit. With `.copy_len_max`, sapo copies up to that many items,
+which can take more memory than the limit. With `.copy_len_max`, Sapo copies up to that many items,
 one by one:
 
 ```zig
@@ -2278,7 +2278,7 @@ comptime {
 }
 ```
 
-A program then runs `fill` for each `@memset`. A proof does not: sapo gives `fill` a name of its own in
+A program then runs `fill` for each `@memset`. A proof does not: Sapo gives `fill` a name of its own in
 the C, and each `@memset` takes CBMC's model. The model sets each byte and nothing else, and it has no
 loop that `.unwind` must bound. So prove that the function does the same, for each length up to a limit:
 
@@ -2297,7 +2297,7 @@ pub fn proof_fill_is_a_memset() void {
 ## Reads of undefined memory
 
 In Debug, Zig writes the byte 0xaa into memory that a program sets to `undefined`. A read of that
-memory gives a value, and no safety check of Zig fails. With `.undefined_reads = true`, sapo fails
+memory gives a value, and no safety check of Zig fails. With `.undefined_reads = true`, Sapo fails
 the proof at the read. The parser of `examples/undefined.zig` holds such a slip:
 
 ```zig
@@ -2338,7 +2338,7 @@ examples/undefined.zig:36:40: note: [undefined] a read of undefined memory
     in proof_header_slip_reads_undefined at examples/undefined.zig:43
 ```
 
-A copy of an undefined byte is no failure, and a later read of the copy is one. sapo follows the
+A copy of an undefined byte is no failure, and a later read of the copy is one. Sapo follows the
 byte through an assignment, `@memcpy`, `@memmove`, a return and an argument. A store over the byte
 gives it a value. Memory from an allocator counts too: a read of an element that the code did not
 write fails.
@@ -2409,7 +2409,7 @@ zig build verify -- midpoint
 A project's build gives its modules a target and a mode, as `b.standardTargetOptions` and
 `b.standardOptimizeOption` give them. Pass such a module in `.imports` as it is. The proofs build
 it, and each module that it imports, for the architecture of `.architecture`, in Debug. The replay
-tests build it for the host, in Debug. sapo leaves out the module's own target and mode, so its
+tests build it for the host, in Debug. Sapo leaves out the module's own target and mode, so its
 `builtin` gives the target and the mode that CBMC models.
 
 `examples/module_target.zig` imports a module that the build makes for 32-bit x86 Linux, in
@@ -2431,10 +2431,10 @@ pub fn proof_module_builds_in_debug() void {
   differ.
 - The proofs build each module from a copy with no target and no mode. The copy keeps each other
   setting of the module, such as its C sources and `single_threaded`.
-- sapo's own module stays as it is. A module of the project may import `sapo`, for
+- Sapo's own module stays as it is. A module of the project may import `sapo`, for
   `pub const proofs`.
 - The copies hold the imports that each module has when `add_proofs` or `add_replays` runs. Add
-  each import to a module before you pass the module to sapo.
+  each import to a module before you pass the module to Sapo.
 
 A failure in a module that an import imports prints at the line of that module, as a failure in
 the import does. `add_proofs` gives the driver the root file of each module of the graph, so the
@@ -2501,7 +2501,7 @@ the type that holds it.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `.unwind` | none: CBMC unrolls each loop until it ends | The most passes of each loop of the code under proof. A loop that can run more fails at `[unwind]`. sapo's fills run in full (see [Vectors](#vectors)). |
+| `.unwind` | none: CBMC unrolls each loop until it ends | The most passes of each loop of the code under proof. A loop that can run more fails at `[unwind]`. Sapo's fills run in full (see [Vectors](#vectors)). |
 | `.should_fail` | `false` | The proof must fail. It then prints `note` in place of `error`. |
 | `.reach_checks` | `true` | Whether a `sapo.assert` that no input reaches makes the proof fail as `VACUOUS`. |
 | `.paths` | `false` | Whether CBMC checks each path apart, with `--paths lifo`. See [Text that a writer formats](#text-that-a-writer-formats). |
@@ -2544,13 +2544,13 @@ the type that holds it.
 
 - A loop runs at most `.unwind` passes, and a proof with a longer loop fails at that loop. With no
   `.unwind`, CBMC unrolls each loop until it ends, and a loop whose count depends on an input does
-  not end. A loop invariant removes the bound of its loop. sapo's fills of an input run up to 4,096
+  not end. A loop invariant removes the bound of its loop. Sapo's fills of an input run up to 4,096
   passes, whatever `.unwind` says (decision 53). A fill of integers of 8, 16, 32 or 64 bits has no
   passes (see [Long inputs](#long-inputs)).
-- sapo stops CBMC after 600 s on one proof by default, and reports NOT DECIDED.
+- Sapo stops CBMC after 600 s on one proof by default, and reports NOT DECIDED.
   `.timeout_seconds` of `add_proofs` sets another limit.
-- By default, a run of CBMC holds at most 4096 MiB. The runs of all of sapo's builds of one user
-  hold at most half of the machine's memory, in slots of 1 GiB that they share. sapo stops a run
+- By default, a run of CBMC holds at most 4096 MiB. The runs of all of Sapo's builds of one user
+  hold at most half of the machine's memory, in slots of 1 GiB that they share. Sapo stops a run
   past its limit and reports NOT DECIDED. Each result line ends with the proof's peak, so set
   `.memory_mib` from it. A proof whose formula does not fit can fit with `.paths`.
 - A proof file holds any count of proofs. Its compile takes longer for each proof: a file of 550
@@ -2582,7 +2582,7 @@ each index a choice among all the bytes. On a slow proof, try each [solver](#sol
 `.solver` of a proof's options, or of `add_proofs`, chooses the program that decides the proof.
 One solver can be much faster than another on one proof:
 
-- `.minisat`, the default, is the fastest on most of sapo's examples.
+- `.minisat`, the default, is the fastest on most of Sapo's examples.
 - `.cadical` and `.kissat` are SAT solvers too. They can be faster on a proof that takes MiniSat
   minutes.
 - `.z3` is an SMT solver. The others read each product as single bits, and Z3 reads it as a product.
@@ -2611,7 +2611,7 @@ pub const proof_polynomial_has_its_value_options: sapo.Options = .{ .solver = .z
 
 MiniSat, CaDiCaL and Kissat had no result for this proof in 30 s, and Z3 takes 0.6 s.
 
-Z3 is no better choice for each proof. On sapo's examples it took 1.7 times MiniSat's time, and it
+Z3 is no better choice for each proof. On Sapo's examples it took 1.7 times MiniSat's time, and it
 had no result in 20 s for 6 proofs of 107. `value * percent / 100 <= value` took MiniSat 2 s, and Z3
 had no result in 30 s. No solver of the four had a result in 30 s for a proof that a quotient times
 the divisor plus the remainder gives the value back.

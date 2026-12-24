@@ -86,7 +86,7 @@ pub const exported_bytes = manifest_bytes.exported_bytes;
 
 /// The proofs that the manifest in `c_text` lists, in the order the proof file declares them. The C
 /// defines no array of no bytes, so a file with no proof has no manifest. Its architecture then
-/// tells it from a C that sapo's proof root did not make (decision 62).
+/// tells it from a C that Sapo's proof root did not make (decision 62).
 pub fn parse(arena: Allocator, c_text: []const u8) Error![]Proof {
     const text = exported_bytes(arena, c_text, "sapo_manifest") catch |failure| {
         if (failure != error.ManifestMissing) return failure;

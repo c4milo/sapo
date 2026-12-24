@@ -1,4 +1,4 @@
-//! A parser of messages and C strings, proved with the contract that sapo holds of the search for
+//! A parser of messages and C strings, proved with the contract that Sapo holds of the search for
 //! a byte (decision 65). The search of the standard library compares 16 bytes at a time, then the
 //! last bytes one by one. Two proofs run it to check the contract, and the others take its stub.
 

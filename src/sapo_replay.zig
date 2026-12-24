@@ -4,7 +4,7 @@
 const std = @import("std");
 const sapo = @import("sapo.zig");
 
-/// True in a proof build, whose root is sapo's proof root. In any other build, such as a test
+/// True in a proof build, whose root is Sapo's proof root. In any other build, such as a test
 /// that calls `replay`, `any` takes its values from the replay (decision 14).
 pub const proof_build = @hasDecl(@import("root"), "sapo_proof_root");
 

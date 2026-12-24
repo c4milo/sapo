@@ -23,7 +23,7 @@ pub const bit_casts = [_][]const u8{
     "sapo: proof_items_of_other_widths: PROVED in ",
     "examples/bit_cast.zig:59:16: note: [assert] only the first lane counts\n",
     "sapo: proof_a_cast_to_a_float_is_not_decided: NOT DECIDED in ",
-    "examples/bit_cast.zig:95: error: [bit_cast] sapo cannot write this @bitCast of a vector, which Zig's C gets wrong (not decided)\n",
+    "examples/bit_cast.zig:95: error: [bit_cast] Sapo cannot write this @bitCast of a vector, which Zig's C gets wrong (not decided)\n",
 };
 
 /// A loop with an invariant holds vector operations, and a wrong step breaks the invariant (decision 71).

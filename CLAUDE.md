@@ -1,26 +1,26 @@
-# sapo rules
+# Sapo rules
 
-sapo is a bounded model checker for Zig 0.16, as Kani is for Rust. A proof is a Zig function that
-takes its inputs from `sapo.any`. sapo compiles it to C with Zig's own C backend, and CBMC checks
+Sapo is a bounded model checker for Zig 0.16, as Kani is for Rust. A proof is a Zig function that
+takes its inputs from `sapo.any`. Sapo compiles it to C with Zig's own C backend, and CBMC checks
 the proof for every value of those inputs, up to the bounds of its loops. Each Zig safety check
 the proof reaches is a property: an overflow, an index out of bounds, an `unreachable`, a
-`std.debug.assert`. sapo reports a failed property at its Zig line and column, with the inputs
+`std.debug.assert`. Sapo reports a failed property at its Zig line and column, with the inputs
 that fail it. Home: github.com/c4milo/sapo.
 
-## What sapo is
+## What Sapo is
 
-- **Stock Zig, stock CBMC.** sapo patches no compiler. It reads the C that `zig build-obj
+- **Stock Zig, stock CBMC.** Sapo patches no compiler. It reads the C that `zig build-obj
   -ofmt=c` writes, rewrites it, and runs CBMC on it (decision 1). A change that needs a patched
   Zig is out of scope until the owner rules otherwise.
 - **Two parts.** `src/sapo.zig` is the library a proof imports: `any`, `assume`, `assert`,
   `cover` and the panic handler. `src/driver/` is the program that rewrites the C, runs CBMC and
   writes the report. The build in `build.zig` joins them, and `add_proofs` gives them to a
   dependent's build.
-- **The C backend's text is an interface that sapo does not own.** Each fact the driver reads from
+- **The C backend's text is an interface that Sapo does not own.** Each fact the driver reads from
   that text is in docs/design.md §3, with the Zig version it holds for. A Zig update checks each
   fact again, and a test pins each one.
 - **Few dependencies.** The driver reads CBMC's JSON with stdx's json decoder (decision 17).
-  pepegrillo is a lazy dependency that only sapo's own `zig build test` fetches (decision 16). CBMC,
+  pepegrillo is a lazy dependency that only Sapo's own `zig build test` fetches (decision 16). CBMC,
   Kissat and Z3 are programs that the driver runs, never Zig code that it links. They come from
   PATH, or from the bundle of the host, which `build.zig.zon` pins as a lazy dependency (decision
   23).
@@ -33,7 +33,7 @@ that fail it. Home: github.com/c4milo/sapo.
 - Each run of CBMC has a memory limit, and the runs of every driver share a total through slots
   of memory (decisions 19 and 20). A new way to run a program keeps both bounds.
 - The exit status is part of the interface: 0 when each proof gives the result it expects, 1 when
-  one does not, and 2 when sapo cannot run.
+  one does not, and 2 when Sapo cannot run.
 - A change that alters a verdict, a check name or the report is a breaking change. Mark the commit
   subject with `!`.
 
@@ -98,11 +98,11 @@ does not compile counts as neither.
   `sapo_private.zig` holds `sapo.private`, which reads a declaration of an opened module by its
   path. `sapo_tables_empty.zig` is the file of the imports `sapo_shapes` and `sapo_refusals` of the
   library's tests.
-- `src/sapo_refused_test.zig`: proof files that sapo refuses at compile time. `zig build test`
+- `src/sapo_refused_test.zig`: proof files that Sapo refuses at compile time. `zig build test`
   compiles each one and expects the error that `build.zig` names. `sapo_refused_test_private.zig`
   holds the files of `sapo.private`, which read the opened module of `examples/private_import/`,
-  `sapo_refused_test_spec.zig` the files whose spec of a contract sapo refuses, and
-  `sapo_refused_test_options.zig` those whose options sapo refuses.
+  `sapo_refused_test_spec.zig` the files whose spec of a contract Sapo refuses, and
+  `sapo_refused_test_options.zig` those whose options Sapo refuses.
 - `src/root.zig`: the root of a proof build. It sets the panic handler, writes the manifest of the
   proofs, and exports each proof as `sapo_<name>`.
 - `src/driver/`: the driver. `main.zig` runs the steps of a verify, `main_arguments.zig` reads the
@@ -121,7 +121,7 @@ does not compile counts as neither.
   `open_text.zig` writes the accessor of each file of the copy and the index of the root file,
   `locate.zig` finds the Zig function of a C function, `locate_cut.zig` finds it for a name that the C cuts, `lines.zig` maps a C line to a Zig line,
   `checks.zig`, `assembly.zig` and `pointer_order.zig` rewrite statements, `stubs.zig` reads the stubs and writes their
-  jumps, `by_path.zig` finds the function that a path names, `reached.zig` finds the functions that a proof reaches, `stubs_private.zig` checks the original of a stub of a private function, `stubs_extern.zig` gives each extern original of a stub a definition with its jump, `fills.zig` names the loops of sapo's fills with a loop for `--unwindset`, `rewrite.zig` writes the C that CBMC reads, `rewrite_prelude.zig` gives the bodies of its prelude, `rewrite_memset.zig` puts the `memset` of a slice under an `if`, `rewrite_contract.zig` writes the dispatcher of each function under a contract, `rewrite_floats.zig` gives the conversions
+  jumps, `by_path.zig` finds the function that a path names, `reached.zig` finds the functions that a proof reaches, `stubs_private.zig` checks the original of a stub of a private function, `stubs_extern.zig` gives each extern original of a stub a definition with its jump, `fills.zig` names the loops of Sapo's fills with a loop for `--unwindset`, `rewrite.zig` writes the C that CBMC reads, `rewrite_prelude.zig` gives the bodies of its prelude, `rewrite_memset.zig` puts the `memset` of a slice under an `if`, `rewrite_contract.zig` writes the dispatcher of each function under a contract, `rewrite_floats.zig` gives the conversions
   between integers and floats, the casts between float types and `tan` their bodies,
   `rewrite_nondet.zig` gives a body to each nondet function of an integer that the prelude does not
   define, and to each fill of a storage in one step, `rewrite_remainder.zig` gives `fmodf`, `fmod`, `fmodq` and `__fmodh` the exact remainder
@@ -178,7 +178,7 @@ does not compile counts as neither.
   `examples/coverage.zig` shows line coverage, `examples/std_unicode.zig` shows proofs of
   `std`, `examples/automatic.zig` shows automatic proofs of `examples/automatic_bytes.zig`,
   `examples/type_values.zig` shows the types of `examples/type_values_ranges.zig`, which state
-  how sapo makes their values, `examples/type_methods.zig` shows automatic proofs of the
+  how Sapo makes their values, `examples/type_methods.zig` shows automatic proofs of the
   methods of the types of `examples/type_methods_counters.zig`, `examples/generic.zig` shows
   automatic proofs of the generic functions of `examples/generic_items.zig`,
   `examples/vacuous.zig` shows vacuous proofs, with the module `examples/vacuous_levels.zig`,
@@ -198,7 +198,7 @@ does not compile counts as neither.
   `examples/loop_by_path_records.zig`,
   `examples/contract_by_path.zig` shows a contract of a private and generic function, with the module
   `examples/contract_by_path_messages.zig`,
-  `examples/std_contracts.zig` shows a parser of C strings proved with sapo's contract of the search for
+  `examples/std_contracts.zig` shows a parser of C strings proved with Sapo's contract of the search for
   a byte, with the module `examples/std_contracts_messages.zig`,
   `examples/module_target.zig` shows proofs of the module `examples/module_target_machine.zig`,
   which the build makes for another target, in another mode, and `examples/module_graph.zig`
@@ -227,14 +227,14 @@ does not compile counts as neither.
   less one indent. `tools/document_excerpts.zig` is the test that holds each block to a file that
   `build/checks.zig` names, and each file there to a block. A block that no file can hold follows
   the comment `<!-- not an excerpt: <reason> -->`, and the test pins the count of these blocks.
-- `build/checks.zig`: the tables of sapo's own checks, which only sapo's own build reads: the
+- `build/checks.zig`: the tables of Sapo's own checks, which only Sapo's own build reads: the
   report lines of each example, the panic of each replay test, and the documents and the files
   that their Zig blocks quote. `build/checks_refused.zig` holds the error of each refused proof
   file, `build/checks_replays.zig` the replay tests of the examples, and `build/checks_excerpts.zig`
   the documents and the files that their Zig blocks quote.
 - `build/open.zig`: the step `sapo open` of each import of `.private_imports`, and the root file
   of the opened copy, which the copy of `build/imports.zig` takes (decision 51).
-- `build/tables.zig`: the steps that write the tables of the automatic sets, which sapo's module
+- `build/tables.zig`: the steps that write the tables of the automatic sets, which Sapo's module
   imports: `sapo shapes` and `sapo refusals`, the arguments that each run of `add_proofs`
   gives them, and the copy of each table at a path that its bytes decide.
 - `build/names.zig`: the step `sapo names`, which each run of `add_proofs` of a build gives its C
@@ -252,14 +252,14 @@ does not compile counts as neither.
   `tools/cbmc_9164.patch`.
   `.github/workflows/bundle.yml` runs it on two Linux machines and puts each bundle on a release.
   `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
-  `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on sapo,
+  `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on Sapo,
   to check where its build takes CBMC from. Its `build.zig` holds the step of the README's Install,
   which the README quotes. `.github/workflows/bundle_check.yml` runs it on the two Linux
   machines. `.github/workflows/examples.yml` runs `zig build test examples` there too.
-- `README.md`: what sapo is, a first proof, the install, and what a proof covers and trusts.
+- `README.md`: what Sapo is, a first proof, the install, and what a proof covers and trusts.
   `docs/guide.md`: each feature in detail, and the reference of the library and its options. A
   new feature takes a section in the guide and a row in the README's table of features.
-- `docs/design.md`: how sapo works, and the facts of the C backend it reads.
+- `docs/design.md`: how Sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.
 
@@ -273,7 +273,7 @@ does not compile counts as neither.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC, for each
   architecture. It takes `cbmc`, `kissat` and `z3` from PATH, or from the bundle when PATH holds no
   `cbmc`. It needs no gcc: the `zig cc` of the build reads the C (decision 25). CBMC 6.11.0 is
-  the version sapo was written against. The workflow `examples` runs `zig build test examples` on
+  the version Sapo was written against. The workflow `examples` runs `zig build test examples` on
   each push to main and each pull request, on x86-64 Linux and arm64 Linux, with the bundle of the
   host and a gcc that fails first on PATH. No workflow runs on macOS (decision 23 as amended on
   2026-12-23), so run the step on a Mac before a release.
@@ -293,6 +293,6 @@ does not compile counts as neither.
   build must fetch the bundle of the host. Then `zig build verify -- kissat` must prove one proof,
   and `zig build verify -- no_such` must stop at `sapo names`. PATH holds no zig, and a gcc that
   fails comes first on it, so no run may need either. It needs the network the first time. A
-  copy of the project then names sapo with the README's entry of `build.zig.zon`, and Zig must
+  copy of the project then names Sapo with the README's entry of `build.zig.zon`, and Zig must
   read it as a lazy package that it does not have. The workflow `bundle check` runs it on each
   push to main and each pull request, on x86-64 Linux and arm64 Linux.

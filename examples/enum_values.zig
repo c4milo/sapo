@@ -1,6 +1,6 @@
 //! Zig checks that a value is one that its enum or its error set names, at `@enumFromInt`, at
 //! `@tagName`, at a `switch` with an `else`, and at `@errorCast`. The C that Zig writes leaves out
-//! these checks, and sapo puts them back (decision 63).
+//! these checks, and Sapo puts them back (decision 63).
 
 const std = @import("std");
 const sapo = @import("sapo");
@@ -97,7 +97,7 @@ pub fn proof_next_slip_gives_another_error() void {
 pub const proof_next_slip_gives_another_error_options: sapo.Options = .{ .should_fail = true };
 
 /// Zig writes a function of its own for a call that it must not inline and for one that it must not
-/// make a tail call, and sapo needs no check of it.
+/// make a tail call, and Sapo needs no check of it.
 pub fn proof_kind_of_a_call_that_stays() void {
     const byte = sapo.any(u8);
     const kind = @call(.never_inline, kind_of, .{byte});

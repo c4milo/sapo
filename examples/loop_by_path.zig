@@ -57,7 +57,7 @@ fn see_holds(at: usize, bytes: []const u8, context: *Pieces) bool {
     return at <= bytes.len and context.longest <= 255 and !context.any_empty;
 }
 
-/// This proof calls another instance of `consume`. The path is the same, and sapo takes the instance
+/// This proof calls another instance of `consume`. The path is the same, and Sapo takes the instance
 /// that the proof calls.
 pub fn proof_no_piece_is_empty() void {
     var storage: [read_len_max]u8 = undefined;

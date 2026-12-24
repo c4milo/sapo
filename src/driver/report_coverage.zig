@@ -9,11 +9,11 @@ const coverage = @import("coverage.zig");
 const report = @import("report.zig");
 
 /// The files whose lines the report gives: each `.zig` file outside Zig's standard library and
-/// outside sapo's own directory.
+/// outside Sapo's own directory.
 pub const Scope = struct {
     /// The directory of Zig's standard library.
     library: []const u8,
-    /// The directory of sapo's library, which holds `sapo.zig`, or empty when the driver has none.
+    /// The directory of Sapo's library, which holds `sapo.zig`, or empty when the driver has none.
     sapo: []const u8,
 
     pub fn holds(scope: Scope, path: []const u8) bool {
@@ -22,11 +22,11 @@ pub const Scope = struct {
     }
 };
 
-/// The basename of the root file of sapo's library. Its directory holds each file of sapo that a
+/// The basename of the root file of Sapo's library. Its directory holds each file of Sapo that a
 /// proof build reaches.
 pub const sapo_root = "sapo.zig";
 
-/// The directory of sapo's library: the directory of the module whose root is `sapo.zig`, or
+/// The directory of Sapo's library: the directory of the module whose root is `sapo.zig`, or
 /// empty when no module has that root.
 pub fn sapo_directory(modules: []const []const u8) []const u8 {
     for (modules) |module| {
@@ -169,7 +169,7 @@ const test_lines = [_]coverage.Line{
 
 const test_scope: Scope = .{ .library = "/lib/std", .sapo = "/w/sapo/src" };
 
-test "in_scope keeps the .zig files outside the standard library and sapo" {
+test "in_scope keeps the .zig files outside the standard library and Sapo" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const kept = try in_scope(arena_state.allocator(), test_scope, &test_lines);

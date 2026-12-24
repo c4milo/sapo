@@ -1,4 +1,4 @@
-//! The arguments of the sapo driver: the usage text, and the parse of the command line. It is a
+//! The arguments of the Sapo driver: the usage text, and the parse of the command line. It is a
 //! piece of `main.zig`.
 
 const std = @import("std");
@@ -22,7 +22,7 @@ pub const usage =
     \\                      Zig's C backend leaves out
     \\  --zig-lib=<dir>     Zig's lib directory, which holds zig.h and std
     \\  --memory-slots=<dir>
-    \\                      the slots of memory that every run of sapo shares; add_proofs
+    \\                      the slots of memory that every run of Sapo shares; add_proofs
     \\                      gives a directory in Zig's global cache
     \\  --module=<file>     the root file of a module the proofs use; give one for each module
     \\  --proof=<name>      prove only this proof; give it again for each other proof
@@ -120,7 +120,7 @@ pub const Arguments = struct {
     /// The cache of results. No option sets it: the driver opens `cache_directory` once it knows
     /// the programs of the runs (decision 36).
     cache: ?*const cache.Cache = null,
-    /// The CBMC names of the loops of sapo's fills, with their bound. No option sets them: the
+    /// The CBMC names of the loops of Sapo's fills, with their bound. No option sets them: the
     /// driver reads them from the C (decision 53).
     fill_loops: []const []const u8 = &.{},
 };
@@ -233,7 +233,7 @@ pub fn reason_of(failure: ArgumentError) ?[]const u8 {
     return switch (failure) {
         error.OutOfMemory => null,
         error.ExpectedVerify => "the first argument must be the command verify",
-        error.UnknownArgument => "an argument is not an option sapo knows",
+        error.UnknownArgument => "an argument is not an option Sapo knows",
         error.MissingC => "--c=<file.c> is missing",
         error.MissingIr => "--ir=<file.ll> is missing",
         error.MissingZigLib => "--zig-lib=<dir> is missing",

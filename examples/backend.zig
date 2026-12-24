@@ -1,5 +1,5 @@
 //! Code can take one branch for LLVM and another for each other backend, as a loop in assembly
-//! beside a portable one. sapo reads the safety checks of such code from LLVM IR, and proves the
+//! beside a portable one. Sapo reads the safety checks of such code from LLVM IR, and proves the
 //! branch that Zig's C backend takes, so both compiles must take that one (decision 63).
 
 const builtin = @import("builtin");
