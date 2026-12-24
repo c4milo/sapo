@@ -4714,7 +4714,7 @@ A `sapo.cover` that an input satisfies makes CBMC call the solver once more, so 
 
 ## 73. A field of a `var` in `.modifies` (2026-12-24)
 
-**owner**: not ruled yet.
+**Ruled** on 2026-12-24. The owner took both proposed answers: a path in `.modifies`, and fields of structs alone.
 
 A zero-copy parser keeps the message and its position in one struct, as an iterator:
 
@@ -4760,3 +4760,16 @@ The questions:
 2. Which paths. Proposed: fields of structs, by the names of the Zig code. An item of an array, a field of an
    optional and a field behind a pointer are refused with a clear message. The alternative is each place that Zig
    can write, which needs the driver to read each of these shapes in the C.
+
+What was built:
+
+- `.modifies` takes a path such as `records.at`. `invariants_assigns.zig` follows it through the C types, and names
+  the field in the assigns clause in place of the whole local.
+- CBMC checks each write. A trial wrote another field in five ways: in the body of the loop, to the whole `var`,
+  through a pointer, on the last pass, and in a function that the loop calls. Each one failed as `[modifies]`.
+- A path through a pointer, an optional, a slice, an array or a union stops Sapo with a message that names the
+  part. So does a path of a parameter or a `const`, and a field that the C does not hold.
+- A loop inside the loop needs the same paths. Without them, the proof fails as `[modifies]`.
+- The reader of C types lost a field whose name is a word of C, such as `register`, since Zig writes it as
+  `zig_e_register`. It now keeps it.
+- `examples/second_walk.zig` keeps its payload in the iterator.

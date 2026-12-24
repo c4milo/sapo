@@ -18,24 +18,25 @@ pub fn is_valid(payload: []const u8) bool {
     return false;
 }
 
-/// A position in a payload that `is_valid` took. `next` checks no length again.
+/// The records of a payload that `is_valid` took. `next` checks no length again.
 pub const Records = struct {
+    payload: []const u8,
     at: usize = 0,
 
-    pub fn next(records: *Records, payload: []const u8) ?[]const u8 {
-        const len = payload[records.at];
+    pub fn next(records: *Records) ?[]const u8 {
+        const len = records.payload[records.at];
         if (len == 0) return null;
         const start = records.at + 1;
         records.at = start + len;
-        return payload[start..records.at];
+        return records.payload[start..records.at];
     }
 };
 
 /// The length of the longest record.
 pub fn longest(payload: []const u8) usize {
-    var records: Records = .{};
+    var records: Records = .{ .payload = payload };
     var most: usize = 0;
-    while (records.next(payload)) |record| most = @max(most, record.len);
+    while (records.next()) |record| most = @max(most, record.len);
     return most;
 }
 
@@ -89,6 +90,7 @@ pub const proof_longest_of_a_valid_payload_options: sapo.Options = .{
         sapo.loop_invariant(is_valid, is_valid_holds, .{ .values = &.{ "at", "payload" } }),
         sapo.loop_invariant(longest, longest_holds, .{
             .values = &.{ "records", "most", "payload" },
+            .modifies = &.{"records.at"},
             .decreases = longest_left,
         }),
     },

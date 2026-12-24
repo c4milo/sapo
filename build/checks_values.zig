@@ -50,7 +50,7 @@ pub const message_lists = [_][]const u8{
 pub const second_walk = [_][]const u8{
     "sapo: proof_longest_of_a_valid_payload: PROVED in ",
     "sapo: proof_each_payload_has_a_rest_valid: PROVED in ",
-    "examples/second_walk.zig:26:28: note: [index_out_of_bounds] index out of bounds\n",
+    "examples/second_walk.zig:27:36: note: [index_out_of_bounds] index out of bounds\n",
 };
 
 pub const enum_values = [_][]const u8{

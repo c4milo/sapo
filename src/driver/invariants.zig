@@ -10,6 +10,7 @@ const c_text = @import("c_text.zig");
 const loops = @import("loops.zig");
 const loops_counter = @import("loops_counter.zig");
 const purity = @import("purity.zig");
+const invariants_assigns = @import("invariants_assigns.zig");
 const invariants_decreases = @import("invariants_decreases.zig");
 const invariants_symbols = @import("invariants_symbols.zig");
 const legal = @import("legal.zig");
@@ -39,7 +40,7 @@ pub const Contract = struct {
     /// value that C keeps in more bits than its Zig type has (decision 62).
     invariant: []const u8,
     /// The places that the loop may write, joined by commas: the locals it writes, and the
-    /// memory of `.modifies`.
+    /// memory and the fields of `.modifies`.
     assigns: []const u8,
     /// The symbol of each C name in `invariant` and `assigns`, as `t1, <function>::1::t1`,
     /// joined by `; `.
@@ -144,9 +145,9 @@ const Builder = struct {
             .holds = holds_name,
             .goto_id = builder.loop.goto_id,
             .invariant = try std.fmt.allocPrint(builder.arena, "{s}({s}) != 0{s}", .{ holds_name, arguments.items, values_are_legal }),
-            .assigns = assigns,
+            .assigns = assigns.text,
             .symbol_map = symbols.text.items,
-            .targets = @intCast(builder.written.len + invariant.modifies.len),
+            .targets = assigns.targets,
             .decreases = decreases,
         };
     }
@@ -258,28 +259,15 @@ const Builder = struct {
         return .{ .c_name = local, .type_name = "uintptr_t", .kind = .variable };
     }
 
-    /// The places that the loop may write: its locals, and the object behind each slice or
-    /// pointer of `modifies`.
-    fn assigns_of(builder: *const Builder, modifies: []const []const u8, symbols: *Symbols) Error![]const u8 {
-        var assigns: std.ArrayList(u8) = .empty;
-        for (builder.written) |local| {
-            if (assigns.items.len > 0) try assigns.appendSlice(builder.arena, ", ");
-            try assigns.appendSlice(builder.arena, local);
-            try symbols.add(.{ .c_name = local, .type_name = "", .kind = .variable });
-        }
-        for (modifies) |name| {
-            const place = try builder.lookup(name);
-            const pointer = if (std.mem.startsWith(u8, place.type_name, "struct slice_"))
-                try std.fmt.allocPrint(builder.arena, "{s}.ptr", .{place.c_name})
-            else if (std.mem.indexOfScalar(u8, place.type_name, '*') != null)
-                place.c_name
-            else
-                return builder.refuse(".modifies names {s}, which is no slice and no pointer", .{name});
-            if (assigns.items.len > 0) try assigns.appendSlice(builder.arena, ", ");
-            try assigns.print(builder.arena, "__CPROVER_object_whole({s})", .{pointer});
-            try symbols.add(place);
-        }
-        return assigns.items;
+    /// The places that the loop may write: its locals, the object behind each slice or pointer of
+    /// `modifies`, and each field that a path of `modifies` names.
+    fn assigns_of(builder: *const Builder, modifies: []const []const u8, symbols: *Symbols) Error!invariants_assigns.Clause {
+        const named = try builder.arena.alloc(invariants_assigns.Named, modifies.len);
+        for (modifies, named) |path, *one| one.* = .{ .path = path, .place = try builder.lookup(invariants_assigns.first_name(path)) };
+        return switch (try invariants_assigns.clause(builder.arena, builder.text, builder.written, named, symbols)) {
+            .clause => |clause| clause,
+            .refusal => |refusal| builder.refuse("{s}", .{refusal}),
+        };
     }
 };
 

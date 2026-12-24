@@ -313,6 +313,7 @@ test {
     _ = @import("cbmc_limits.zig");
     _ = @import("checks.zig");
     _ = @import("invariants.zig");
+    _ = @import("invariants_assigns.zig");
     _ = @import("invariants_decreases.zig");
     _ = @import("legal.zig");
     _ = @import("by_path.zig");
