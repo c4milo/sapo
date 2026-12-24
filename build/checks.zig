@@ -162,6 +162,7 @@ pub const feature_examples = [_]CheckedExample{
     .{ .file = "examples/for_invariant.zig", .proofs = 2, .failures = &checks_values.for_invariant },
     .{ .file = "examples/message_lists.zig", .proofs = 2, .failures = &checks_values.message_lists },
     .{ .file = "examples/second_walk.zig", .proofs = 3, .failures = &checks_values.second_walk },
+    .{ .file = "examples/string_pairs.zig", .proofs = 5, .failures = &checks_values.string_pairs },
     .{ .file = "examples/split_reads.zig", .proofs = 3, .failures = &checks_values.split_reads },
     .{ .file = "examples/round_trip.zig", .proofs = 4, .failures = &checks_values.round_trip },
     .{ .file = "examples/pointer_moves.zig", .proofs = 3, .failures = &checks_values.pointer_moves },

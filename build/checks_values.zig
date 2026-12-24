@@ -53,6 +53,15 @@ pub const second_walk = [_][]const u8{
     "examples/second_walk.zig:27:36: note: [index_out_of_bounds] index out of bounds\n",
 };
 
+/// Ghost state gives two searches from one position one result (decision 65).
+pub const string_pairs = [_][]const u8{
+    "sapo: proof_count_of_a_valid_payload: PROVED in ",
+    "examples/string_pairs.zig:121:15: note: [cover] three settings: SATISFIED\n",
+    "sapo: proof_each_payload_has_a_ghost_state: PROVED in ",
+    "sapo: proof_find_zero_is_the_search: PROVED in ",
+    "examples/string_pairs.zig:37:74: note: [unwrap_null] attempt to use null value\n",
+};
+
 /// One call of a scanner from any state covers each way that the reads split a stream (decision 65).
 pub const split_reads = [_][]const u8{
     "sapo: proof_next_gives_the_message_of_the_stream: PROVED in ",

@@ -2062,6 +2062,97 @@ pub const proof_longest_of_a_valid_payload_options: sapo.Options = .{
 };
 ```
 
+### A second walk of strings
+
+A list of strings needs one step more. Each walk searches for the zero byte that ends a string
+([`examples/string_pairs.zig`](../examples/string_pairs.zig)):
+
+```zig
+    fn string(settings: *Settings) []const u8 {
+        const start = settings.at;
+        const end = std.mem.findScalarPos(u8, settings.payload, start, 0).?;
+        settings.at = end + 1;
+        return settings.payload[start..end];
+    }
+```
+
+The stub of [`sapo.std_contracts.find_byte`](#the-search-for-a-byte) does not fit here. It gives any result that
+the contract allows, and states what the bytes before the result hold for one byte alone. So two searches from one
+position can give two results, and the second walk is not the walk that the first one checked.
+
+A second table of ghost state holds the result of each search: the first zero byte from each position on.
+
+```zig
+/// Ghost state: the first zero byte from each position on, or the length when there is none.
+var zero_at: [payload_len_max + 1]u8 = undefined;
+
+fn first_zero(payload: []const u8, at: usize) usize {
+    if (at == payload.len or payload[at] == 0) return at;
+    return zero_at[at + 1];
+}
+```
+
+The table `rest_valid` says whether the rest is valid, as in the section before. Here it takes the end of a name and
+of a value from `zero_at`:
+
+```zig
+fn is_rest_valid(payload: []const u8, at: usize) bool {
+    const name_end: usize = zero_at[at];
+    if (name_end >= payload.len) return false;
+    if (name_end == at) return at + 1 == payload.len;
+    const value_end: usize = zero_at[name_end + 1];
+    return name_end < value_end and value_end < payload.len and rest_valid[value_end + 1];
+}
+
+/// What the ghost state holds at a position. It reads later positions alone, so each payload has
+/// exactly one ghost state that agrees with it.
+fn agrees(payload: []const u8, at: usize) bool {
+    const zero: usize = zero_at[at];
+    return at <= zero and zero <= payload.len and zero == first_zero(payload, at) and
+        rest_valid[at] == is_rest_valid(payload, at);
+}
+```
+
+A stub then gives the search that result, and both walks get it:
+
+```zig
+/// The search for a zero byte of the payload, from the ghost state. Two searches from one position
+/// give one result.
+fn find_zero(payload: []const u8, start: usize, value: u8) ?usize {
+    sapo.assert(value == 0, "each search is for a zero byte");
+    if (start >= payload.len or zero_at[start] == payload.len) return null;
+    return zero_at[start];
+}
+
+const search = sapo.stub_private("mem.findScalarPos", find_zero);
+```
+
+The invariants of the two loops, and the proof that each payload has a ghost state, follow the section before. One
+proof more shows that `find_zero` gives what the search of `std.mem` gives. It takes the stub of the contract, whose
+one known byte is now the result of `find_zero`:
+
+```zig
+/// `find_zero` gives what the search of `std.mem` gives. The contract says that no byte before the
+/// result holds a zero, for the byte at `find_byte.index`. So `index` is the result of `find_zero`.
+pub fn proof_find_zero_is_the_search() void {
+    var storage: [payload_len_max]u8 = undefined;
+    const payload = any_payload(&storage);
+    const start = sapo.any(usize);
+    const expected = find_zero(payload, start, 0);
+    find_byte.index = expected orelse 0;
+    const found = std.mem.findScalarPos(u8, payload, start, 0);
+    sapo.assert((found == null) == (expected == null), "both find a zero byte, or none does");
+    if (found) |at| sapo.assert(at == expected.?, "both find the same zero byte");
+}
+```
+
+- Keep each of the four proofs. The first one trusts the ghost state and `find_zero`. The others check the two, and
+  the contract.
+- Give each position of `agrees` its bounds, as `at <= zero` does. Without `name_end < value_end`, a table that the
+  loop has not written yet can point back, and the invariant of `make_ghost_state` fails.
+- The four proofs take 16 s, 14 s, 4 s and 34 s, for each payload of up to 24 bytes. For 64 bytes, the first two take
+  94 s and 28 s with `.solver = .cadical`, and the third one takes 13 s.
+
 ### Loop invariants by path
 
 `sapo.loop_invariant` takes the function itself. Two kinds of functions have no name in Zig that a
