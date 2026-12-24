@@ -23,6 +23,7 @@
 7. The driver indexes the `.zig` files under the directory of each module's root, and of Zig's
    `std`, to find the Zig function of each C function (§4). `add_proofs` gives it the root of each
    module of the proof file's graph, less the tables that Sapo's module imports (decision 50).
+   It reads a link to a `.zig` file as that file, and enters no linked folder.
 8. The driver rewrites the C: a property at each check call and at each check that only the LLVM IR
    holds, a comparison of addresses at each order of two pointers (§5), C in place of each `asm`
    (§6), and a `#line` before each line of a function it found (§4). It writes the result to

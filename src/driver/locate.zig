@@ -96,8 +96,8 @@ pub const Locator = struct {
     /// The fully qualified names of the functions of the LLVM IR, for a name that the C cuts.
     full_names: []const locate_cut.FullName = &.{},
 
-    /// Indexes the `.zig` files under each directory of `roots`: the directory of each module's
-    /// root file.
+    /// Indexes the `.zig` files and the links to them under each directory of `roots`: that of each
+    /// module's root file. It enters no linked directory, since two of them can form a cycle.
     pub fn init(arena: Allocator, io: Io, roots: []const []const u8) !Locator {
         var locator: Locator = .{ .arena = arena, .io = io };
         var seen: std.StringHashMapUnmanaged(void) = .empty;
@@ -121,7 +121,7 @@ pub const Locator = struct {
             if (entry.kind == .directory and !is_skipped_directory(entry.basename)) {
                 try walker.enter(locator.io, entry);
             }
-            if (entry.kind != .file or !std.mem.endsWith(u8, entry.basename, ".zig")) continue;
+            if ((entry.kind != .file and entry.kind != .sym_link) or !std.mem.endsWith(u8, entry.basename, ".zig")) continue;
             if (indexed == room) return indexed;
             try locator.add_file(entry.path, try std.fs.path.join(locator.arena, &.{ root, entry.path }));
             indexed += 1;
