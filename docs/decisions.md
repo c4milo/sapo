@@ -4225,6 +4225,7 @@ What it leaves out:
 - The proof that a second walk of the pairs stays inside a packet that the parse took, for each
   length. The walk trusts the parse, and an invariant of one loop cannot state what the other loop
   saw. For 16 bytes, it takes 134 s today.
+  On 2026-12-24 a trial proved such a walk with ghost state, and `examples/second_walk.zig` shows it.
 - Packets of more than 2,048 bytes. A free array of 10,000 bytes passed 4 GiB in the trial. The
   cause was Sapo's own fill of the array, which wrote each element in a pass of its own. Decision 67
   fills it in one step.

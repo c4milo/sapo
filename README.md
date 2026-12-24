@@ -209,6 +209,7 @@ proof that the function is correct, and a proof with `.should_fail` that finds t
 | Queue items in a ring buffer | A push to a full ring writes over the oldest item | Run any sequence of operations on the ring and on a simple model | [`ring_buffer.zig`](examples/ring_buffer.zig) |
 | Compare two secrets in constant time | `=` in place of `\|=` compares the last byte alone | Compare with `std.mem.eql`; Sapo proves the answer, not the time | [`constant_time.zig`](examples/constant_time.zig) |
 | Read lists with counts from an untrusted message | A null has the length -1, which is no count of bytes | An invariant for each list states a fact about one item, whose index takes any value | [`message_lists.zig`](examples/message_lists.zig) |
+| Walk a message again after a check of its lengths | The second walk takes a message that no check took, and reads past its end | Ghost state holds, for each position, whether the rest is valid; a second proof shows that each message has such a state | [`second_walk.zig`](examples/second_walk.zig) |
 | Run the state machine of a protocol | A state accepts a message too early, so a peer skips the handshake | Feed any sequence of events, and keep ghost state beside the machine | [`state_machine.zig`](examples/state_machine.zig) |
 
 The [guide](docs/guide.md#patterns-of-proofs) shows the patterns of these proofs: a reference, a
