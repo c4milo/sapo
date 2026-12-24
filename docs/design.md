@@ -830,6 +830,9 @@ A loop invariant lets CBMC prove a loop for every count of passes (decision 21).
 - The contract's `assigns` holds each local that the loop writes, and
   `__CPROVER_object_whole(<value>.ptr)` for each slice of `.modifies`, or
   `__CPROVER_object_whole(<value>)` for each pointer. Its invariant is `<holds>(<values>) != 0`.
+- A path of `.modifies`, such as `records.at`, puts the field `t0.at` in `assigns` in place of the
+  local `t0` (decision 73). DFCC then gives the other fields no new value, and checks each write of
+  the loop and of its callees. `invariants_assigns.zig` follows the path through the C types.
 - The invariant also holds the legal values of each value whose C type has more bits than its Zig
   type: a `bool`, an enum, and an integer of an odd width up to 64 bits (decision 62). The library
   writes them in the manifest as ranges, such as `0:1` for a `bool`, and the driver adds `&& ((t1 >=

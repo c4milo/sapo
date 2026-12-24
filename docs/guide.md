@@ -1691,9 +1691,9 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
   ([Loop invariants of a `for`](#loop-invariants-of-a-for)).
 - A loop that calls a method of a `var` may write each field of it, since the method takes a
   pointer. So `holds` must also state the fields that stay the same, such as the slice that a parser
-  reads: its `ptr` and its `len` ([The search for a byte](#the-search-for-a-byte)). That is not enough
-  when the loop reads the bytes of the slice
-  ([A second walk of a message](#a-second-walk-of-a-message)).
+  reads: its `ptr` and its `len` ([The search for a byte](#the-search-for-a-byte)). When the loop
+  reads the bytes of the slice, name the fields that it writes
+  ([Fields in `.modifies`](#fields-in-modifies)).
 - After the loop, each `bool`, enum and integer of an odd width that `.values` names holds a value
   of its type, and `holds` need not say so
   ([`examples/loop_invariant.zig`](../examples/loop_invariant.zig), `proof_light_has_a_name`). C
@@ -1701,7 +1701,8 @@ pub const proof_count_below_is_limit_options: sapo.Options = .{ .loop_invariants
   `.values` does not name can hold bits that are no value, such as a `bool` that is neither true
   nor false.
 - `.modifies` names each slice or pointer whose memory the loop writes. The loop may write only
-  its own locals and that memory. Each other write fails as `[modifies]`.
+  its own locals and that memory. Each other write fails as `[modifies]`. It can also name a field
+  of a `var` ([Fields in `.modifies`](#fields-in-modifies)).
 - `holds` may write only its own locals. Sapo checks its C, and stops with exit status 2 when it
   writes other memory.
 - `.decreases` names a function that shows that the loop ends. The next section tells how.
@@ -1795,6 +1796,24 @@ const parse_invariants = [_]sapo.LoopInvariant{
 The proof gives `item` any value before it calls `parse`. After the call, it reads the item of that index. Two
 lists of up to 16 items, in a payload of up to 256 bytes, take about 25 s.
 
+### Fields in `.modifies`
+
+A path in `.modifies`, such as `records.at`, names a field of a `var`. The loop may then write that field, and no
+field of the `var` that no path names. Each other field keeps its value through the loop. CBMC checks each write, so a
+loop that writes another field fails as `[modifies]`.
+
+Give a path for a `var` that holds a slice or a pointer, when the loop reads through it. With no path, CBMC gives the
+whole `var` any value before the pass that it checks. The slice then points to any memory, and correct code fails.
+An equal `ptr` in `holds` does not bring the memory back.
+
+- Give a path for each field that the loop writes: `.modifies = &.{ "scanner.at", "scanner.count" }`.
+- A path can name a field of a field, as `parser.records.at` does.
+- `holds` need not say that the other fields stay the same.
+- Each part of a path is a field of a struct. Sapo refuses an item of an array, a part of an optional, of a slice or
+  of a union, and a field behind a pointer. For a parameter such as `scanner: *Scanner`, name `scanner`: the loop may
+  then write the whole object.
+- A loop inside the loop needs the same paths in its own invariant.
+
 ### A second walk of a message
 
 A parser often walks a message twice: once to check each length, and again to give the parts to its caller. The
@@ -1802,16 +1821,17 @@ second walk trusts the first, and has no check of its own
 ([`examples/second_walk.zig`](../examples/second_walk.zig)):
 
 ```zig
-/// A position in a payload that `is_valid` took. `next` checks no length again.
+/// The records of a payload that `is_valid` took. `next` checks no length again.
 pub const Records = struct {
+    payload: []const u8,
     at: usize = 0,
 
-    pub fn next(records: *Records, payload: []const u8) ?[]const u8 {
-        const len = payload[records.at];
+    pub fn next(records: *Records) ?[]const u8 {
+        const len = records.payload[records.at];
         if (len == 0) return null;
         const start = records.at + 1;
         records.at = start + len;
-        return payload[start..records.at];
+        return records.payload[start..records.at];
     }
 };
 ```
@@ -1880,10 +1900,26 @@ fn make_rest_valid(payload: []const u8, rest: []bool) void {
 
 - Let the definition of a position read later positions alone. Then each payload has exactly one ghost state.
 - Keep the second proof. With `!rest_valid[at]` in the definition, the first proof passes, and the second one fails.
-- Keep the payload out of the state that the loop changes, as `Records` does. CBMC forgets the whole `var`, and
-  with a slice in it, which memory the slice points to. An equal `ptr` in `holds` does not bring that back.
-- The two proofs take 14 s and 10 s, for each payload of up to 64 bytes. Plain unrolling had no result in 85 s
+- The two proofs take 21 s and 19 s, for each payload of up to 64 bytes. Plain unrolling had no result in 85 s
   for a walk like this one.
+
+`Records` holds the payload beside its position. The loop calls `next`, which takes a pointer to `records`, so
+the loop may write each field. `.modifies` names the one field that it does write
+([Fields in `.modifies`](#fields-in-modifies)):
+
+```zig
+pub const proof_longest_of_a_valid_payload_options: sapo.Options = .{
+    .memory_mib = 3072,
+    .loop_invariants = &.{
+        sapo.loop_invariant(is_valid, is_valid_holds, .{ .values = &.{ "at", "payload" } }),
+        sapo.loop_invariant(longest, longest_holds, .{
+            .values = &.{ "records", "most", "payload" },
+            .modifies = &.{"records.at"},
+            .decreases = longest_left,
+        }),
+    },
+};
+```
 
 ### Loop invariants by path
 

@@ -66,7 +66,8 @@ fn is_aggregate_name(name: []const u8) bool {
         std.mem.startsWith(u8, name, anonymous_prefix);
 }
 
-const anonymous_prefix = "anonymous ";
+/// The start of the name that the reader gives a struct or a union with no name of its own.
+pub const anonymous_prefix = "anonymous ";
 
 /// `type_name` without spaces at its ends, and without `const` and `volatile` before or after it.
 fn bare(type_name: []const u8) []const u8 {
@@ -180,13 +181,17 @@ fn typedef_of(text: []const u8) ?Typedef {
     return .{ .name = declaration[start..], .type_name = std.mem.trim(u8, declaration[0..start], " ") };
 }
 
+/// What the C backend writes before a name that is a word of C, as `zig_e_register`.
+pub const escaped_prefix = "zig_e_";
+
 /// The field of a member line `uint8_t const *ptr zig_nonstring;` or `uintptr_t array[5];`, or
 /// null for a line that declares no field.
 fn field_of(member: []const u8) ?Field {
     if (!std.mem.endsWith(u8, member, ";")) return null;
     var text = std.mem.trim(u8, member[0 .. member.len - 1], " ");
     while (std.mem.lastIndexOfScalar(u8, text, ' ')) |space| {
-        if (!std.mem.startsWith(u8, text[space + 1 ..], "zig_")) break;
+        const word = text[space + 1 ..];
+        if (!std.mem.startsWith(u8, word, "zig_") or std.mem.startsWith(u8, word, escaped_prefix)) break;
         text = std.mem.trimEnd(u8, text[0..space], " ");
     }
     var array = false;

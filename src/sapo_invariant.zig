@@ -36,7 +36,7 @@ pub const values_max = 16;
 /// The name in `.values` of the passes that a `for` loop finished, which `holds` takes as a `usize`
 /// (decision 72). It is 0 before the first pass. A `while` loop has none: its own variable counts.
 pub const passes = "sapo.passes";
-/// The longest name of a value.
+/// The longest name of a value, and the longest path of a `.modifies`.
 pub const name_len_max = 64;
 /// The most fields of the tuple that a `.decreases` gives. The driver calls the function once for
 /// each field in the loop contract, so this bounds the calls of one contract.
@@ -73,7 +73,9 @@ pub const LoopInvariantOptions = struct {
     /// `var` or `const` that the function declares before the loop, or `sapo.passes`.
     values: []const []const u8 = &.{},
     /// The names of the slices and pointers whose memory the loop writes. The loop may write the
-    /// whole object that each one points into. A write to other memory fails the proof.
+    /// whole object that each one points into. A path such as `records.at` names a field of a `var`
+    /// instead: the loop may write that field, and no field of the `var` that no path names
+    /// (decision 73). A write to other memory fails the proof.
     modifies: []const []const u8 = &.{},
 };
 
@@ -266,12 +268,11 @@ fn check_passes(comptime Holds: type, comptime values: []const []const u8) void 
 }
 
 /// Refuses a name that is not a Zig identifier, and a name that the list holds twice. `.values` also
-/// takes `passes`. The manifest joins the names with commas, so a name holds none.
+/// takes `passes`, and `.modifies` a path of fields. The manifest joins the names with commas, so a name holds none.
 fn check_names(comptime field: []const u8, comptime names: []const []const u8) void {
     if (names.len > values_max) @compileError(std.fmt.comptimePrint("sapo: .{s} of a loop invariant names more than {d} values", .{ field, values_max }));
     for (names, 0..) |name, index| {
-        const is_passes = std.mem.eql(u8, field, "values") and std.mem.eql(u8, name, passes);
-        if (!is_passes and !is_identifier(name)) @compileError("sapo: ." ++ field ++ " of a loop invariant names '" ++ name ++ "', which is not a Zig identifier");
+        if (refusal_of(field, name)) |refusal| @compileError("sapo: ." ++ field ++ " of a loop invariant names '" ++ name ++ "', which is " ++ refusal);
         for (names[0..index]) |earlier| {
             if (std.mem.eql(u8, earlier, name)) @compileError("sapo: ." ++ field ++ " of a loop invariant names " ++ name ++ " twice");
         }
@@ -285,6 +286,31 @@ fn is_identifier(name: []const u8) bool {
         if (!std.ascii.isAlphanumeric(byte) and byte != '_') return false;
     }
     return true;
+}
+
+/// Why the list `field` cannot hold `name`, or null when it can.
+fn refusal_of(comptime field: []const u8, comptime name: []const u8) ?[]const u8 {
+    const is_passes = std.mem.eql(u8, name, passes);
+    if (std.mem.eql(u8, field, "values")) return if (is_passes or is_identifier(name)) null else "not a Zig identifier";
+    return if (is_path(name) and !is_passes) null else "not a Zig identifier and no path of fields";
+}
+
+/// Whether `name` is a Zig identifier, or identifiers joined by dots.
+fn is_path(name: []const u8) bool {
+    if (name.len > name_len_max) return false;
+    var parts = std.mem.splitScalar(u8, name, '.');
+    while (parts.next()) |part| {
+        if (!is_identifier(part)) return false;
+    }
+    return true;
+}
+
+test "is_path takes identifiers joined by dots and refuses other text" {
+    try std.testing.expect(is_path("records"));
+    try std.testing.expect(is_path("parser.records.at"));
+    for ([_][]const u8{ "", ".", "records.", ".at", "records..at", "records.0", "records.at,b", "a." ** name_len_max ++ "b" }) |name| {
+        try std.testing.expect(!is_path(name));
+    }
 }
 
 test "is_identifier takes a Zig identifier and refuses other text" {
