@@ -179,6 +179,67 @@ pub fn proof_next_gives_the_message_of_the_stream() void {
   message in a loop needs one, and took about 3 minutes for 32 bytes.
 - A stream of up to 64 bytes takes 16 s, and one of 128 bytes with messages of up to 34 takes 64 s.
 
+### A message that reads back
+
+A program writes messages, and another one reads them. Each value must read back as it was. Two slips break that: a
+text with a zero inside, in a format that ends each text with a zero, and a null that reads back as an empty value
+([`examples/round_trip.zig`](../examples/round_trip.zig)).
+
+The writer and the reader each keep the rest of the buffer, and each field sits at the front of it:
+
+```zig
+    /// Writes the text, and a zero after it. So a text that holds a zero cannot be written.
+    fn text(writer: *Writer, value: []const u8) WriteError!void {
+        if (zero_index(value) != null) return error.ZeroInText;
+        try writer.text_slip(value);
+    }
+```
+
+```zig
+    fn text(reader: *Reader) ReadError![]const u8 {
+        const len = zero_index(reader.rest) orelse return error.TooShort;
+        const value = try reader.bytes(len + 1);
+        return value[0..len];
+    }
+```
+
+The proof writes any text to a buffer of any length, reads it back, and requires the same text. It also requires
+that the two stop at the same byte:
+
+```zig
+/// Whether the reader stopped where the writer did, so that the next field reads back too.
+fn level(reader: Reader, writer: Writer) bool {
+    return reader.rest.ptr == writer.rest.ptr and reader.rest.len == writer.rest.len;
+}
+```
+
+```zig
+fn check_text(comptime write_text: fn (*Writer, []const u8) WriteError!void) void {
+    var text: [field_len_max]u8 = undefined;
+    var storage: [buffer_len_max]u8 = undefined;
+    const value: []const u8 = sapo.any_slice(u8, &text);
+    const buffer = sapo.any_slice(u8, &storage);
+    var writer: Writer = .{ .rest = buffer };
+    write_text(&writer, value) catch |err| {
+        return sapo.assert(err == error.ZeroInText or buffer.len <= value.len, "only a zero or a full buffer is refused");
+    };
+    var reader: Reader = .{ .rest = buffer };
+    const back = reader.text() catch return sapo.assert(false, "the reader takes what the writer wrote");
+    sapo.assert(same(back, value), "the text reads back");
+    sapo.assert(level(reader, writer), "the reader stops where the writer did");
+}
+```
+
+- One proof for each kind of field is enough for a message of any length. A field reads back, and both stop at the
+  same byte, whatever comes after it. So the next field starts at the same place in both.
+- `same` compares one byte, at an index that has any value. A loop over the bytes would cost more.
+- The order of the fields is in no proof of one field. A proof of the whole message holds it, and needs only short
+  fields.
+- Require also what the writer refuses. A writer that refuses each text passes a proof that returns there.
+
+With texts of up to 64 bytes the proof takes 2 s, and with 256 bytes 13 s. The whole message, with two fields of up
+to 8 bytes, takes 3 s. With 16 bytes it takes 5 s, and with 32 bytes 30 s.
+
 ### Other patterns
 
 - A round trip: encode or format any value, then decode or parse it, and require the value back

@@ -60,6 +60,32 @@ pub const split_reads = [_][]const u8{
     "examples/split_reads.zig:112:16: note: [assert] one of the reads gives the message\n",
 };
 
+/// The lines of the operations and of the slip (decision 53).
+pub const vector = [_][]const u8{
+    "sapo: proof_line_len_finds_the_first_end: PROVED in ",
+    "examples/vector.zig:38:42: note: [index_out_of_bounds] index out of bounds\n",
+    "    in line_len_slip at examples/vector.zig:38\n",
+    "examples/vector.zig:21: note: [unwind] a loop here can run more times than the proof's .unwind allows\n",
+    "    in line_len at examples/vector.zig:21\n",
+};
+
+/// The failure in the stub's caller, and the call with no stub (decision 52).
+pub const extern_stub = [_][]const u8{
+    "examples/extern_stub.zig:22:22: note: [integer_out_of_bounds] integer does not fit in destination type\n",
+    "    input i64 = -1 (0xffffffffffffffff) at examples/extern_stub.zig:29\n" ++
+        "    in received_slip at examples/extern_stub.zig:22\n",
+    "examples/extern_stub.zig:14: note: [no-body] no body for callee device_read; give the proof a stub of it with sapo.stub\n",
+    "sapo: proof_received_fits: PROVED in ",
+};
+
+/// A text with a zero inside, which the slip writes, reads back shorter.
+pub const round_trip = [_][]const u8{
+    "sapo: proof_text_reads_back: PROVED in ",
+    "examples/round_trip.zig:126:16: note: [assert] the text reads back\n",
+    "sapo: proof_optional_reads_back: PROVED in ",
+    "examples/round_trip.zig:178:15: note: [cover] a setting can fill the buffer: SATISFIED\n",
+};
+
 /// CBMC 6.11.0 alone gives the first and the last of these proofs the wrong verdict (decision 74).
 pub const pointer_moves = [_][]const u8{
     "sapo: proof_the_write_is_after_the_header: PROVED in ",
