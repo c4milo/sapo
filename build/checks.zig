@@ -174,6 +174,7 @@ pub const feature_examples = [_]CheckedExample{
     .{ .file = "examples/for_invariant.zig", .proofs = 2, .failures = &checks_values.for_invariant },
     .{ .file = "examples/message_lists.zig", .proofs = 2, .failures = &checks_values.message_lists },
     .{ .file = "examples/second_walk.zig", .proofs = 3, .failures = &checks_values.second_walk },
+    .{ .file = "examples/split_reads.zig", .proofs = 3, .failures = &checks_values.split_reads },
     .{ .file = "examples/bit_cast.zig", .proofs = 6, .failures = &checks_values.bit_casts, .failed = 1 },
     // A line that `std.Io.Writer` formats: each proof checks each path apart (decision 55). The
     // solver picks the length, so the check holds its type alone.

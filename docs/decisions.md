@@ -4226,6 +4226,8 @@ What it leaves out:
   length. The walk trusts the parse, and an invariant of one loop cannot state what the other loop
   saw. For 16 bytes, it takes 134 s today.
   On 2026-12-24 a trial proved such a walk with ghost state, and `examples/second_walk.zig` shows it.
+- A split of more than 10 bytes. On 2026-12-24 `examples/split_reads.zig` proved each split of a stream, by
+  induction over the calls of the scanner.
 - Packets of more than 2,048 bytes. A free array of 10,000 bytes passed 4 GiB in the trial. The
   cause was Sapo's own fill of the array, which wrote each element in a pass of its own. Decision 67
   fills it in one step.

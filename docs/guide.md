@@ -99,6 +99,86 @@ fn run_against_the_model(comptime push_into: fn (*Ring, u8) error{Full}!void) vo
 }
 ```
 
+### A stream that reads split
+
+A socket gives a stream in parts, and a part can end inside a message. A scanner joins the parts. It must give the
+same messages, however the reads split the stream
+([`examples/split_reads.zig`](../examples/split_reads.zig)):
+
+```zig
+/// Joins the parts of each message: a length of two bytes, and then that many bytes.
+pub const Scanner = struct {
+    buffer: [message_len_max]u8 = undefined,
+    have: usize = 0,
+
+    /// Takes bytes from the front of `rest` up to the end of one message, and gives that message.
+    /// Gives null when `rest` ends first. The message is good until the next call.
+    pub fn next(scanner: *Scanner, rest: *[]const u8) error{TooLong}!?[]const u8 {
+        if (!scanner.fill(rest, header_len)) return null;
+        const len = std.mem.readInt(u16, scanner.buffer[0..header_len], .big);
+        if (len > payload_len_max) return error.TooLong;
+        if (!scanner.fill(rest, header_len + len)) return null;
+        scanner.have = 0;
+        return scanner.buffer[0 .. header_len + len];
+    }
+```
+
+A proof that runs each split of a stream into reads grows with the stream: two reads of 10 bytes took 87 s. Prove one
+call instead, from each state that the scanner can be in. First, state what a state must hold:
+
+```zig
+/// Whether the scanner holds the first bytes of `stream`, and they are no whole message. The
+/// stream starts at the message that the scanner is in, since no byte before it matters.
+fn agrees(scanner: *const Scanner, stream: []const u8) bool {
+    if (scanner.have > stream.len or scanner.have >= message_len_max) return false;
+    if (index < scanner.have and scanner.buffer[index] != stream[index]) return false;
+    inline for (0..header_len) |byte| {
+        if (byte < scanner.have and scanner.buffer[byte] != stream[byte]) return false;
+    }
+    return scanner.have < header_len or scanner.have < whole_len(stream);
+}
+```
+
+Then prove that one call keeps it, and gives the right message:
+
+```zig
+/// One call gives the message at the front of the stream, or takes the whole read. Then the
+/// scanner agrees with the rest of the stream. The read ends anywhere.
+pub fn proof_next_gives_the_message_of_the_stream() void {
+    var storage: [stream_len_max]u8 = undefined;
+    const stream: []const u8 = sapo.any_slice(u8, &storage);
+    index = sapo.any(usize);
+    var scanner: Scanner = .{ .buffer = sapo.any([message_len_max]u8), .have = sapo.any(usize) };
+    sapo.assume(agrees(&scanner, stream));
+    const held = scanner.have;
+    const end = sapo.any(usize);
+    sapo.assume(held <= end and end <= stream.len);
+    var rest = stream[held..end];
+    const message = scanner.next(&rest) catch {
+        return sapo.assert(whole_len(stream) > message_len_max, "only a long message is refused");
+    } orelse {
+        sapo.assert(rest.len == 0 and scanner.have == end, "the scanner took the whole read");
+        return sapo.assert(agrees(&scanner, stream), "it holds the start of the message");
+    };
+    const whole = whole_len(stream);
+    sapo.assert(message.len == whole, "the message has its own length");
+    if (index < whole) sapo.assert(message[index] == stream[index], "each byte is the stream's");
+    sapo.assert(rest.ptr == stream.ptr + whole and rest.len == end - whole, "the rest starts after the message");
+    sapo.assert(agrees(&scanner, stream[whole..]), "the scanner is ready for the next message");
+    sapo.cover(held == 1 and rest.len > 0, "a read ended in the header, and this one holds more");
+}
+```
+
+- This is a proof by induction. An empty scanner agrees with each stream, which the example's first proof shows. One
+  call from a state that agrees gives the message of the stream, and leaves a state that agrees. So each call of
+  each read does.
+- `agrees` takes a stream that starts at the message that the scanner is in. No byte before it matters. With the whole
+  stream and any start, the proof took ten times as long.
+- `index` is any index of a message, so one comparison covers each byte.
+- `next` gives one message and has no loop, so the proof needs no invariant. A scanner that calls a handler for each
+  message in a loop needs one, and took about 3 minutes for 32 bytes.
+- A stream of up to 64 bytes takes 16 s, and one of 128 bytes with messages of up to 34 takes 64 s.
+
 ### Other patterns
 
 - A round trip: encode or format any value, then decode or parse it, and require the value back

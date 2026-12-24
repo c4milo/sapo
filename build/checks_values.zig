@@ -53,6 +53,13 @@ pub const second_walk = [_][]const u8{
     "examples/second_walk.zig:27:36: note: [index_out_of_bounds] index out of bounds\n",
 };
 
+/// One call of a scanner from any state covers each way that the reads split a stream (decision 65).
+pub const split_reads = [_][]const u8{
+    "sapo: proof_next_gives_the_message_of_the_stream: PROVED in ",
+    "examples/split_reads.zig:100:15: note: [cover] a read ended in the header, and this one holds more: SATISFIED\n",
+    "examples/split_reads.zig:112:16: note: [assert] one of the reads gives the message\n",
+};
+
 pub const enum_values = [_][]const u8{
     "examples/enum_values.zig:19:12: note: [invalid_enum_value] invalid enum value\n    input u8 = ",
     "examples/enum_values.zig:43:20: note: [corrupt_switch] switch on corrupt value\n",
