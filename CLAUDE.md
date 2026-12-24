@@ -251,12 +251,12 @@ does not compile counts as neither.
 - `tools/cbmc_bundle.sh` builds the bundle of CBMC, Kissat and Z3 for the machine that runs it
   (decisions 23, 60, 64 and 66), and gives CBMC the changes of `tools/cbmc_9161.patch` and
   `tools/cbmc_9164.patch`.
-  `.github/workflows/bundle.yml` runs it on three machines and puts each bundle on a release.
+  `.github/workflows/bundle.yml` runs it on two Linux machines and puts each bundle on a release.
   `tools/install_zig.sh`, a copy of stdx's, installs Zig on those machines.
   `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/`, a project that depends on Sapo,
   to check where its build takes CBMC from. Its `build.zig` holds the step of the README's Install,
-  which the README quotes. `.github/workflows/bundle_check.yml` runs it on the three machines.
-  `.github/workflows/examples.yml` runs `zig build test examples` on the three machines.
+  which the README quotes. `.github/workflows/bundle_check.yml` runs it on the two Linux
+  machines. `.github/workflows/examples.yml` runs `zig build test examples` there too.
 - `README.md`: what Sapo is, a first proof, the install, and what a proof covers and trusts.
   `docs/guide.md`: each feature in detail, and the reference of the library and its options. A
   new feature takes a section in the guide and a row in the README's table of features.
@@ -275,15 +275,19 @@ does not compile counts as neither.
   architecture. It takes `cbmc`, `kissat` and `z3` from PATH, or from the bundle when PATH holds no
   `cbmc`. It needs no gcc: the `zig cc` of the build reads the C (decision 25). CBMC 6.11.0 is
   the version Sapo was written against. The workflow `examples` runs `zig build test examples` on
-  each push to main and each pull request, on x86-64 Linux, arm64 Linux and arm64 macOS, with the
-  bundle of the host and a gcc that fails first on PATH.
+  each push to main and each pull request, on x86-64 Linux and arm64 Linux, with the bundle of the
+  host and a gcc that fails first on PATH. No workflow runs on macOS (decision 23 as amended on
+  2026-12-23), so run the step on a Mac before a release.
 - Format: `zig fmt build.zig src examples tools`.
 - Bundle: `tools/cbmc_bundle.sh <work-dir> <output-dir>` builds the bundle for this machine. It
   needs git, cmake, ninja, make, patch, flex, bison 3, python3 and xz, and zig on Linux. To make a
   release, start the workflow `bundle` with the tag
   `bundle-cbmc-<version>-<changes>-kissat-<version>-z3-<version>`, where the changes are `sapo2`,
   the value of `cbmc_changes` in the script. Then pin each bundle in `build.zig.zon` with the hash
-  that `zig fetch <archive>` prints. The workflow refuses a tag whose release holds a file, so a new
+  that `zig fetch <archive>` prints. The workflow builds the two Linux bundles. When it ends, build
+  the bundle of arm64 macOS on a Mac, with bison 3, flex and ninja from Homebrew on PATH. Run `zig
+  build test examples` with the programs of the archive first on PATH. Then add the archive with
+  `gh release upload <tag> <archive>`. The workflow refuses a tag whose release holds a file, so a new
   bundle needs a new tag.
 - Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
   `cbmc` on PATH, which the build must take, and with no `cbmc`, `kissat` or `z3` on PATH, where the
@@ -292,4 +296,4 @@ does not compile counts as neither.
   fails comes first on it, so no run may need either. It needs the network the first time. A
   copy of the project then names Sapo with the README's entry of `build.zig.zon`, and Zig must
   read it as a lazy package that it does not have. The workflow `bundle check` runs it on each
-  push to main and each pull request, on x86-64 Linux, arm64 Linux and arm64 macOS.
+  push to main and each pull request, on x86-64 Linux and arm64 Linux.

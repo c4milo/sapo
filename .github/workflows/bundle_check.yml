@@ -1,7 +1,7 @@
-# Decision 23: tools/bundle_check.sh on each machine that has a bundle. A project that depends on
-# Sapo must take CBMC from PATH first, and with no cbmc on PATH it must fetch the bundle that
-# build.zig.zon pins and prove with it. No cache holds zig-pkg, so each run downloads the bundle
-# as a user's first build does.
+# Decision 23: tools/bundle_check.sh on each Linux machine that has a bundle. On a Mac, a person
+# runs it by hand. A project that depends on Sapo must take CBMC from PATH first, and with no cbmc
+# on PATH it must fetch the bundle that build.zig.zon pins and prove with it. No cache holds
+# zig-pkg, so each run downloads the bundle as a user's first build does.
 name: bundle check
 
 on:
@@ -29,8 +29,6 @@ jobs:
             machine: x86-64 Linux
           - runner: ubuntu-26.04-arm
             machine: arm64 Linux
-          - runner: macos-26
-            machine: arm64 macOS
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:

@@ -12,8 +12,8 @@ input, or refutes with one input. An integer overflow, an index out of bounds, a
 `unreachable` and a `std.debug.assert` are each a property, and so is each `sapo.assert`. A proof
 needs no assertion to find a crash.
 
-The latest release is [v0.1.0](https://github.com/c4milo/sapo/releases/tag/v0.1.0). This README
-describes main, which holds features that came after it. Sapo needs Zig 0.16.0 and CBMC, and was
+The latest release is [v0.2.0](https://github.com/c4milo/sapo/releases/tag/v0.2.0). This README
+describes main, which can hold features that came after it. Sapo needs Zig 0.16.0 and CBMC, and was
 written against CBMC 6.11.0. A commit that changes a verdict, a check name or the report marks its
 subject with `!`.
 
@@ -112,10 +112,10 @@ fails at the `std.debug.assert`.
 2. Add Sapo to `build.zig.zon`:
 
    ```sh
-   zig fetch --save=sapo git+https://github.com/c4milo/sapo#v0.1.0
+   zig fetch --save=sapo git+https://github.com/c4milo/sapo#v0.2.0
    ```
 
-   The command writes the commit of the tag `v0.1.0`. To take a feature that came after it, name a
+   The command writes the commit of the tag `v0.2.0`. To take a feature that came after it, name a
    commit of main in place of the tag. Then add `.lazy = true` to the entry that the command wrote,
    so that Zig fetches Sapo only for a build that asks for it:
 
@@ -244,48 +244,49 @@ own panic. The guide tells how to [replay a failure](docs/guide.md#replay-a-fail
 
 ## More features
 
-Each feature has a section in the [guide](docs/guide.md). A feature that the table marks `main` is
-not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install).
+Each feature has a section in the [guide](docs/guide.md). The table names the first release that
+holds it. A feature that the table marks `main` is in no release yet: to use it, name a commit of
+main in step 2 of [Install](#install).
 
 | Feature | What it does | Release |
 | --- | --- | --- |
 | [Proofs of private functions](docs/guide.md#proofs-of-private-functions) | Proves a private function, from `pub const proofs` in its file. | v0.1.0 |
 | [Stubs and contracts](docs/guide.md#stubs-and-contracts) | Replaces a function in one proof, or checks a contract once and uses it in place of the function. | v0.1.0 |
 | [Loop invariants](docs/guide.md#loop-invariants) | Proves a loop for every count of passes, with no `.unwind`. | v0.1.0 |
-| [`sapo.allocator`](docs/guide.md#other-patterns) | Gives code an allocator whose each allocation can fail, and finds a leak, a double free and a read after a free. | main |
-| [Automatic proofs](docs/guide.md#automatic-proofs) | Proves each public function of a module from one declaration. | main |
-| [Line coverage](docs/guide.md#line-coverage) | Reports each line that no input reaches. | main |
-| [Alerts on GitHub](docs/guide.md#alerts-on-github) | Writes what fails the build to a SARIF file, which GitHub shows as alerts. | main |
-| [Types that state their values](docs/guide.md#types-that-state-their-values) | Lets a type state the rule of its values, and make them, for `sapo.any` and for automatic proofs. | main |
-| [Methods of a type](docs/guide.md#methods-of-a-type) | Proves each method of each enum of a module, and of each other type that states a rule, from the set of the module. | main |
-| [Generic functions](docs/guide.md#generic-functions) | Proves each generic function of a module for each type of a list, and skips each instance that Zig refuses. | main |
-| [Functions named through declarations](docs/guide.md#functions-named-through-declarations) | Proves a generic function that a module names with `pub const`, from its own file or from another. | main |
-| [The cache of results](docs/guide.md#the-cache-of-results) | Gives a proof the result of its last run of CBMC, while its C and CBMC's arguments do not change. | main |
-| [Proofs by name](docs/guide.md#proofs-by-name) | Proves only the proofs whose names, or whose files' names, hold a part that `zig build verify -- <part>` gives. | main |
-| [Vacuous proofs](docs/guide.md#vacuous-proofs) | Fails a proof when no input reaches one of its asserts, or the call of an automatic proof. | main |
-| [Contracts in a set](docs/guide.md#contracts-in-a-set) | Proves a function of an automatic set under its contract, so that a function with a precondition takes a proof. | main |
-| [Pointers with a sentinel](docs/guide.md#pointers-with-a-sentinel) | Gives an automatic proof and a hand proof a C string, or another `[:s]T` or `[*:s]T`. | main |
-| [Floats](docs/guide.md#floats) | Proves the conversions between integers and floats, the casts between float types, and `@rem` of a float with its exact value. The report gives the value of each float input. | main |
-| [Inputs of a failure](docs/guide.md#inputs-of-a-failure) | Gives each input of a failure in its own type, as `input i32 = -1 (0xffffffff)`, with the bits of its width. | main |
-| [Composite inputs](docs/guide.md#composite-inputs) | Gives an input of a struct, an array, a slice, an optional, an error union, an enum or a union as one Zig value, as `.{ .x = -5, .y = 7 }` or `"GET"`. | main |
-| [Loop termination](docs/guide.md#loop-termination) | Proves that a loop ends, from a value that each pass lowers: an unsigned integer, or a tuple of them. | main |
-| [Modules with a target](docs/guide.md#modules-with-a-target) | Proves a module that the build makes with its own target and mode, for the architecture of the proofs, in Debug. | main |
-| [Stubs of private functions](docs/guide.md#stubs-of-private-functions) | Replaces a private function of another file in one proof, which names the function by its path. | main |
-| [Private declarations of a module](docs/guide.md#private-declarations-of-a-module) | Lets a proof file call a private function, or read a constant, a type or a method, of any file of a module, by its path. | main |
-| [Stubs of extern functions](docs/guide.md#stubs-of-extern-functions) | Gives an `extern` C function the body of a stub in one proof, so that a proof can call a C library that it does not build. | main |
-| [Vectors](docs/guide.md#vectors) | Runs each fill of an input in full, so `.unwind` bounds only the loops of the code: a scan of 128 bytes on `@Vector` proves in about 2 s. | main |
-| [Long inputs](docs/guide.md#long-inputs) | Gives a slice of integers any values in one step, so a reader of packets of up to 10,000 bytes proves in about 9 s. | main |
-| [Facts about each item](docs/guide.md#facts-about-each-item) | States a fact about each item of a slice, or about some item, with `sapo.forall` and `sapo.exists`. | main |
-| [Text that a writer formats](docs/guide.md#text-that-a-writer-formats) | Checks each path of a proof apart with `.paths`, so a proof of `Writer.print` fits in memory. | main |
-| [Recursive functions](docs/guide.md#recursive-functions) | Proves the contract of a recursive function at one level: each inner call takes the contract's stub, and `decreases` proves that the recursion ends. | main |
+| [`sapo.allocator`](docs/guide.md#other-patterns) | Gives code an allocator whose each allocation can fail, and finds a leak, a double free and a read after a free. | v0.2.0 |
+| [Automatic proofs](docs/guide.md#automatic-proofs) | Proves each public function of a module from one declaration. | v0.2.0 |
+| [Line coverage](docs/guide.md#line-coverage) | Reports each line that no input reaches. | v0.2.0 |
+| [Alerts on GitHub](docs/guide.md#alerts-on-github) | Writes what fails the build to a SARIF file, which GitHub shows as alerts. | v0.2.0 |
+| [Types that state their values](docs/guide.md#types-that-state-their-values) | Lets a type state the rule of its values, and make them, for `sapo.any` and for automatic proofs. | v0.2.0 |
+| [Methods of a type](docs/guide.md#methods-of-a-type) | Proves each method of each enum of a module, and of each other type that states a rule, from the set of the module. | v0.2.0 |
+| [Generic functions](docs/guide.md#generic-functions) | Proves each generic function of a module for each type of a list, and skips each instance that Zig refuses. | v0.2.0 |
+| [Functions named through declarations](docs/guide.md#functions-named-through-declarations) | Proves a generic function that a module names with `pub const`, from its own file or from another. | v0.2.0 |
+| [The cache of results](docs/guide.md#the-cache-of-results) | Gives a proof the result of its last run of CBMC, while its C and CBMC's arguments do not change. | v0.2.0 |
+| [Proofs by name](docs/guide.md#proofs-by-name) | Proves only the proofs whose names, or whose files' names, hold a part that `zig build verify -- <part>` gives. | v0.2.0 |
+| [Vacuous proofs](docs/guide.md#vacuous-proofs) | Fails a proof when no input reaches one of its asserts, or the call of an automatic proof. | v0.2.0 |
+| [Contracts in a set](docs/guide.md#contracts-in-a-set) | Proves a function of an automatic set under its contract, so that a function with a precondition takes a proof. | v0.2.0 |
+| [Pointers with a sentinel](docs/guide.md#pointers-with-a-sentinel) | Gives an automatic proof and a hand proof a C string, or another `[:s]T` or `[*:s]T`. | v0.2.0 |
+| [Floats](docs/guide.md#floats) | Proves the conversions between integers and floats, the casts between float types, and `@rem` of a float with its exact value. The report gives the value of each float input. | v0.2.0 |
+| [Inputs of a failure](docs/guide.md#inputs-of-a-failure) | Gives each input of a failure in its own type, as `input i32 = -1 (0xffffffff)`, with the bits of its width. | v0.2.0 |
+| [Composite inputs](docs/guide.md#composite-inputs) | Gives an input of a struct, an array, a slice, an optional, an error union, an enum or a union as one Zig value, as `.{ .x = -5, .y = 7 }` or `"GET"`. | v0.2.0 |
+| [Loop termination](docs/guide.md#loop-termination) | Proves that a loop ends, from a value that each pass lowers: an unsigned integer, or a tuple of them. | v0.2.0 |
+| [Modules with a target](docs/guide.md#modules-with-a-target) | Proves a module that the build makes with its own target and mode, for the architecture of the proofs, in Debug. | v0.2.0 |
+| [Stubs of private functions](docs/guide.md#stubs-of-private-functions) | Replaces a private function of another file in one proof, which names the function by its path. | v0.2.0 |
+| [Private declarations of a module](docs/guide.md#private-declarations-of-a-module) | Lets a proof file call a private function, or read a constant, a type or a method, of any file of a module, by its path. | v0.2.0 |
+| [Stubs of extern functions](docs/guide.md#stubs-of-extern-functions) | Gives an `extern` C function the body of a stub in one proof, so that a proof can call a C library that it does not build. | v0.2.0 |
+| [Vectors](docs/guide.md#vectors) | Runs each fill of an input in full, so `.unwind` bounds only the loops of the code: a scan of 128 bytes on `@Vector` proves in about 2 s. | v0.2.0 |
+| [Long inputs](docs/guide.md#long-inputs) | Gives a slice of integers any values in one step, so a reader of packets of up to 10,000 bytes proves in about 9 s. | v0.2.0 |
+| [Facts about each item](docs/guide.md#facts-about-each-item) | States a fact about each item of a slice, or about some item, with `sapo.forall` and `sapo.exists`. | v0.2.0 |
+| [Text that a writer formats](docs/guide.md#text-that-a-writer-formats) | Checks each path of a proof apart with `.paths`, so a proof of `Writer.print` fits in memory. | v0.2.0 |
+| [Recursive functions](docs/guide.md#recursive-functions) | Proves the contract of a recursive function at one level: each inner call takes the contract's stub, and `decreases` proves that the recursion ends. | v0.2.0 |
 | [Loop invariants of a `for`](docs/guide.md#loop-invariants-of-a-for) | Gives the invariant of a `for` loop the passes that the loop finished, as `sapo.passes`. | main |
-| [Loop invariants by path](docs/guide.md#loop-invariants-by-path) | Gives a loop invariant to a generic function, or to a private function of another file, by its path. | main |
-| [Contracts by path](docs/guide.md#contracts-by-path) | Checks the contract of a generic function, or of a private function of another file, by its path, and uses it in place of the function. | main |
-| [The search for a byte](docs/guide.md#the-search-for-a-byte) | Checks a contract of the search of `std.mem` for one byte, and uses it in a parser in place of the search. | main |
-| [Object bits](docs/guide.md#object-bits) | Starts a proof with a contract or loop invariants at 10 object bits, and runs it again at 12 and then 16 when it runs out of objects. | main |
-| [Copies of a free length](docs/guide.md#copies-of-a-free-length) | Copies the items of each `@memcpy` and `@memmove` whose length an input decides one by one, up to `.copy_len_max`, so that a proof of a parser or a buffer fits in memory. | main |
-| [Reads of undefined memory](docs/guide.md#reads-of-undefined-memory) | Fails a read of a byte that `undefined` wrote, through copies, returns and arguments, with `.undefined_reads`. | main |
-| [Solvers](docs/guide.md#solvers) | Proves with MiniSat, CaDiCaL or Kissat, or with Z3, which proves that two forms of one product are equal. | v0.1.0, Z3 in main |
+| [Loop invariants by path](docs/guide.md#loop-invariants-by-path) | Gives a loop invariant to a generic function, or to a private function of another file, by its path. | v0.2.0 |
+| [Contracts by path](docs/guide.md#contracts-by-path) | Checks the contract of a generic function, or of a private function of another file, by its path, and uses it in place of the function. | v0.2.0 |
+| [The search for a byte](docs/guide.md#the-search-for-a-byte) | Checks a contract of the search of `std.mem` for one byte, and uses it in a parser in place of the search. | v0.2.0 |
+| [Object bits](docs/guide.md#object-bits) | Starts a proof with a contract or loop invariants at 10 object bits, and runs it again at 12 and then 16 when it runs out of objects. | v0.2.0 |
+| [Copies of a free length](docs/guide.md#copies-of-a-free-length) | Copies the items of each `@memcpy` and `@memmove` whose length an input decides one by one, up to `.copy_len_max`, so that a proof of a parser or a buffer fits in memory. | v0.2.0 |
+| [Reads of undefined memory](docs/guide.md#reads-of-undefined-memory) | Fails a read of a byte that `undefined` wrote, through copies, returns and arguments, with `.undefined_reads`. | v0.2.0 |
+| [Solvers](docs/guide.md#solvers) | Proves with MiniSat, CaDiCaL or Kissat, or with Z3, which proves that two forms of one product are equal. | v0.1.0, Z3 in v0.2.0 |
 
 The guide's [reference](docs/guide.md#reference) lists each name of the library and each option of
 a proof and of `add_proofs`.
@@ -356,7 +357,8 @@ A trusted program can be wrong. CBMC 6.11.0 misreads a digit after an octal esca
 as an escape of its own ([`docs/design.md`](docs/design.md) §7). CBMC 6.11.0's `fmod` also gives
 0 for 7 and 3, so Sapo gives `@rem` of a float an exact body of its own
 ([The remainder of a float](docs/guide.md#the-remainder-of-a-float)). A test pins each fact of the
-C that the driver reads (§3), and CI proves each example on three machines.
+C that the driver reads (§3), and CI proves each example on x86-64 and arm64
+Linux.
 
 Three checks of your own lower what a verdict trusts:
 
