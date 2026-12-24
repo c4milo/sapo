@@ -12,15 +12,15 @@ input, or refutes with one input. An integer overflow, an index out of bounds, a
 `unreachable` and a `std.debug.assert` are each a property, and so is each `sapo.assert`. A proof
 needs no assertion to find a crash.
 
-The latest release is [v0.2.0](https://github.com/c4milo/sapo/releases/tag/v0.2.0). This README
+The latest release is [v0.2.1](https://github.com/c4milo/sapo/releases/tag/v0.2.1). This README
 describes main, which can hold features that came after it. Sapo needs Zig 0.16.0 and CBMC, and was
 written against CBMC 6.11.0. A commit that changes a verdict, a check name or the report marks its
 subject with `!`.
 
 > [!WARNING]
 > v0.1.0 and v0.2.0 can report PROVED for a false property. It takes a slice that moves on one of two paths, and
-> then a write through it, as [`examples/pointer_moves.zig`](examples/pointer_moves.zig) shows. Take a later
-> version, and run each proof again.
+> then a write through it, as [`examples/pointer_moves.zig`](examples/pointer_moves.zig) shows. Take v0.2.1 or
+> later, and run each proof again.
 
 - [A first proof](#a-first-proof)
 - [Install](#install)
@@ -117,10 +117,10 @@ fails at the `std.debug.assert`.
 2. Add Sapo to `build.zig.zon`:
 
    ```sh
-   zig fetch --save=sapo git+https://github.com/c4milo/sapo#v0.2.0
+   zig fetch --save=sapo git+https://github.com/c4milo/sapo#v0.2.1
    ```
 
-   The command writes the commit of the tag `v0.2.0`. To take a feature that came after it, name a
+   The command writes the commit of the tag `v0.2.1`. To take a feature that came after it, name a
    commit of main in place of the tag. Then add `.lazy = true` to the entry that the command wrote,
    so that Zig fetches Sapo only for a build that asks for it:
 
@@ -287,8 +287,8 @@ main in step 2 of [Install](#install).
 | [Facts about each item](docs/guide.md#facts-about-each-item) | States a fact about each item of a slice, or about some item, with `sapo.forall` and `sapo.exists`. | v0.2.0 |
 | [Text that a writer formats](docs/guide.md#text-that-a-writer-formats) | Checks each path of a proof apart with `.paths`, so a proof of `Writer.print` fits in memory. | v0.2.0 |
 | [Recursive functions](docs/guide.md#recursive-functions) | Proves the contract of a recursive function at one level: each inner call takes the contract's stub, and `decreases` proves that the recursion ends. | v0.2.0 |
-| [Loop invariants of a `for`](docs/guide.md#loop-invariants-of-a-for) | Gives the invariant of a `for` loop the passes that the loop finished, as `sapo.passes`. | main |
-| [Fields in `.modifies`](docs/guide.md#fields-in-modifies) | Names the field that a loop writes, as `records.at`, so that an iterator keeps the message that it reads. | main |
+| [Loop invariants of a `for`](docs/guide.md#loop-invariants-of-a-for) | Gives the invariant of a `for` loop the passes that the loop finished, as `sapo.passes`. | v0.2.1 |
+| [Fields in `.modifies`](docs/guide.md#fields-in-modifies) | Names the field that a loop writes, as `records.at`, so that an iterator keeps the message that it reads. | v0.2.1 |
 | [Loop invariants by path](docs/guide.md#loop-invariants-by-path) | Gives a loop invariant to a generic function, or to a private function of another file, by its path. | v0.2.0 |
 | [Contracts by path](docs/guide.md#contracts-by-path) | Checks the contract of a generic function, or of a private function of another file, by its path, and uses it in place of the function. | v0.2.0 |
 | [The search for a byte](docs/guide.md#the-search-for-a-byte) | Checks a contract of the search of `std.mem` for one byte, and uses it in a parser in place of the search. | v0.2.0 |
