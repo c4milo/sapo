@@ -49,6 +49,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/bit_cast.zig",
     "examples/vector_invariant.zig",
     "examples/for_invariant.zig",
+    "examples/message_lists.zig",
     "examples/formatting.zig",
     "examples/recursion.zig",
     "examples/object_bits.zig",

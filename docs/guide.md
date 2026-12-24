@@ -1754,6 +1754,45 @@ const escape_invariant = sapo.loop_invariant(escape, escape_holds, .{
 - A `while` loop has none, and Sapo stops with exit status 2. Name the variable that the loop counts with.
 - `holds` takes `sapo.passes` as a `usize`, whatever type the function counts with.
 
+A message of a binary protocol often holds lists: a count, then that many items. A parser writes each item
+to an array of its caller, in a `for` loop for each list. The proof wants a fact about each item. An
+invariant for one item is enough, when its index takes any value
+([`examples/message_lists.zig`](../examples/message_lists.zig)):
+
+```zig
+/// Any index. An invariant for this one item holds for each item, since a proof takes every index.
+var item: usize = 0;
+
+/// Holds before each pass over the formats: each format that the loop read is 0 or 1.
+fn formats_hold(passes: usize, at: usize, payload: []const u8, formats: []u16) bool {
+    return at <= payload.len and (item >= passes or item >= formats.len or formats[item] <= 1);
+}
+
+/// Holds before each pass over the values: each value that the loop read is in the payload.
+fn values_hold(passes: usize, at: usize, payload: []const u8, values: []Value) bool {
+    return at <= payload.len and (item >= passes or item >= values.len or is_inside(values[item], payload));
+}
+```
+
+Each list takes an invariant of its own, and `.loop` counts the loops of the function from 0:
+
+```zig
+const parse_invariants = [_]sapo.LoopInvariant{
+    sapo.loop_invariant(parse, formats_hold, .{
+        .values = &.{ sapo.passes, "at", "payload", "formats" },
+        .modifies = &.{"formats"},
+    }),
+    sapo.loop_invariant(parse, values_hold, .{
+        .loop = 1,
+        .values = &.{ sapo.passes, "at", "payload", "values" },
+        .modifies = &.{"values"},
+    }),
+};
+```
+
+The proof gives `item` any value before it calls `parse`. After the call, it reads the item of that index. Two
+lists of up to 16 items, in a payload of up to 256 bytes, take about 25 s.
+
 ### Loop invariants by path
 
 `sapo.loop_invariant` takes the function itself. Two kinds of functions have no name in Zig that a
