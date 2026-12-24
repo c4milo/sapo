@@ -1,0 +1,52 @@
+Give Z3 a read of a struct as another struct type, member by member
+
+tools/cbmc_bundle.sh applies this change to CBMC 6.11.0 (decision 69). A pointer can point to one of
+two constants of one struct type, and the code can read it as another struct type that starts with
+the same members. CBMC writes the read as a cast from struct to struct. Its path to Z3 has no case
+for that cast, and stops. The change takes each member by its name, as CBMC's SAT path does.
+
+The change is Sapo's own, and CBMC's license holds for it. Drop this file when a release of CBMC has
+the change: git apply then fails, and the script stops.
+
+diff --git a/src/solvers/smt2/smt2_conv.cpp b/src/solvers/smt2/smt2_conv.cpp
+index 1d429ce..7da04a8 100644
+--- a/src/solvers/smt2/smt2_conv.cpp
++++ b/src/solvers/smt2/smt2_conv.cpp
+@@ -3542,6 +3542,37 @@ void smt2_convt::convert_typecast(const typecast_exprt &expr)
+       UNEXPECTEDCASE(
+         "Unknown typecast " + src_type.id_string() + " -> rational");
+   }
++  else if(
++    (dest_type.id() == ID_struct || dest_type.id() == ID_struct_tag) &&
++    (src_type.id() == ID_struct || src_type.id() == ID_struct_tag))
++  {
++    // Dereferencing yields such a cast when the components of the destination
++    // type are a prefix of those of the source type. As the SAT back-end does,
++    // take each component from the one of the same name.
++    const struct_typet &dest_struct =
++      dest_type.id() == ID_struct_tag
++        ? ns.follow_tag(to_struct_tag_type(dest_type))
++        : to_struct_type(dest_type);
++    const struct_typet &src_struct =
++      src_type.id() == ID_struct_tag
++        ? ns.follow_tag(to_struct_tag_type(src_type))
++        : to_struct_type(src_type);
++
++    exprt::operandst operands;
++    for(const auto &component : dest_struct.components())
++    {
++      const auto &src_component =
++        src_struct.get_component(component.get_name());
++      if(
++        src_component.is_nil() || src_component.type() != component.type())
++      {
++        UNEXPECTEDCASE("TODO typecast between structs of other components");
++      }
++      operands.push_back(
++        member_exprt{src, component.get_name(), component.type()});
++    }
++    convert_expr(struct_exprt{std::move(operands), dest_type});
++  }
+   else
+     UNEXPECTEDCASE(
+       "TODO typecast8 "+src_type.id_string()+" -> "+dest_type.id_string());

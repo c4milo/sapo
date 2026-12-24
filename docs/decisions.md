@@ -4856,3 +4856,9 @@ What was built in the driver:
 - `pointer_move.zig` rewrites each statement of the form above, with `+` and with `-`.
 - `examples/pointer_moves.zig` holds the write that CBMC lost, the slip that passed, and a pointer that moves back.
 - The guide names the case that the driver cannot rewrite, a pointer that the code itself makes from an integer.
+
+What was built for the bundle:
+
+- `tools/cbmc_moved_pointer.patch` holds the change above, and `tools/cbmc_struct_cast.patch` that of decision 69.
+- `check_moved_pointer` and `check_struct_cast` of `tools/cbmc_bundle.sh` give CBMC a claim that is true and one
+  that is false. CBMC must prove the first and refute the second. The bundle before fails both checks.
