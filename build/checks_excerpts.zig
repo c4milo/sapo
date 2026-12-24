@@ -52,6 +52,7 @@ pub const excerpt_sources = [_][]const u8{
     "examples/message_lists.zig",
     "examples/second_walk.zig",
     "examples/split_reads.zig",
+    "examples/round_trip.zig",
     "examples/formatting.zig",
     "examples/recursion.zig",
     "examples/object_bits.zig",

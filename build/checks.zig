@@ -154,27 +154,16 @@ pub const feature_examples = [_]CheckedExample{
     .{ .file = "examples/std_contracts.zig", .proofs = 6, .failures = &checks_contracts.std_contracts },
     // A stub gives an extern C function a body in its proof, and the report gives the stub's input
     // at the stub's line. A proof with no stub fails at the call, with a hint (decision 52).
-    .{ .file = "examples/extern_stub.zig", .proofs = 3, .failures = &.{
-        "examples/extern_stub.zig:22:22: note: [integer_out_of_bounds] integer does not fit in destination type\n",
-        "    input i64 = -1 (0xffffffffffffffff) at examples/extern_stub.zig:29\n" ++
-            "    in received_slip at examples/extern_stub.zig:22\n",
-        "examples/extern_stub.zig:14: note: [no-body] no body for callee device_read; give the proof a stub of it with sapo.stub\n",
-        "sapo: proof_received_fits: PROVED in ",
-    } },
+    .{ .file = "examples/extern_stub.zig", .proofs = 3, .failures = &checks_values.extern_stub },
     // A fill of Sapo's runs in full whatever .unwind says, and a vector operation is a loop over
     // its lanes: an .unwind of the count of lanes fails there (decision 53).
-    .{ .file = "examples/vector.zig", .proofs = 3, .failures = &.{
-        "sapo: proof_line_len_finds_the_first_end: PROVED in ",
-        "examples/vector.zig:38:42: note: [index_out_of_bounds] index out of bounds\n",
-        "    in line_len_slip at examples/vector.zig:38\n",
-        "examples/vector.zig:21: note: [unwind] a loop here can run more times than the proof's .unwind allows\n",
-        "    in line_len at examples/vector.zig:21\n",
-    } },
+    .{ .file = "examples/vector.zig", .proofs = 3, .failures = &checks_values.vector },
     .{ .file = "examples/vector_invariant.zig", .proofs = 3, .failures = &checks_values.vector_invariant },
     .{ .file = "examples/for_invariant.zig", .proofs = 2, .failures = &checks_values.for_invariant },
     .{ .file = "examples/message_lists.zig", .proofs = 2, .failures = &checks_values.message_lists },
     .{ .file = "examples/second_walk.zig", .proofs = 3, .failures = &checks_values.second_walk },
     .{ .file = "examples/split_reads.zig", .proofs = 3, .failures = &checks_values.split_reads },
+    .{ .file = "examples/round_trip.zig", .proofs = 4, .failures = &checks_values.round_trip },
     .{ .file = "examples/pointer_moves.zig", .proofs = 3, .failures = &checks_values.pointer_moves },
     .{ .file = "examples/bit_cast.zig", .proofs = 6, .failures = &checks_values.bit_casts, .failed = 1 },
     // A line that `std.Io.Writer` formats: each proof checks each path apart (decision 55). The
