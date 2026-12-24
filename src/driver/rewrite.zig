@@ -1,13 +1,15 @@
 //! Rewrites the C of a proof build for CBMC (decisions 4 and 5): each check call becomes a
 //! property at its site, a `#line` before each line of a mapped function gives CBMC the Zig file
 //! and line, and a prelude gives the functions that sapo.zig declares `extern` their bodies. Each
-//! comparison of two pointers by their order compares their addresses (decision 28).
+//! comparison of two pointers by their order compares their addresses (decision 28), and each move of
+//! a pointer is arithmetic of pointers (decision 74).
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const checks = @import("checks.zig");
 const copies = @import("copies.zig");
 const c_reader = @import("c_text.zig");
+const pointer_move = @import("pointer_move.zig");
 const pointer_order = @import("pointer_order.zig");
 const assembly = @import("assembly.zig");
 const lines = @import("lines.zig");
@@ -209,14 +211,15 @@ const Rewriter = struct {
         const column = if (position) |known| known.column else 0;
         const replacement = try checks.rewrite(rewriter.arena, statement, column, &rewriter.strings) orelse
             try assembly.rewrite(rewriter.arena, statement, column) orelse
-            return rewriter.write_replacement(line, statement, try rewriter.bounded(statement, column));
+            return rewriter.write_replacement(line, statement, try rewriter.without_check(statement, column));
         rewriter.output.checks_rewritten += 1;
         try rewriter.write_replacement(line, statement, replacement);
     }
 
-    /// A `memset` of a slice under its `if`, a copy of a slice after the piece that bounds it, or
-    /// `statement`.
-    fn bounded(rewriter: *Rewriter, statement: []const u8, column: u32) ![]const u8 {
+    /// A `memset` of a slice under its `if`, a copy of a slice after the piece that bounds it, a
+    /// move of a pointer by bytes, or `statement`.
+    fn without_check(rewriter: *Rewriter, statement: []const u8, column: u32) ![]const u8 {
+        if (try pointer_move.rewrite(rewriter.arena, statement)) |move| return move;
         const types = rewriter.options.copies orelse return rewrite_memset.guarded(rewriter.arena, statement);
         return types.bounded(rewriter.arena, try rewrite_memset.guarded(rewriter.arena, statement), column);
     }
@@ -412,39 +415,6 @@ test "rewrite puts the reach check of an automatic proof on its mark, with the f
     // A step of a contract comes before the function under the contract (decision 39).
     try testing.expectEqual(1, std.mem.count(u8, output.text, "call__2(); __CPROVER_assert(0, \"reach_call|0|demo_add__5\");\n sapo_contract_before_call__8(t1);\n"));
     try testing.expectEqual(3, std.mem.count(u8, output.text, "reach_call|"));
-}
-
-test "rewrite compares the addresses of the pointer parameters and locals of each function" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    var locator: Locator = try .init(arena, testing.io, &.{});
-    const c_text =
-        \\static bool f__4(uint8_t *const a0 zig_nonstring, uint64_t const a1, uint8_t *const a2) {
-        \\ uint8_t *t1 zig_nonstring;
-        \\ uint64_t t2;
-        \\ bool t3;
-        \\ uint8_t *t4;
-        \\ t3 = a0 < a2;
-        \\ t3 = t1 >= t4;
-        \\ t3 = a1 >= t2;
-        \\ return t3;
-        \\}
-        \\static bool g__5(uint64_t const a0) {
-        \\ uint64_t t1;
-        \\ bool t3;
-        \\ t3 = a0 >= t1;
-        \\ return t3;
-        \\}
-    ;
-    const output = try rewrite(arena, &locator, c_text, "out.c", .{});
-    try testing.expectEqual(2, output.comparisons_rewritten);
-    for ([_][]const u8{
-        "\n t3 = (uintptr_t)a0 < (uintptr_t)a2;\n",
-        "\n t3 = (uintptr_t)t1 >= (uintptr_t)t4;\n",
-        "\n t3 = a1 >= t2;\n",
-        "\n t3 = a0 >= t1;\n",
-    }) |line| try testing.expect(std.mem.indexOf(u8, output.text, line) != null);
 }
 
 test "rewrite sends each call of a function under a contract to its dispatcher, past its definition" {

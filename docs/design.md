@@ -25,8 +25,8 @@
    module of the proof file's graph, less the tables that Sapo's module imports (decision 50).
    It reads a link to a `.zig` file as that file, and enters no linked folder.
 8. The driver rewrites the C: a property at each check call and at each check that only the LLVM IR
-   holds, a comparison of addresses at each order of two pointers (§5), C in place of each `asm`
-   (§6), and a `#line` before each line of a function it found (§4). It writes the result to
+   holds, a comparison of addresses at each order of two pointers (§5), arithmetic of pointers at each
+   move of a pointer (§5), C in place of each `asm` (§6), and a `#line` before each line of a function it found (§4). It writes the result to
    `proofs.sapo.c`.
 9. For each proof, the driver runs `zig cc -E` on that file, then CBMC on the result from the
    proof's entry point, `sapo_<name>`, and reads CBMC's JSON (§7). A proof with loop invariants
@@ -292,6 +292,8 @@ each one. A Zig update must check each fact again.
 - `@returnAddress()` is `__builtin_extract_return_addr(__builtin_return_address(0))`, and
   `@frameAddress()` is `__builtin_frame_address(0)`, because `zig cc` has the builtins. CBMC has
   no body for the three builtins. `examples/memory.zig` pins this fact.
+- A move of a pointer by a count of items is one statement: `t<n> = (T *)(((uintptr_t)<pointer>) +
+  (<count>*sizeof(T)));`, or the same with `-`. A slice of a slice writes one, also for a start of 0.
 - Zig orders two pointers only of the type `[*c]`. The C backend writes an order of two pointers
   as one statement, `t<n> = <left> <operator> <right>;`, with a space on each side of `<`, `<=`,
   `>` or `>=`. A comparison of two `[*c]` pointers writes one, and the check of a `@memcpy` writes
@@ -424,6 +426,10 @@ shows the inline function's line. Each check keeps its own property; only its po
   the start of its function where the C lacks the place. A function of the C that the IR lacks gets
   the check `missing_checks`. LLVM drops a function that no proof reaches, so no proof reaches that
   check.
+- A move of a pointer (§3) is arithmetic of a pointer to bytes: `(T *)(((uint8_t *)<pointer>) +
+  (<count>*sizeof(T)))` (decision 74). CBMC 6.11.0 can lose the object of a pointer that comes from an
+  integer, where two paths meet. A write through it then changed no byte, and a proof of a false property
+  passed. `pointer_move.zig` writes the move, and `examples/pointer_moves.zig` holds the verdicts.
 - An order of two pointers (§3) compares their addresses: `t<n> = (uintptr_t)<left> <operator>
   (uintptr_t)<right>;` (decision 28). CBMC then adds no `pointer` and no `pointer_arithmetic`
   property for the comparison, as Zig has no safety check of one.

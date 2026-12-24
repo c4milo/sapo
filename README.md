@@ -17,6 +17,11 @@ describes main, which can hold features that came after it. Sapo needs Zig 0.16.
 written against CBMC 6.11.0. A commit that changes a verdict, a check name or the report marks its
 subject with `!`.
 
+> [!WARNING]
+> v0.1.0 and v0.2.0 can report PROVED for a false property. It takes a slice that moves on one of two paths, and
+> then a write through it, as [`examples/pointer_moves.zig`](examples/pointer_moves.zig) shows. Take a later
+> version, and run each proof again.
+
 - [A first proof](#a-first-proof)
 - [Install](#install)
 - [Write a proof](#write-a-proof)
@@ -360,7 +365,10 @@ A trusted program can be wrong. CBMC 6.11.0 misreads a digit after an octal esca
 `std.unicode.utf8ValidateSlice` failed on a check that holds. The driver now writes each such digit
 as an escape of its own ([`docs/design.md`](docs/design.md) §7). CBMC 6.11.0's `fmod` also gives
 0 for 7 and 3, so Sapo gives `@rem` of a float an exact body of its own
-([The remainder of a float](docs/guide.md#the-remainder-of-a-float)). A test pins each fact of the
+([The remainder of a float](docs/guide.md#the-remainder-of-a-float)). And CBMC 6.11.0 can lose a write
+through a pointer that comes from an integer, so a proof of a false property passed. Zig's C moves each
+pointer that way, and the driver writes each move as arithmetic of pointers
+([`examples/pointer_moves.zig`](examples/pointer_moves.zig)). A test pins each fact of the
 C that the driver reads (§3), and CI proves each example on x86-64 and arm64
 Linux.
 

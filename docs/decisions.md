@@ -4775,3 +4775,84 @@ What was built:
 - The reader of C types lost a field whose name is a word of C, such as `register`, since Zig writes it as
   `zig_e_register`. It now keeps it.
 - `examples/second_walk.zig` keeps its payload in the iterator.
+
+## 74. A false PROVED from a pointer that moves on one of two paths (2026-12-24)
+
+**Ruled** on 2026-12-24. The owner took each proposed answer: both changes, the driver's change on `main` first, a
+new bundle after it, and v0.2.1 as soon as the driver's change is on `main`.
+
+Sapo can report PROVED for a property that is false. A trial of proofs for a writer of messages found it, as a
+failure of correct code.
+
+```zig
+fn skip(rest: *[]u8) error{NoSpace}!void {
+    if (rest.len < 4) return error.NoSpace;
+    rest.* = rest.*[4..];
+}
+
+pub fn proof_wrong_byte_4_is_not_written() void {
+    var buffer: [8]u8 = @splat(0);
+    var rest: []u8 = buffer[0..sapo.any(u3)];
+    skip(&rest) catch return;
+    if (rest.len == 0) return;
+    rest[0] = 1;
+    sapo.assert(buffer[4] == 0, "byte 4 is not written"); // PROVED, and it is false
+}
+```
+
+The same proof with `buffer[4] == 1` fails, and it is true. v0.1.0 and v0.2.0 give both wrong verdicts too. Code of this
+shape is usual in a parser and in a writer: a function moves a slice, or returns an error and leaves it.
+
+The cause has two parts:
+
+- Zig's C backend moves each pointer through an integer: `t8 = (uint8_t *)(((uintptr_t)t8) + (4ul*sizeof(uint8_t)));`.
+- CBMC keeps the objects that a pointer can point to, each with an offset. Where two paths meet, one path can give
+  `buffer` at offset 0, and the other `buffer` at an offset that CBMC does not know. For a pointer that comes from
+  an integer, `value_sett::get_value_set_rec` adds the second entry with the `insert` of a map. An `insert` changes
+  no entry that is there. So offset 0 stays, and a write through the pointer changes no byte of `buffer[4..]`. A
+  read through it gives any value, so correct code can fail.
+
+The unpatched CBMC 6.11.0 has the fault, and its development version of 2026-12-22 holds the same line. Two web
+searches found no report of it.
+
+Two trials corrected it:
+
+- **The driver.** Sapo writes the move as arithmetic of a pointer to bytes:
+  `t8 = (uint8_t *)(((uint8_t *)t8) + (4ul*sizeof(uint8_t)));`. About 10,700 moves in the C of the examples have this
+  one form. CBMC then knows the offset too.
+- **CBMC.** `make_union(dest, tmp);` replaces the `insert`. It is one line.
+
+| proof | the right result | today | the driver | CBMC |
+|---|---|---|---|---|
+| the proof above | FAILED | PROVED | FAILED | FAILED |
+| the same with `buffer[4] == 1` | PROVED | FAILED | PROVED | PROVED |
+| a move with `@intFromPtr` and `@ptrFromInt` in the program itself | FAILED | PROVED | PROVED | FAILED |
+| a value of up to 64 bytes, written and read back | PROVED | FAILED | PROVED, 3 s, 179 MiB | PROVED, 20 s, 1,445 MiB |
+
+With the driver's change, each example gives the verdict that it gave before, on x86-64 Linux. So it does with
+both changes.
+
+The questions:
+
+1. What Sapo does. Proposed: both. The change to CBMC covers each program. The driver's change covers the moves of
+   Zig's own C for a `cbmc` on PATH too, and makes proofs faster. The alternatives:
+   - The change to CBMC alone. A user whose own `cbmc` is on PATH then keeps the false PROVED.
+   - The driver alone. A program that moves a pointer through an integer itself keeps the false PROVED.
+   - `--no-propagation` for each proof. It gives the right verdicts, and needs no new C. But CBMC then counts no loop
+     itself: a loop of four passes ran without end until the proof had an `.unwind`.
+2. The order. Proposed: the driver's change first, since it needs no bundle and corrects the usual case at once. The
+   new bundle follows as `cbmc-6.11.0-sapo3-kissat-4.0.4-z3-5.5.0`. It also takes the change of decision 69, which
+   waits for a bundle with another reason.
+3. The checks. Proposed: the two proofs above become an example with one proof that passes and one with `.should_fail`.
+   `tools/bundle_check` gets the proof with `@ptrFromInt`, which fails under each older bundle.
+4. The releases. Proposed: a release v0.2.1 as soon as the driver's change is on `main`. Its notes say that v0.1.0
+   and v0.2.0 can give a false PROVED, and show the code above. Each user should then run each proof again. The
+   alternative waits for the bundle, so that one release holds both.
+5. The report to CBMC. Proposed: the owner sends it, with a C program of 18 lines and the one-line change. A session
+   does not post to CBMC's issues.
+
+What was built in the driver:
+
+- `pointer_move.zig` rewrites each statement of the form above, with `+` and with `-`.
+- `examples/pointer_moves.zig` holds the write that CBMC lost, the slip that passed, and a pointer that moves back.
+- The guide names the case that the driver cannot rewrite, a pointer that the code itself makes from an integer.

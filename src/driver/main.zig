@@ -336,10 +336,12 @@ test {
     _ = own_exports;
     _ = bit_casts;
     _ = lanes;
+    _ = @import("pointer_move.zig");
     _ = @import("pointer_order.zig");
     _ = @import("copies.zig");
     _ = @import("report_check.zig");
     _ = @import("rewrite_floats.zig");
+    _ = @import("rewrite_pointers_test.zig");
     _ = @import("rewrite_memset.zig");
     _ = @import("rewrite_prelude.zig");
     _ = @import("rewrite_contract.zig");
