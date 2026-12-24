@@ -38,6 +38,16 @@ pub const cases = struct {
         pub const proof_a_options: sapo.Options = .{ .undefined_reads = true, .contract = count_contract.checked };
     };
 
+    pub const invariant_passes_type = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{sapo.loop_invariant(count, small, .{ .values = &.{sapo.passes} })} };
+    };
+
+    pub const invariant_passes_modifies = struct {
+        pub fn proof_a() void {}
+        pub const proof_a_options: sapo.Options = .{ .loop_invariants = &.{sapo.loop_invariant(count, small, .{ .values = &.{"index"}, .modifies = &.{sapo.passes} })} };
+    };
+
     pub const object_bits_zero = struct {
         pub fn proof_a() void {}
         pub const proof_a_options: sapo.Options = .{ .object_bits = 0 };

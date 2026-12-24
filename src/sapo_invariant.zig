@@ -33,6 +33,9 @@ const check_path = @import("sapo_contract_stub.zig").check_path;
 pub const loop_invariants_max = 16;
 /// The most values that one invariant takes, and the most names of its `.modifies`.
 pub const values_max = 16;
+/// The name in `.values` of the passes that a `for` loop finished, which `holds` takes as a `usize`
+/// (decision 72). It is 0 before the first pass. A `while` loop has none: its own variable counts.
+pub const passes = "sapo.passes";
 /// The longest name of a value.
 pub const name_len_max = 64;
 /// The most fields of the tuple that a `.decreases` gives. The driver calls the function once for
@@ -66,8 +69,8 @@ pub const LoopInvariantOptions = struct {
     /// The loop of the function, counted from 0 in the order of the source. A loop inside another
     /// counts after the outer loop. An `inline` loop does not count.
     loop: u32 = 0,
-    /// The names of the values that `holds` takes, in its order: a parameter of the function, or
-    /// a `var` or `const` that the function declares before the loop.
+    /// The names of the values that `holds` takes, in its order: a parameter of the function, a
+    /// `var` or `const` that the function declares before the loop, or `sapo.passes`.
     values: []const []const u8 = &.{},
     /// The names of the slices and pointers whose memory the loop writes. The loop may write the
     /// whole object that each one points into. A write to other memory fails the proof.
@@ -109,6 +112,7 @@ fn invariant_of(comptime holds: anytype, comptime options: anytype) LoopInvarian
     comptime {
         const typed = typed_options(options);
         check_holds(@TypeOf(holds), typed.values.len);
+        check_passes(@TypeOf(holds), typed.values);
         check_names("values", typed.values);
         check_names("modifies", typed.modifies);
         var invariant: LoopInvariant = .{
@@ -253,12 +257,21 @@ fn check_holds(comptime Holds: type, comptime values_len: usize) void {
     if (values_len > values_max) @compileError(std.fmt.comptimePrint("sapo: a loop invariant takes at most {d} values", .{values_max}));
 }
 
-/// Refuses a name that is not a Zig identifier, and a name that the list holds twice. The
-/// manifest joins the names with commas, so a name holds no other byte.
+/// Refuses a `holds` that takes the passes of the loop as another type than `usize`.
+fn check_passes(comptime Holds: type, comptime values: []const []const u8) void {
+    for (values, @typeInfo(Holds).@"fn".params, 1..) |name, param, number| {
+        if (!std.mem.eql(u8, name, passes) or param.type == usize) continue;
+        @compileError(std.fmt.comptimePrint("sapo: value {d} of the holds of a loop invariant is sapo.passes, which is a usize, not a {s}", .{ number, @typeName(param.type.?) }));
+    }
+}
+
+/// Refuses a name that is not a Zig identifier, and a name that the list holds twice. `.values` also
+/// takes `passes`. The manifest joins the names with commas, so a name holds none.
 fn check_names(comptime field: []const u8, comptime names: []const []const u8) void {
     if (names.len > values_max) @compileError(std.fmt.comptimePrint("sapo: .{s} of a loop invariant names more than {d} values", .{ field, values_max }));
     for (names, 0..) |name, index| {
-        if (!is_identifier(name)) @compileError("sapo: ." ++ field ++ " of a loop invariant names '" ++ name ++ "', which is not a Zig identifier");
+        const is_passes = std.mem.eql(u8, field, "values") and std.mem.eql(u8, name, passes);
+        if (!is_passes and !is_identifier(name)) @compileError("sapo: ." ++ field ++ " of a loop invariant names '" ++ name ++ "', which is not a Zig identifier");
         for (names[0..index]) |earlier| {
             if (std.mem.eql(u8, earlier, name)) @compileError("sapo: ." ++ field ++ " of a loop invariant names " ++ name ++ " twice");
         }

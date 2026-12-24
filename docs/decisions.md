@@ -4420,7 +4420,8 @@ What the build does:
 
 ## 69. A second stop of CBMC under Z3 (2026-12-23)
 
-**Proposed** on 2026-12-23. The owner has not ruled yet.
+**Ruled** on 2026-12-23. The owner took the proposed answer to question 1: the change goes into the next
+bundle that has another reason. The report of question 2 is the owner's to send.
 
 Under Z3, a proof can be NOT DECIDED with this text from CBMC:
 
@@ -4609,7 +4610,8 @@ and the run stopped with `StreamTooLong`. One assert of all nine facts was PROVE
 
 ## 72. The counter of a `for` loop in an invariant (2026-12-23)
 
-**Proposed** on 2026-12-23. The owner has not ruled yet.
+**Ruled** on 2026-12-23. The owner took each proposed answer: `sapo.passes`, each `for` loop, and the
+invariants of the search beside its contract.
 
 A loop invariant names the values that change in the loop. `.values` names a parameter, or a `var` or a
 `const` before the loop. The counter of a `for` loop is none of them. So an invariant cannot say how far
@@ -4671,3 +4673,31 @@ The questions:
      is then not proved for these lengths.
    - A second contract, for calls that start at 0 alone. A parser then calls `findScalar(u8, bytes[at..], 0)`.
      Its check needs no free start, and took 194 s for 1,024 bytes. The stub fails a call with another start.
+
+What was built:
+
+- `sapo.passes` is a name for `.values`. `holds` takes it as a `usize`, and another type is a compile error.
+  So is `sapo.passes` in `.modifies`.
+- `loops_counter.zig` finds the counter in the C by its three statements, and by the lack of a debug name.
+  A `while` loop with no safety checks can have the same statements, but its `var` has a debug name.
+- `sapo.std_contracts.find_byte.loop_invariants` holds the two invariants, for `.loop_invariants` of the proof
+  that calls `find_byte.check`.
+- `examples/for_invariant.zig` proves each write of a function that writes two quotes for each one. A text of
+  up to 1,024 bytes took 9 s, and one of up to 4,096 bytes 25 s.
+- `examples/std_contracts.zig` checks the search from any start of 40 bytes with the two invariants.
+
+The invariants of the search do not give what question 3 said. The run of 471 s at 128 bytes does not repeat:
+each later run had no result in 600 s. They do make the check of shorter slices faster, under CaDiCaL. These
+runs check any start:
+
+| Slice | With the invariants, CaDiCaL | With the invariants, Z3 | Without them, CaDiCaL |
+| --- | --- | --- | --- |
+| 40 bytes | 66 s, 1,488 MiB | 81 s, 1,100 MiB | 86 s |
+| 64 bytes | 72 s, 1,519 MiB | 233 s, 987 MiB | 223 s, 2,981 MiB |
+| 96 bytes | 249 s, 1,568 MiB | not run | not run |
+| 128 bytes | no result in 600 s | no result in 600 s | no result in 240 s |
+
+The runs of 40 bytes hold a `sapo.cover`. At 128 bytes, Z3 also had no result with an invariant for the first
+loop alone, with a `.decreases` for the last loop, or with the fact that at most 8 bytes are left for it.
+
+A `sapo.cover` that an input satisfies makes CBMC call the solver once more, so leave it out of a long check.

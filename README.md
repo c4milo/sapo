@@ -278,6 +278,7 @@ not in v0.1.0: to use it, name a commit of main in step 2 of [Install](#install)
 | [Facts about each item](docs/guide.md#facts-about-each-item) | States a fact about each item of a slice, or about some item, with `sapo.forall` and `sapo.exists`. | main |
 | [Text that a writer formats](docs/guide.md#text-that-a-writer-formats) | Checks each path of a proof apart with `.paths`, so a proof of `Writer.print` fits in memory. | main |
 | [Recursive functions](docs/guide.md#recursive-functions) | Proves the contract of a recursive function at one level: each inner call takes the contract's stub, and `decreases` proves that the recursion ends. | main |
+| [Loop invariants of a `for`](docs/guide.md#loop-invariants-of-a-for) | Gives the invariant of a `for` loop the passes that the loop finished, as `sapo.passes`. | main |
 | [Loop invariants by path](docs/guide.md#loop-invariants-by-path) | Gives a loop invariant to a generic function, or to a private function of another file, by its path. | main |
 | [Contracts by path](docs/guide.md#contracts-by-path) | Checks the contract of a generic function, or of a private function of another file, by its path, and uses it in place of the function. | main |
 | [The search for a byte](docs/guide.md#the-search-for-a-byte) | Checks a contract of the search of `std.mem` for one byte, and uses it in a parser in place of the search. | main |

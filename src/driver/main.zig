@@ -326,6 +326,7 @@ test {
     _ = @import("locate.zig");
     _ = locate_cut;
     _ = @import("loops.zig");
+    _ = @import("loops_counter.zig");
     _ = @import("main_runs.zig");
     _ = @import("main_prove.zig");
     _ = main_arguments;

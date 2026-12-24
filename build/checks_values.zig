@@ -33,6 +33,12 @@ pub const vector_invariant = [_][]const u8{
     "examples/vector_invariant.zig:99: note: [loop_invariant] a pass of the loop breaks the loop invariant\n",
 };
 
+/// The invariant of a `for` loop names the passes that it finished (decision 72).
+pub const for_invariant = [_][]const u8{
+    "sapo: proof_escape_fits_in_two_bytes_each: PROVED in ",
+    "examples/for_invariant.zig:15:15: note: [index_out_of_bounds] index out of bounds\n",
+};
+
 pub const enum_values = [_][]const u8{
     "examples/enum_values.zig:19:12: note: [invalid_enum_value] invalid enum value\n    input u8 = ",
     "examples/enum_values.zig:43:20: note: [corrupt_switch] switch on corrupt value\n",

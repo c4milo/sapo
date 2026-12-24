@@ -8,17 +8,22 @@ const Strings = messages.Strings;
 const find_byte = sapo.std_contracts.find_byte;
 
 /// Checks the contract for each slice of up to 40 bytes, each start and each value. These slices
-/// take each part of the search.
+/// take each part of the search. The invariants of its loops make the check of longer slices faster.
 pub fn proof_search_contract() void {
     var storage: [40]u8 = undefined;
     find_byte.check(.{ sapo.any_slice(u8, &storage), sapo.any(usize), sapo.any(u8) });
     sapo.cover(find_byte.index == 39, "the check takes the last byte too");
 }
 
-pub const proof_search_contract_options: sapo.Options = .{ .unwind = 17, .solver = .cadical, .contract = find_byte.checked };
+pub const proof_search_contract_options: sapo.Options = .{
+    .unwind = 17,
+    .solver = .cadical,
+    .contract = find_byte.checked,
+    .loop_invariants = find_byte.loop_invariants,
+};
 
 /// Checks it for longer slices, where the loop over vectors runs up to 7 times, from the start of
-/// the slice alone. A search from any start of 128 bytes had no result in four minutes.
+/// the slice alone, with no invariant.
 pub fn proof_search_contract_of_long_slices() void {
     var storage: [256]u8 = undefined;
     find_byte.check(.{ sapo.any_slice(u8, &storage), 0, sapo.any(u8) });
