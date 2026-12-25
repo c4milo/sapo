@@ -188,7 +188,7 @@ pub const feature_examples = [_]CheckedExample{
     } },
     // A read of a byte that `undefined` wrote fails at its Zig line: a field that crosses a return
     // and an argument, and a byte past a copy of a length that the proof sets (decision 58).
-    .{ .file = "examples/undefined.zig", .proofs = 17, .failures = &checks_values.undefined_reads },
+    .{ .file = "examples/undefined.zig", .proofs = 18, .failures = &checks_values.undefined_reads },
     // A copy of a length that an input decides, as a loop: each check of CBMC's own copy fails at the
     // Zig line of the copy, and so does a copy past `.copy_len_max` (decision 65).
     .{ .file = "examples/copies.zig", .proofs = 9, .failures = &checks_values.copies },
