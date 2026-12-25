@@ -125,7 +125,7 @@ const Parts = struct {
         for (undefined_place.reads(parts.function.scope(), parts.statement, skip, &buffer)) |place| {
             const condition = if (conditional) |known| try known.condition_of(parts.arena, place.start) else null;
             if (condition) |text| {
-                try parts.before.print(parts.arena, "sapo_undefined_check_when({s}, ", .{text});
+                try parts.before.print(parts.arena, "sapo_undefined_check_when(({s}), ", .{text});
             } else try parts.before.appendSlice(parts.arena, "sapo_undefined_check(");
             try parts.end_check(place, column);
         }
@@ -434,9 +434,9 @@ test "instrument checks scalar reads, and sets, clears and copies the marks of w
     try expect_instrumented(arena, &function, "return t0;", "SAPO_UNDEFINED(sapo_undefined_copy(sapo_undefined_holder_0, t0);) ", "");
     try expect_instrumented(arena, &function, "if (a1) {", "", "");
     try expect_instrumented(arena, &function, "goto zig_block_0;", "", "");
-    try expect_instrumented(arena, &function, "return a1 ? t5 : t6;", "SAPO_UNDEFINED(sapo_undefined_check_when(a1, t5, \"undefined|7|a read of undefined memory\");) ", "");
-    try expect_instrumented(arena, &function, "t6 = a1 ? t5 : t0.a;", "SAPO_UNDEFINED(sapo_undefined_check_when(a1, t5, \"undefined|7|a read of undefined memory\"); " ++
-        "sapo_undefined_check_when(!(a1), t0.a, \"undefined|7|a read of undefined memory\");) ", "");
+    try expect_instrumented(arena, &function, "return a1 ? t5 : t6;", "SAPO_UNDEFINED(sapo_undefined_check_when((a1), t5, \"undefined|7|a read of undefined memory\");) ", "");
+    try expect_instrumented(arena, &function, "t6 = a1 ? t5 : t0.a;", "SAPO_UNDEFINED(sapo_undefined_check_when((a1), t5, \"undefined|7|a read of undefined memory\"); " ++
+        "sapo_undefined_check_when((!(a1)), t0.a, \"undefined|7|a read of undefined memory\");) ", "");
 }
 
 test "instrument moves marks across a call, and clears what a helper of zig.h writes" {

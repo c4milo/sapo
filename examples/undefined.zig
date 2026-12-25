@@ -249,3 +249,12 @@ pub fn proof_filled_lens_read_past_the_fill() void {
 }
 
 pub const proof_filled_lens_read_past_the_fill_options: sapo.Options = .{ .undefined_reads = true, .unwind = buffer_len + 1, .should_fail = true };
+
+/// A comparison of an optional with a constant reads the payload only when the optional has one.
+pub fn proof_optional_compares_with_a_constant() void {
+    const header = parse_header(sapo.any([header_len]u8));
+    const has_no_body = sized_length(header) == 0;
+    sapo.assert(!has_no_body or message_len(header) == header_len, "such a message is its header alone");
+}
+
+pub const proof_optional_compares_with_a_constant_options: sapo.Options = .{ .undefined_reads = true };
