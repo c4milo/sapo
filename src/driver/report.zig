@@ -75,9 +75,9 @@ fn write_failure(
     property: cbmc.Property,
 ) !void {
     const level = if (proof.should_fail) "note" else "error";
-    const said = report_check.said_of(property);
+    const finding = report_check.finding_of(property);
     try write_place(out, cwd, try report_place.place_of(locator, property));
-    try out.print(": {s}: [{s}] {s}{s}{s}\n", .{ level, said.check, said.message, said.hint, said.status });
+    try out.print(": {s}: [{s}] {s}{s}{s}\n", .{ level, finding.check, finding.message, finding.hint, finding.status });
     try report_inputs.write_inputs(out, arena, cwd, locator.library, proof.automatic_function, property.trace);
     try report_calls.write(out, arena, locator, cwd, property);
 }

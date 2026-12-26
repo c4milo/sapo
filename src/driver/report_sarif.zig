@@ -62,12 +62,12 @@ pub const Results = struct {
         const replays = proof.takes_replay() and !report_check.calls_no_body(properties);
         for (properties) |property| {
             if (!try written.holds(locator, property)) continue;
-            const said = report_check.said_of(property);
+            const finding = report_check.finding_of(property);
             const own = try report_place.place_of(locator, property);
             const place = try results.places.of_property(proof, property);
             var text: Io.Writer.Allocating = .init(results.arena);
             const out = &text.writer;
-            try out.writeAll(try results.text_of(proof, "{s}{s}{s}", .{ said.message, said.hint, said.status }));
+            try out.writeAll(try results.text_of(proof, "{s}{s}{s}", .{ finding.message, finding.hint, finding.status }));
             if (own.line > 0 and !results.places.holds(own)) {
                 try out.writeAll("Check: ");
                 try report.write_place(out, results.cwd, own);
@@ -75,7 +75,7 @@ pub const Results = struct {
             }
             try report_inputs.write_inputs(out, results.arena, results.cwd, locator.library, proof.automatic_function, property.trace);
             if (replays) _ = try report.write_replay(out, results.arena, proof, property);
-            try results.add(if (property.status == .failure) .@"error" else .warning, said.check, place, text.written());
+            try results.add(if (property.status == .failure) .@"error" else .warning, finding.check, place, text.written());
             results.items.items[results.items.items.len - 1].codeFlows = try results.flow_of(property);
         }
     }

@@ -110,7 +110,7 @@ pub const Locator = struct {
         return locator;
     }
 
-    fn index_root(locator: *Locator, root: []const u8, room: usize) !usize {
+    fn index_root(locator: *Locator, root: []const u8, files_max: usize) !usize {
         var directory = Io.Dir.cwd().openDir(locator.io, root, .{ .iterate = true }) catch return 0;
         defer directory.close(locator.io);
         var walker = try directory.walkSelectively(locator.arena);
@@ -122,7 +122,7 @@ pub const Locator = struct {
                 try walker.enter(locator.io, entry);
             }
             if ((entry.kind != .file and entry.kind != .sym_link) or !std.mem.endsWith(u8, entry.basename, ".zig")) continue;
-            if (indexed == room) return indexed;
+            if (indexed == files_max) return indexed;
             try locator.add_file(entry.path, try std.fs.path.join(locator.arena, &.{ root, entry.path }));
             indexed += 1;
         }
