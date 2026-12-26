@@ -4880,3 +4880,61 @@ What was built for the bundle:
   Until `build.zig.zon` pins that one, a Mac takes the bundle before.
 - `tools/bundle_check` writes through a pointer that `next_frame` made from an integer. It proves the true claim
   and refutes the false one. The bundle before gives both the wrong verdict.
+
+## 75. CBMC ends with the driver that started it (2026-12-26)
+
+**owner**: not ruled yet.
+
+The driver stops CBMC at a limit of time or memory (decisions 11 and 19). When the driver itself is stopped, no
+program watches CBMC any more. On 2026-12-26, two CBMC runs whose driver had been stopped ran for 2,370 s, and used
+two of the machine's 4 CPUs. They had no limit of time or memory left. The driver's lock on its memory slots ends with it
+too, so the next run counts that memory as free.
+
+A trial on x86-64 Linux ran `zig build verify` with one long proof, sent a signal, and looked 3 s later:
+
+| The signal | What still ran |
+| --- | --- |
+| SIGTERM to the process group, as `timeout` sends it and as Ctrl-C sends SIGINT | nothing |
+| SIGTERM to `sapo` alone | CBMC |
+| SIGKILL to `sapo` alone | CBMC |
+| SIGTERM to the build runner alone | `sapo` and CBMC |
+| SIGTERM to `zig` alone | the build runner, `sapo` and CBMC |
+
+An editor, a CI job or an agent often stops `zig` alone. The driver then goes on with each proof that is left, for
+up to 600 s each.
+
+Linux can send a process a signal when its parent ends (`prctl` with `PR_SET_PDEATHSIG`). Zig's
+`std.process.spawn` has no option for it. In a second trial, a small program asked for SIGTERM and then became CBMC
+with an exec. Its parent then got SIGKILL:
+
+| The run | After 1.5 s, without the request | With the request |
+| --- | --- | --- |
+| CBMC with MiniSat | CBMC ran | nothing ran |
+| CBMC with Kissat | CBMC and Kissat ran | nothing ran |
+
+CBMC passes SIGTERM on to the solver that it started, so Kissat ended too. The kernel sends the signal when the
+thread that started the process ends, not the process alone. The driver starts and waits for CBMC in one function,
+`cbmc_process.run`, so that thread lives as long as CBMC. macOS has no such request.
+
+The questions:
+
+1. How CBMC ends when the driver ends. Proposed: the request to the kernel on Linux, and a signal handler on macOS.
+   - On Linux, the driver starts itself with a first argument of its own, such as `sapo under <pid> cbmc ...`. That
+     process makes the request, checks that its parent is still `<pid>`, and becomes CBMC. It keeps its process id,
+     so the limits work as before.
+   - On macOS, the driver catches SIGTERM, SIGINT and SIGHUP, and stops its runs as it does at a limit. A driver
+     that gets SIGKILL there still leaves CBMC. The guide says so.
+
+   The alternatives:
+   - The signal handler on both systems. It is one way for both, but SIGKILL leaves CBMC on Linux too.
+   - A second program that watches the driver, on both systems. It stops the runs after SIGKILL on macOS too. But it
+     is one process more for each run, it must know each run that starts and ends, and it can itself be stopped.
+   - `ulimit -t` for CBMC. It limits a CBMC that is left, but does not stop it.
+2. What the driver does when `zig build` ends. Proposed: it stops too, and saves no verdict of a run that it stopped.
+   The build passes the driver a flag. With the flag, the driver reads at each slice of 100 ms whether its parent,
+   and the parent of that one, are still the same. So it sees that `zig` or the build runner ended, on both systems.
+   A driver that a person starts by hand has no flag and does not look. The alternative leaves the driver as it is: it
+   ends by itself, but only after each proof that is left.
+3. The checks. Proposed: unit tests start a process that sleeps, through the driver's own start, and stop its
+   parent with SIGKILL on Linux and with SIGTERM on macOS. One test more ends the parent's parent. Each test must fail
+   without the change.
