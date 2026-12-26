@@ -191,7 +191,7 @@ pub const feature_examples = [_]CheckedExample{
     .{ .file = "examples/undefined.zig", .proofs = 18, .failures = &checks_values.undefined_reads },
     // A copy of a length that an input decides, as a loop: each check of CBMC's own copy fails at the
     // Zig line of the copy, and so does a copy past `.copy_len_max` (decision 65).
-    .{ .file = "examples/copies.zig", .proofs = 9, .failures = &checks_values.copies },
+    .{ .file = "examples/copies.zig", .proofs = 10, .failures = &checks_values.copies },
     // The checks that Zig's C leaves out: a number, a tag name, a `switch` and an error (decision 63).
     .{ .file = "examples/enum_values.zig", .proofs = 7, .failures = &checks_values.enum_values },
     // A name that the C cuts, and a message with bytes that JSON refuses.
