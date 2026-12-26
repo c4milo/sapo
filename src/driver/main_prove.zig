@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const Io = std.Io;
+const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const coverage = @import("coverage.zig");
 
@@ -35,7 +36,7 @@ fn prove_since(arena_state: *std.heap.ArenaAllocator, io: Io, options: cbmc.Opti
             break;
         };
         const run_started = Io.Timestamp.now(io, .awake);
-        outcome = try cbmc.run(arena_state.allocator(), io, run_options);
+        outcome = try run_once(arena_state, io, run_options);
         bits = run_options.object_bits;
         // A result from the cache reports the seconds of the run that the cache keeps (decision 36).
         seconds += outcome.cached_seconds orelse seconds_since(io, run_started);
@@ -49,6 +50,40 @@ fn prove_since(arena_state: *std.heap.ArenaAllocator, io: Io, options: cbmc.Opti
     coverage_options.object_bits = bits;
     const lines = try coverage.run(arena_state.allocator(), io, coverage_options, outcome.program_path);
     return .{ .outcome = outcome, .seconds = seconds, .coverage = lines };
+}
+
+/// The outcome of one run of CBMC. The driver keeps the outcome until it writes the result of every
+/// proof. CBMC's report can be hundreds of times larger, so it goes when the run ends.
+fn run_once(arena_state: *std.heap.ArenaAllocator, io: Io, options: cbmc.Options) cbmc.RunError!cbmc.Outcome {
+    var report_state: std.heap.ArenaAllocator = .init(arena_state.child_allocator);
+    defer report_state.deinit();
+    return copy_of(arena_state.allocator(), try cbmc.run(report_state.allocator(), io, options));
+}
+
+/// A copy of `outcome` in `arena`, with each text and each trace that it holds.
+fn copy_of(arena: Allocator, outcome: cbmc.Outcome) Allocator.Error!cbmc.Outcome {
+    var copy = try copy_texts(arena, outcome);
+    const properties = try arena.dupe(cbmc.Property, outcome.properties);
+    for (properties) |*property| {
+        property.* = try copy_texts(arena, property.*);
+        const steps = try arena.dupe(cbmc.Step, property.trace);
+        for (steps) |*step| step.* = try copy_texts(arena, step.*);
+        property.trace = steps;
+    }
+    copy.properties = properties;
+    const errors = try arena.dupe([]const u8, outcome.errors);
+    for (errors) |*text| text.* = try arena.dupe(u8, text.*);
+    copy.errors = errors;
+    return copy;
+}
+
+/// `value` with a copy in `arena` of each field that is a text.
+fn copy_texts(arena: Allocator, value: anytype) Allocator.Error!@TypeOf(value) {
+    var copy = value;
+    inline for (@typeInfo(@TypeOf(value)).@"struct".fields) |field| {
+        if (field.type == []const u8) @field(copy, field.name) = try arena.dupe(u8, @field(value, field.name));
+    }
+    return copy;
 }
 
 /// The object bits of the next run of a proof whose run gave `outcome`, or null when the proof
@@ -115,6 +150,29 @@ test "prove runs a proof again at the next object bits while CBMC runs out of ob
     try testing.expect(!once.outcome.complete);
     try testing.expect(cbmc.ran_out_of_objects(once.outcome.errors));
     try testing.expectEqual(null, once.outcome.object_bits);
+}
+
+test "prove keeps the outcome of a run and frees its report" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const step = "{\"stepType\": \"function-call\", \"function\": {\"identifier\": \"g\"}, \"sourceLocation\": {\"file\": \"a.zig\", \"line\": \"7\"}}";
+    const report = "[{\"messageType\": \"ERROR\", \"messageText\": \"why\"}, {\"result\": [{\"description\": \"assert|5|hi\", " ++
+        "\"property\": \"f.assertion.3\", \"status\": \"FAILURE\", \"trace\": [" ++ step ++ "]}]}]";
+    const script = "echo '" ++ report ++ "'\nhead -c 1000000 /dev/zero | tr '\\0' ' '\n";
+    const options = try script_options(arena_state.allocator(), &tmp, script);
+    const held_before = arena_state.queryCapacity();
+    const outcome = (try prove(&arena_state, testing.io, options)).outcome;
+    try testing.expect(arena_state.queryCapacity() - held_before < 100_000);
+    try testing.expectEqualStrings("why", outcome.errors[0]);
+    try testing.expect(std.mem.endsWith(u8, outcome.program_path, ".i"));
+    const property = outcome.properties[0];
+    try testing.expectEqualStrings("f.assertion.3", property.id);
+    try testing.expectEqualStrings("hi", property.message);
+    try testing.expectEqual(1, property.trace.len);
+    try testing.expectEqualStrings("g", property.trace[0].function);
+    try testing.expectEqualStrings("a.zig", property.trace[0].path);
 }
 
 test "prove stops at the last object bits, and gives no mark to a run at the first" {

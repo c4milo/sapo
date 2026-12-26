@@ -1,11 +1,13 @@
 //! The tree of the JSON values in CBMC's report, read with stdx's json decoder (decision 17).
 //!
 //! `cbmc.zig` reads the properties and the trace from this tree. stdx's decoder gives one token
-//! a call and keeps no value, so this file builds the tree from the tokens, with no recursion.
+//! a call and keeps no value, so this file builds the tree from the tokens, with no recursion. It
+//! leaves out the traces of the reach checks: they are most of a report, and Sapo writes none.
 
 const std = @import("std");
 const assert = std.debug.assert;
 const Allocator = std.mem.Allocator;
+const checks = @import("checks.zig");
 const stdx = @import("stdx");
 const json = stdx.encoding.json;
 const CpuFeatures = stdx.platform.CpuFeatures;
@@ -96,7 +98,17 @@ fn read(arena: Allocator, text: []const u8, features: CpuFeatures) Error!Value {
     assert(started);
     var open: std.ArrayList(Open) = .empty;
     var root: ?Value = null;
+    // The objects and arrays that are open inside a trace that the tree leaves out.
+    var left_out: usize = 0;
     while (try reader.next()) |item| {
+        if (left_out > 0 or (item == .begin_array and starts_unread_trace(open.items))) {
+            switch (item) {
+                .begin_object, .begin_array => left_out += 1,
+                .end_object, .end_array => left_out -= 1,
+                else => {},
+            }
+            continue;
+        }
         const value = try take(arena, &open, item) orelse continue;
         if (open.items.len == 0) {
             root = value;
@@ -106,6 +118,17 @@ fn read(arena: Allocator, text: []const u8, features: CpuFeatures) Error!Value {
     }
     // The decoder refuses a text that ends before its value does.
     return root.?;
+}
+
+/// Whether the value that comes next is the trace of a reach check. CBMC writes the description of a
+/// property before its trace.
+fn starts_unread_trace(open: []const Open) bool {
+    if (open.len == 0) return false;
+    const top = open[open.len - 1];
+    if (!top.is_object or !std.mem.eql(u8, top.name, "trace")) return false;
+    const property: Value = .{ .object = top.members.items };
+    const named = checks.described(string_of(property, "description") orelse return false) orelse return false;
+    return checks.is_reach(named[0]);
 }
 
 /// Takes one token. Returns the value that the token ends, or null when the token opens an object
@@ -188,6 +211,21 @@ test "parse reads each kind of value, and get finds a member by its name" {
     try testing.expectEqualStrings("blank", object.get("").?.string);
     try testing.expectEqual(null, object.get("missing"));
     try testing.expectEqual(null, list[0].get("name"));
+}
+
+test "parse leaves out the trace of a reach check alone" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const root = try parse(arena_state.allocator(),
+        \\[{"description": "reach|5|hi", "trace": [{"steps": [1, [2]]}, []], "status": "FAILURE"},
+        \\ {"description": "cover|5|hi", "trace": [{"steps": []}], "status": "FAILURE"},
+        \\ {"trace": [3], "description": "reach|5|hi"}, {"description": "reach|5|hi", "trace": 4}]
+    , .{});
+    try testing.expectEqual(null, root.array[0].get("trace"));
+    try testing.expectEqualStrings("FAILURE", root.array[0].get("status").?.string);
+    try testing.expectEqual(1, root.array[1].get("trace").?.array.len);
+    try testing.expectEqual(1, root.array[2].get("trace").?.array.len);
+    try testing.expectEqualStrings("4", root.array[3].get("trace").?.number);
 }
 
 test "parse copies an escaped name and an escaped string out of the decoder's storage" {
