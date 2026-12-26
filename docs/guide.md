@@ -2716,6 +2716,10 @@ examples/copies.zig:21:66: note: [unwind] a copy here can take more items than t
   3 s with `.solver = .cadical`.
 - A proof with no `.copy_len_max` copies as before. Set it when a proof with such a copy is slow or
   stops at its memory limit.
+- Set it also when the source can be one of two objects and one of them has a single byte, such as the
+  `""` of `if (is_bound) name else ""`. CBMC's own copy can then give the copied bytes any value. So a
+  proof can fail at a claim that is true, and the replay of that failure passes. It proves no claim
+  that is false.
 
 ## A memset of your own
 

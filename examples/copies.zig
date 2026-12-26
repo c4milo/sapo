@@ -182,3 +182,23 @@ pub fn proof_overlap_without_safety() void {
     sapo.assume(len < bytes.len);
     drop_first_slip(&bytes, len);
 }
+
+/// A line of a name, with a mark before the name when the message has one.
+fn marked(has_mark: bool, mark: *const [4]u8) [12]u8 {
+    var line: [12]u8 = @splat(' ');
+    const start: []const u8 = if (has_mark) mark else "";
+    @memcpy(line[0..start.len], start);
+    return line;
+}
+
+/// `""` is an object of a single byte. CBMC's own copy from it or from `mark` can give the line any
+/// bytes, so this proof fails without `.copy_len_max`.
+pub const proof_a_mark_comes_first_options: sapo.Options = .{ .copy_len_max = 4 };
+pub fn proof_a_mark_comes_first() void {
+    const mark = sapo.any([4]u8);
+    const line = marked(true, &mark);
+    sapo.assert(line[0] == mark[0] and line[3] == mark[3] and line[4] == ' ', "the mark lies at the start");
+    sapo.assert(marked(false, &mark)[0] == ' ', "a message with no mark has none");
+    const has_mark = sapo.any(bool);
+    sapo.assert(marked(has_mark, &mark)[3] == (if (has_mark) mark[3] else ' '), "the last byte of the mark arrives");
+}
