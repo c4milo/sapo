@@ -7,6 +7,7 @@ const cbmc = @import("cbmc.zig");
 const cbmc_contracts = @import("cbmc_contracts.zig");
 const cache = @import("cache.zig");
 const manifest = @import("manifest.zig");
+const parents = @import("parents.zig");
 const preprocess = @import("preprocess.zig");
 const CpuFeatures = @import("stdx").platform.CpuFeatures;
 
@@ -60,6 +61,8 @@ pub const usage =
     \\  --cache=<dir>       keep the result of each run of CBMC in this directory, and give a
     \\                      proof the result that it holds; add_proofs gives a directory in the
     \\                      project's Zig cache
+    \\  --stop-with-build   stop, with each run of CBMC, when the zig build that started the driver
+    \\                      ends; add_proofs gives it
     \\
     \\exit status: 0 when each proof gives the result it expects, 1 when one does not, 2 when
     \\the driver cannot run.
@@ -101,6 +104,8 @@ pub const Arguments = struct {
     /// Whether each proof that sets no `.undefined_reads` checks reads of undefined memory
     /// (decision 58).
     undefined_reads: bool = false,
+    /// Whether the driver stops when the `zig build` that started it ends (decision 75).
+    stop_with_build: bool = false,
     timeout_seconds: u32 = cbmc.timeout_seconds_default,
     solver: cbmc.Solver = cbmc.solver_default,
     /// Null runs as many CBMC processes at once as the host has CPUs.
@@ -208,6 +213,8 @@ fn parse_setting(arguments: *Arguments, argument: []const u8) ArgumentError!void
         arguments.memory_total_mib = try parse_positive(value);
     } else if (std.mem.eql(u8, argument, "--undefined-reads")) {
         arguments.undefined_reads = true;
+    } else if (std.mem.eql(u8, argument, parents.argument)) {
+        arguments.stop_with_build = true;
     } else return error.UnknownArgument;
 }
 
@@ -339,6 +346,9 @@ test "parse_arguments refuses arguments without the C, the LLVM IR, Zig's lib or
     try testing.expectEqualStrings("", named.names[1]);
     const cached = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots", "--cache=.zig-cache/sapo/results" });
     try testing.expectEqualStrings(".zig-cache/sapo/results", cached.cache_directory.?);
+    try testing.expect(!plain.stop_with_build);
+    const watched = try parse_arguments(arena, &.{ "verify", "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots", "--stop-with-build" });
+    try testing.expect(watched.stop_with_build);
     try testing.expectError(error.ExpectedVerify, parse_arguments(arena, &.{ "--c=p.c", "--ir=p.ll", "--zig-lib=/lib", "--memory-slots=/slots" }));
     try testing.expectError(error.MissingC, parse_arguments(arena, &.{ "verify", "--zig-lib=/lib", "--memory-slots=/slots" }));
     try testing.expectError(error.MissingIr, parse_arguments(arena, &.{ "verify", "--c=p.c", "--zig-lib=/lib", "--memory-slots=/slots" }));

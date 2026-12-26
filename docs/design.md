@@ -581,6 +581,13 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
   reads the run's memory, and the driver adds the output it holds from the run. The run's memory
   counts each program that CBMC starts, such as Kissat or Z3. A run past its limit stops with each
   of those programs, and the verdict is NOT DECIDED. Each result line gives the run's peak in MiB.
+- A run ends with the driver (decision 75). On Linux the driver starts each program through itself, as
+  `sapo under <pid> <program> [argument]...` (`under.zig`). That process asks the kernel for a SIGTERM at
+  the end of its parent, and then becomes the program, with the same process id. On macOS the driver
+  catches SIGTERM, SIGINT and SIGHUP, and sends SIGTERM to each program of `running.zig`.
+- The build gives the driver `--stop-with-build`. A thread then reads each 100 ms whether the build runner
+  and `zig`, the parent of the driver and the parent of that one, are still the same (`parents.zig`). When
+  one changed, the driver stops its programs and exits with status 2. It keeps no result of theirs.
 - `--drop-unused-functions` removes the functions that the proof cannot call, so their properties
   are not in the report.
 - The driver reads CBMC's JSON with stdx's json decoder, into a tree of values with no recursion

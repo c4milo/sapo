@@ -16,6 +16,8 @@ fn results_path(b: *std.Build) []const u8 {
 
 /// Gives `run` the settings of `options` that are not their default.
 pub fn add(b: *std.Build, run: *std.Build.Step.Run, options: ProofOptions) void {
+    // The driver ends with this build (decision 75).
+    run.addArg("--stop-with-build");
     if (options.object_bits) |bits| run.addArg(b.fmt("--object-bits={d}", .{bits}));
     if (options.timeout_seconds) |seconds| run.addArg(b.fmt("--timeout={d}", .{seconds}));
     if (options.solver) |solver| run.addArg(b.fmt("--solver={s}", .{@tagName(solver)}));

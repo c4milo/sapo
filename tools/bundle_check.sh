@@ -12,6 +12,8 @@
 # 4. `zig build verify -- kissat` must prove only the proof whose name holds kissat, and run no
 #    replay test. `zig build verify -- no_such` must stop the build before any run of CBMC
 #    (decision 37).
+# 5. PATH holds a cbmc that sleeps. The script ends the zig of the build with SIGKILL, and the cbmc
+#    must end too (decision 75).
 #
 # Then a copy of the project names Sapo with the README's entry of build.zig.zon, with this commit
 # and an unfetched hash in place of its placeholders. With no package on hand, `zig build --help`
@@ -33,10 +35,12 @@ work="$(mktemp -d)"
 readonly root zig work
 trap 'rm -rf "$work"' EXIT
 
-mkdir "${work}/gcc" "${work}/cbmc" "${work}/own"
+mkdir "${work}/gcc" "${work}/cbmc" "${work}/own" "${work}/slow"
 printf '#!/bin/sh\necho "gcc $*" >>"%s/gcc.log"\nexit 1\n' "$work" >"${work}/gcc/gcc"
 printf '#!/bin/sh\necho 0.0.0\nexit 1\n' >"${work}/cbmc/cbmc"
-chmod +x "${work}/gcc/gcc" "${work}/cbmc/cbmc"
+printf '#!/bin/sh\necho $$ >"%s/slow.new" && mv "%s/slow.new" "%s/slow.pid"\nexec sleep 300\n' \
+  "$work" "$work" "$work" >"${work}/slow/cbmc"
+chmod +x "${work}/gcc/gcc" "${work}/cbmc/cbmc" "${work}/slow/cbmc"
 
 # Prints the host's PATH without each directory that holds a cbmc, a kissat, a z3 or a zig.
 path_without_programs() {
@@ -103,6 +107,25 @@ write_entry_project() {
   done <"${root}/tools/bundle_check/build.zig.zon" >"$1/build.zig.zon"
 }
 
+# Whether process $1 still runs. A process that ended can wait for its parent to read its status.
+runs() {
+  local state
+  state="$(ps -o stat= -p "$1")" && [[ "$state" != Z* ]]
+}
+
+# Waits up to $1 s until the command given after it is true.
+wait_until() {
+  local tries most=$(($1 * 10))
+  shift
+  for ((tries = 0; tries < most; tries++)); do
+    if "$@"; then return 0; fi
+    sleep 0.1
+  done
+  return 1
+}
+
+slow_cbmc_ended() { ! runs "$(cat "${work}/slow.pid")"; }
+
 # Stops with the log $1 and the message $2.
 fail() {
   cat "$1" >&2
@@ -164,6 +187,21 @@ if ! grep -q "sapo: no proof of the build matches no_such" "${work}/no-name.log"
   grep -q "proofs gave the result they expect" "${work}/no-name.log"; then
   fail "${work}/no-name.log" "the check of the names did not stop the build before CBMC"
 fi
+
+PATH="${work}/slow:${work}/gcc:${host_path}" "$zig" build verify >"${work}/slow.log" 2>&1 &
+build=$!
+if ! wait_until 60 test -e "${work}/slow.pid"; then
+  kill -KILL "$build"
+  fail "${work}/slow.log" "the build did not start the cbmc on PATH that sleeps"
+fi
+kill -KILL "$build"
+wait "$build" 2>/dev/null || true
+# The driver stops a cbmc that prints no version in 30 s, so a longer wait would show nothing.
+if ! wait_until 5 slow_cbmc_ended; then
+  kill -KILL "$(cat "${work}/slow.pid")"
+  fail "${work}/slow.log" "cbmc went on after the zig of its build ended"
+fi
+
 write_entry_project "${work}/entry"
 if ! grep -q "#$(git -C "$root" rev-parse HEAD)\"" "${work}/entry/build.zig.zon" ||
   ! grep -q "\"${unfetched_hash}\"" "${work}/entry/build.zig.zon"; then
@@ -181,4 +219,4 @@ fi
 if [[ -e "${work}/gcc.log" ]]; then
   fail "${work}/gcc.log" "a run started the gcc on PATH"
 fi
-echo "bundle_check.sh: the README's step took the cbmc on PATH first, and else the bundle of the host, which also gives the solvers that PATH lacks, with no gcc, its names narrow the proofs, and its entry is lazy"
+echo "bundle_check.sh: the README's step took the cbmc on PATH first, and else the bundle of the host, which also gives the solvers that PATH lacks, with no gcc, its names narrow the proofs, its cbmc ends with zig, and its entry is lazy"
