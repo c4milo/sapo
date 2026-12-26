@@ -246,6 +246,10 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
         .imports = &.{.{ .name = "stdx", .module = stdx }},
     }) });
+    // The tests start each program through the driver, as the driver does (decision 75).
+    const test_programs = b.addOptions();
+    test_programs.addOptionPath("driver", driver.getEmittedBin());
+    driver_tests.root_module.addOptions("test_programs", test_programs);
     // The remainder's bodies, compiled natively, which a test holds to Zig's @rem (decision 45).
     driver_tests.root_module.addCSourceFile(.{ .file = b.addWriteFiles().add("sapo_remainder.c", rewrite_remainder.native_source) });
     test_step.dependOn(&b.addRunArtifact(driver_tests).step);

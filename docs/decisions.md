@@ -4883,7 +4883,7 @@ What was built for the bundle:
 
 ## 75. CBMC ends with the driver that started it (2026-12-26)
 
-**owner**: not ruled yet.
+**Ruled** on 2026-12-26. The owner took each proposed answer.
 
 The driver stops CBMC at a limit of time or memory (decisions 11 and 19). When the driver itself is stopped, no
 program watches CBMC any more. On 2026-12-26, two CBMC runs whose driver had been stopped ran for 2,370 s, and used
@@ -4938,3 +4938,20 @@ The questions:
 3. The checks. Proposed: unit tests start a process that sleeps, through the driver's own start, and stop its
    parent with SIGKILL on Linux and with SIGTERM on macOS. One test more ends the parent's parent. Each test must fail
    without the change.
+
+What was built, on 2026-12-26:
+
+- `under.zig` holds the start, `running.zig` the programs that a signal stops, and `parents.zig` the watch of the
+  build. Each program that the driver starts goes through them, so the compiles of `sapo refusals` end too.
+- The tests of `under_test.zig` start the driver of the build with a CBMC that sleeps, and stop the driver, the build
+  runner or `zig`. 14 of 14 planted bugs failed a test.
+- `tools/bundle_check.sh` ends the `zig` of a real build with SIGKILL, and its CBMC must end. No unit test reads the
+  flag that the build passes, so this check guards it: it failed without the flag.
+- The first trial ran again on x86-64 Linux, with SIGKILL to `zig` as a sixth case. Nothing ran 3 s after each signal.
+- Nobody ran the change on macOS yet. The driver and its tests compile for arm64 macOS. On Linux, the tests of the
+  signals also passed with the handler of macOS in place of the request to the kernel, and failed with neither.
+
+One case is left. When `zig` ends, Zig's build runner goes on, and starts the steps that waited. A driver that
+starts then sees the parents that it has, and no change. In a trial with `-j1` and two steps of `add_proofs`, the first
+driver stopped, and the second one ran. The build cannot tell the driver the process id of `zig`: each argument
+and each variable of a step is part of the name of its output directory, so each build would leave a directory.

@@ -155,8 +155,10 @@ does not compile counts as neither.
   CBMC, `cache.zig` keeps the result of each run of CBMC under its key, `cache_record.zig` writes
   and reads a kept result, `cbmc_trace.zig` reads the trace of a failure, `cbmc_contracts.zig`
   runs the steps of a proof with contracts,
-  `cbmc_process.zig` stops a run at its time and memory limits, `memory.zig` reads the memory of
-  a run, `memory_slots.zig` locks the slots of memory that every driver shares, `coverage.zig`
+  `cbmc_process.zig` stops a run at its time and memory limits, `under.zig` starts each program so
+  that it ends with the driver on Linux, `running.zig` stops the programs when a signal stops the
+  driver on macOS, `parents.zig` stops the driver when its `zig build` ends (decision 75),
+  `memory.zig` reads the memory of a run and the parent of a process, `memory_slots.zig` locks the slots of memory that every driver shares, `coverage.zig`
   runs CBMC's mode of coverage on a proof, `report_coverage.zig` writes the lines that a proof
   reaches and the LCOV file, `report.zig` writes the report, `report_check.zig` says which checks it
   writes and what it says of each one, `report_calls.zig` gives the calls that led to a failure,
@@ -299,7 +301,8 @@ does not compile counts as neither.
   `cbmc` on PATH, which the build must take, and with no `cbmc`, `kissat` or `z3` on PATH, where the
   build must fetch the bundle of the host. With a `cbmc` alone on PATH, the build must take that
   one, and Kissat and Z3 from the bundle. Then `zig build verify -- kissat` must prove one proof,
-  and `zig build verify -- no_such` must stop at `sapo names`. PATH holds no zig, and a gcc that
+  and `zig build verify -- no_such` must stop at `sapo names`. A `cbmc` that sleeps must end when the
+  script ends the `zig` of its build. PATH holds no zig, and a gcc that
   fails comes first on it, so no run may need either. It needs the network the first time. A
   copy of the project then names Sapo with the README's entry of `build.zig.zon`, and Zig must
   read it as a lazy package that it does not have. The workflow `bundle check` runs it on each

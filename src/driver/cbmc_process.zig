@@ -6,6 +6,9 @@
 //! sum passes the memory limit, or when the time passes the time limit. A run can pass its memory
 //! limit by what CBMC allocates in one slice.
 //!
+//! A run ends with the driver too (decision 75): `under.zig` starts it so on Linux, and it is on the list of
+//! `running.zig` until it ends.
+//!
 //! The memory of a run counts the programs that CBMC starts, such as Kissat (decision 13). A run
 //! that the driver stops ends with each of them, so no solver goes on past a limit.
 
@@ -14,6 +17,8 @@ const assert = std.debug.assert;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const memory = @import("memory.zig");
+const running = @import("running.zig");
+const under = @import("under.zig");
 
 /// The milliseconds between two reads of a run's memory.
 pub const sample_ms = 100;
@@ -52,7 +57,7 @@ pub const Result = struct {
     succeeded: bool = false,
 };
 
-pub const Error = error{StreamTooLong} || std.process.SpawnError ||
+pub const Error = error{StreamTooLong} || std.process.SpawnError || under.Failure ||
     Io.File.MultiReader.UnendingError || Io.Timeout.Error || Allocator.Error;
 
 /// Runs `argv` and collects its output, under `limits`. The run's environment is `environ_map`,
@@ -66,13 +71,15 @@ pub fn run(
 ) Error!Result {
     assert(limits.memory_bytes > 0);
     var child = try std.process.spawn(io, .{
-        .argv = argv,
+        .argv = try under.argv_of(arena, argv),
         .environ_map = environ_map,
         .stdin = .ignore,
         .stdout = .pipe,
         .stderr = .pipe,
     });
     defer child.kill(io);
+    var on_list = running.add(child.id.?);
+    defer on_list.remove();
 
     var buffer: Io.File.MultiReader.Buffer(2) = undefined;
     var reader: Io.File.MultiReader = undefined;
@@ -101,11 +108,14 @@ pub fn run(
         }
     }
     try reader.checkAnyError();
+    on_list.remove();
     const term = try child.wait(io);
+    const stderr = try reader.toOwnedSlice(1);
+    if (under.failure_of(stderr)) |failure| return failure;
     return .{
         .ending = .exited,
         .stdout = try reader.toOwnedSlice(0),
-        .stderr = try reader.toOwnedSlice(1),
+        .stderr = stderr,
         .peak_bytes = peak_bytes,
         .succeeded = term == .exited and term.exited == 0,
     };
@@ -170,6 +180,13 @@ test "run collects the output of a run that writes after a few slices" {
     try testing.expectEqualStrings("error\n", result.stderr);
     try testing.expect(result.peak_bytes > 0);
     try testing.expect(result.succeeded);
+}
+
+test "run gives the error of a program that does not start" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const limits: Limits = .{ .timeout_seconds = 10, .memory_bytes = roomy_bytes, .output_len_max = 1024 };
+    try testing.expectError(error.FileNotFound, run(arena_state.allocator(), testing.io, &.{"/no/such/program"}, null, limits));
 }
 
 test "run tells a run that exits with a status other than 0" {

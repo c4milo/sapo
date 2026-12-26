@@ -27,6 +27,9 @@ const shapes = @import("shapes.zig");
 const refusals = @import("refusals.zig");
 const cache = @import("cache.zig");
 const names = @import("names.zig");
+const parents = @import("parents.zig");
+const running = @import("running.zig");
+const under = @import("under.zig");
 const open = @import("open.zig");
 const zig_lib = @import("zig_lib.zig");
 const Runs = main_runs.Runs;
@@ -71,6 +74,7 @@ pub fn main(init: std.process.Init) !void {
         .features = .detect(),
         .environ_map = init.environ_map,
     };
+    running.catch_signals();
     const status = try run(&context, if (all_arguments.len == 0) all_arguments else all_arguments[1..]);
     try errors.interface.flush();
     try out.interface.flush();
@@ -84,12 +88,14 @@ pub fn run(context: *const Context, given: []const []const u8) !u8 {
     if (given.len > 0 and std.mem.eql(u8, given[0], "refusals")) return refusals.run(context.arena, context.io, context.errors, given[1..]);
     if (given.len > 0 and std.mem.eql(u8, given[0], "names")) return names.run(context.arena, context.io, context.errors, given[1..]);
     if (given.len > 0 and std.mem.eql(u8, given[0], "open")) return open.run(context.arena, context.io, context.errors, given[1..]);
+    if (given.len > 0 and std.mem.eql(u8, given[0], under.command)) return under.run(context.io, context.errors, given[1..]);
     if (given.len > 0 and std.mem.eql(u8, given[0], "zig-lib")) return zig_lib.run(context.arena, context.io, context.errors, given[1..]);
     const arguments = main_arguments.parse_arguments(context.arena, given) catch |failure| {
         const reason = main_arguments.reason_of(failure) orelse return failure;
         try context.errors.print("sapo: {s}\n\n{s}", .{ reason, main_arguments.usage });
         return exit_unusable;
     };
+    if (arguments.stop_with_build) try parents.watch(context.io);
     return verify(context, arguments);
 }
 
@@ -339,7 +345,6 @@ test {
     _ = @import("pointer_move.zig");
     _ = @import("pointer_order.zig");
     _ = @import("copies.zig");
-    _ = @import("report_check.zig");
     _ = @import("rewrite_floats.zig");
     _ = @import("rewrite_pointers_test.zig");
     _ = @import("rewrite_memset.zig");
@@ -380,89 +385,11 @@ test {
     _ = @import("sarif_rules.zig");
     _ = @import("output_file.zig");
     _ = main_rewrite;
+    _ = under;
+    _ = @import("main_test.zig");
 }
 
 const testing = std.testing;
-
-test "run stops before the first proof when a program that the proofs need does not start" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const c_text =
-        \\#define root_sapo_manifest__1 sapo_manifest
-        \\#define root_sapo_architecture__2 sapo_architecture
-        \\struct arr_9_u8_1 const root_sapo_manifest__1 = {"proof_a unwind=null should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=\n"};
-        \\struct arr_6_u8_1 const root_sapo_architecture__2 = {"x86_64"};
-        \\
-    ;
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proofs.c", .data = c_text });
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proofs.ll", .data = "define void @a() {\n}\n" });
-    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    var out_buffer: [256]u8 = undefined;
-    var errors_buffer: [1024]u8 = undefined;
-    var out: Io.Writer = .fixed(&out_buffer);
-    var errors: Io.Writer = .fixed(&errors_buffer);
-    const context: Context = .{ .arena = arena, .io = testing.io, .out = &out, .errors = &errors, .features = .{} };
-    const status = try run(&context, &.{
-        "verify",
-        try std.mem.concat(arena, u8, &.{ "--c=", root, "/proofs.c" }),
-        try std.mem.concat(arena, u8, &.{ "--ir=", root, "/proofs.ll" }),
-        "--zig-lib=/lib",
-        try std.mem.concat(arena, u8, &.{ "--memory-slots=", root, "/slots" }),
-        "--cbmc=/no/such/cbmc",
-    });
-    try testing.expectEqual(exit_unusable, status);
-    // The line about CBMC comes first. The driver's gcc finds no zig on a PATH that holds its own
-    // directory alone, so a line about it follows.
-    const lines = errors.buffered();
-    const cbmc_line = "sapo: cannot run /no/such/cbmc (FileNotFound). " ++ main_programs.cbmc_hint ++ "\n";
-    try testing.expectStringStartsWith(lines, cbmc_line);
-    const preprocessor_line = try std.mem.concat(arena, u8, &.{ "sapo: ", root, "/zig-cc/gcc --version failed. ", main_programs.preprocessor_hint, "\n" });
-    try testing.expectEqualStrings(preprocessor_line, lines[cbmc_line.len..]);
-    try testing.expectEqual(0, out.buffered().len);
-}
-
-test "run gives sapo names its arguments, and a verify whose names match no proof runs no CBMC" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const c_text =
-        \\#define root_sapo_manifest__1 sapo_manifest
-        \\struct arr_9_u8_1 const root_sapo_manifest__1 = {"proof_a unwind=null should_fail=false solver=null memory_mib=null object_bits=null stubs=0 invariants= contract=null namespace=\n"};
-        \\#define root_sapo_skipped__2 sapo_skipped
-        \\struct arr_9_u8_2 const root_sapo_skipped__2 = {"automatic_a\tit is generic\n"};
-        \\
-    ;
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proofs.c", .data = c_text });
-    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    var out_buffer: [256]u8 = undefined;
-    var errors_buffer: [2048]u8 = undefined;
-    var out: Io.Writer = .fixed(&out_buffer);
-    var errors: Io.Writer = .fixed(&errors_buffer);
-    const context: Context = .{ .arena = arena, .io = testing.io, .out = &out, .errors = &errors, .features = .{} };
-    try testing.expectEqual(exit_unusable, try run(&context, &.{ "names", "--name=parse" }));
-    try testing.expectStringStartsWith(errors.buffered(), "sapo: --c=<file.c> is missing\n\nusage: sapo names");
-    errors.end = 0;
-    // A CBMC that does not start would end the run with exit status 2.
-    const status = try run(&context, &.{
-        "verify",
-        try std.mem.concat(arena, u8, &.{ "--c=", root, "/proofs.c" }),
-        try std.mem.concat(arena, u8, &.{ "--ir=", root, "/proofs.ll" }),
-        "--zig-lib=/lib",
-        "--memory-slots=/no/such/slots",
-        "--cbmc=/no/such/cbmc",
-        "--module=/no/such/codec_proofs.zig",
-        "--name=parse",
-        "--name=_b",
-    });
-    try testing.expectEqual(exit_success, status);
-    try testing.expectEqualStrings("sapo: no proof of /no/such/codec_proofs.zig matches parse or _b\n", out.buffered());
-    try testing.expectEqual(0, errors.buffered().len);
-}
 
 test "read_architecture reads the architecture of the C, and refuses one that Sapo does not prove" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);

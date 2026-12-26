@@ -150,15 +150,52 @@ pub fn children_scan(io: Io, pid: Id, buffer: []Id) []Id {
         const entry = (iterator.next(io) catch break) orelse break;
         if (count == buffer.len) break;
         const process = std.fmt.parseInt(Id, entry.name, 10) catch continue;
-        if (parent_of(io, process) != pid) continue;
+        if (parent_linux(io, process) != pid) continue;
         buffer[count] = process;
         count += 1;
     }
     return buffer[0..count];
 }
 
-/// The parent of process `pid`, from `/proc/<pid>/stat`, or null when the process is gone.
-fn parent_of(io: Io, pid: Id) ?Id {
+/// The parent of process `pid`, or null when the process is gone, or when the system does not say.
+pub fn parent_of(io: Io, pid: Id) ?Id {
+    return switch (builtin.os.tag) {
+        .macos => parent_macos(pid),
+        .linux => parent_linux(io, pid),
+        else => @compileError("Sapo reads the parent of a process on macOS and Linux alone"),
+    };
+}
+
+/// The flavor of `proc_pidinfo` whose struct is `ShortInfo`, `PROC_PIDT_SHORTBSDINFO`.
+const short_info = 13;
+
+/// `struct proc_bsdshortinfo` of macOS's `<sys/proc_info.h>`.
+const ShortInfo = extern struct {
+    pid: u32,
+    ppid: u32,
+    pgid: u32,
+    status: u32,
+    comm: [16]u8,
+    flags: u32,
+    uid: u32,
+    gid: u32,
+    ruid: u32,
+    rgid: u32,
+    svuid: u32,
+    svgid: u32,
+    rfu: u32,
+};
+
+extern "c" fn proc_pidinfo(pid: c_int, flavor: c_int, arg: u64, buffer: ?*anyopaque, buffer_size: c_int) c_int;
+
+fn parent_macos(pid: Id) ?Id {
+    var info: ShortInfo = undefined;
+    if (proc_pidinfo(pid, short_info, 0, &info, @sizeOf(ShortInfo)) != @sizeOf(ShortInfo)) return null;
+    return @intCast(info.ppid);
+}
+
+/// The parent that `/proc/<pid>/stat` names.
+fn parent_linux(io: Io, pid: Id) ?Id {
     var path_buffer: [status_path_len_max]u8 = undefined;
     const path = std.fmt.bufPrint(&path_buffer, "/proc/{d}/stat", .{pid}) catch unreachable;
     var buffer: [stat_len_max]u8 = undefined;
@@ -347,6 +384,16 @@ test "parse_stat_parent reads the field after the state, past a name with spaces
     try testing.expectEqual(@as(?Id, 41), parse_stat_parent("97 (cbmc) S 41 97 41 0 -1 4194304"));
     try testing.expectEqual(@as(?Id, 5), parse_stat_parent("98 (a) b (c) R 5 98 5"));
     try testing.expectEqual(@as(?Id, null), parse_stat_parent("98 (a"));
+}
+
+test "parent_of gives the parent of this process, and null for a process that is gone" {
+    try testing.expectEqual(std.posix.getppid(), parent_of(testing.io, current_pid()).?);
+    var child = try std.process.spawn(testing.io, .{ .argv = &.{ "sleep", "10" }, .stdin = .ignore, .stdout = .ignore, .stderr = .ignore });
+    const pid = child.id.?;
+    const parent = parent_of(testing.io, pid);
+    child.kill(testing.io);
+    try testing.expectEqual(current_pid(), parent.?);
+    try testing.expectEqual(null, parent_of(testing.io, pid));
 }
 
 test "children and children_scan list a child of this process" {
