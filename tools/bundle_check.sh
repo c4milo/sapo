@@ -12,8 +12,9 @@
 # 4. `zig build verify -- kissat` must prove only the proof whose name holds kissat, and run no
 #    replay test. `zig build verify -- no_such` must stop the build before any run of CBMC
 #    (decision 37).
-# 5. PATH holds a cbmc that sleeps. The script ends the zig of the build with SIGKILL, and the cbmc
-#    must end too (decision 75).
+# 5. PATH holds a cbmc that sleeps. The script ends the zig of a build with --watch, which waits for a
+#    change of a file after its steps, with SIGKILL. The cbmc and the build runner must end too
+#    (decision 75).
 #
 # Then a copy of the project names Sapo with the README's entry of build.zig.zon, with this commit
 # and an unfetched hash in place of its placeholders. With no package on hand, `zig build --help`
@@ -126,6 +127,8 @@ wait_until() {
 
 slow_cbmc_ended() { ! runs "$(cat "${work}/slow.pid")"; }
 
+runner_ended() { ! runs "$runner"; }
+
 # Stops with the log $1 and the message $2.
 fail() {
   cat "$1" >&2
@@ -188,18 +191,23 @@ if ! grep -q "sapo: no proof of the build matches no_such" "${work}/no-name.log"
   fail "${work}/no-name.log" "the check of the names did not stop the build before CBMC"
 fi
 
-PATH="${work}/slow:${work}/gcc:${host_path}" "$zig" build verify >"${work}/slow.log" 2>&1 &
+PATH="${work}/slow:${work}/gcc:${host_path}" "$zig" build verify --watch >"${work}/slow.log" 2>&1 &
 build=$!
 if ! wait_until 60 test -e "${work}/slow.pid"; then
   kill -KILL "$build"
   fail "${work}/slow.log" "the build did not start the cbmc on PATH that sleeps"
 fi
+runner="$(pgrep -P "$build")"
 kill -KILL "$build"
 wait "$build" 2>/dev/null || true
 # The driver stops a cbmc that prints no version in 30 s, so a longer wait would show nothing.
 if ! wait_until 5 slow_cbmc_ended; then
   kill -KILL "$(cat "${work}/slow.pid")"
   fail "${work}/slow.log" "cbmc went on after the zig of its build ended"
+fi
+if ! wait_until 5 runner_ended; then
+  kill -KILL "$runner"
+  fail "${work}/slow.log" "the build runner went on after its zig ended"
 fi
 
 write_entry_project "${work}/entry"

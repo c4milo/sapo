@@ -4951,7 +4951,18 @@ What was built, on 2026-12-26:
 - Nobody ran the change on macOS yet. The driver and its tests compile for arm64 macOS. On Linux, the tests of the
   signals also passed with the handler of macOS in place of the request to the kernel, and failed with neither.
 
-One case is left. When `zig` ends, Zig's build runner goes on, and starts the steps that waited. A driver that
+One case was left. When `zig` ends, Zig's build runner goes on, and starts the steps that waited. A driver that
 starts then sees the parents that it has, and no change. In a trial with `-j1` and two steps of `add_proofs`, the first
 driver stopped, and the second one ran. The build cannot tell the driver the process id of `zig`: each argument
 and each variable of a step is part of the name of its output directory, so each build would leave a directory.
+
+**Amended** on 2026-12-26: the build runner ends too. The owner took the proposed answer.
+
+- Each run of proofs depends on a step of `build/parent_watch.zig`. The step starts one thread in the build runner,
+  which reads its parent each 100 ms, and ends the build runner when `zig` ended. The drivers then end as above.
+- The step runs only in a build that proves. It ends the other steps of that build too, whose `zig` is gone.
+- The alternative was a file that holds the process id of `zig`, which each driver reads. The drivers would end, but
+  the build runner would go on with the steps that do not prove. Under `--watch` it would never end.
+- `tools/bundle_check.sh` ends the `zig` of a build with `--watch`, and the build runner must end. It failed without the
+  step.
+- On Windows, which has no parent to read, the step does nothing.

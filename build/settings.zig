@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const ProofOptions = @import("../build.zig").ProofOptions;
+const parent_watch = @import("parent_watch.zig");
 
 /// The directory of the slots of memory that the runs of every driver share (decision 20). Every
 /// build of the user shares Zig's global cache, so every driver shares these slots.
@@ -16,8 +17,9 @@ fn results_path(b: *std.Build) []const u8 {
 
 /// Gives `run` the settings of `options` that are not their default.
 pub fn add(b: *std.Build, run: *std.Build.Step.Run, options: ProofOptions) void {
-    // The driver ends with this build (decision 75).
+    // The driver ends with this build, and this build with its `zig` (decision 75).
     run.addArg("--stop-with-build");
+    run.step.dependOn(parent_watch.add(b));
     if (options.object_bits) |bits| run.addArg(b.fmt("--object-bits={d}", .{bits}));
     if (options.timeout_seconds) |seconds| run.addArg(b.fmt("--timeout={d}", .{seconds}));
     if (options.solver) |solver| run.addArg(b.fmt("--solver={s}", .{@tagName(solver)}));

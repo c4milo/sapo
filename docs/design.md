@@ -588,6 +588,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - The build gives the driver `--stop-with-build`. A thread then reads each 100 ms whether the build runner
   and `zig`, the parent of the driver and the parent of that one, are still the same (`parents.zig`). When
   one changed, the driver stops its programs and exits with status 2. It keeps no result of theirs.
+- Each run of proofs also depends on a step that ends the build runner when its `zig` ended
+  (`build/parent_watch.zig`). So no driver starts after that.
 - `--drop-unused-functions` removes the functions that the proof cannot call, so their properties
   are not in the report.
 - The driver reads CBMC's JSON with stdx's json decoder, into a tree of values with no recursion

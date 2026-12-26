@@ -254,6 +254,8 @@ does not compile counts as neither.
   takes CBMC, Kissat and Z3 from (decision 23). `build/imports.zig`: the copies of the modules of
   `.imports`, with no target and no mode, which the proofs and the replay tests build (decision 48),
   and the root file of each module of their graph, which the driver indexes (decision 50).
+- `build/parent_watch.zig`: the step that ends the build runner when its `zig` ended, which each run of
+  `add_proofs` depends on (decision 75).
 - `build/many_proofs.zig`: the check of three proof files that `zig build test` writes: one of
   550 proofs, one of 1000 stubs, and one of 600 public declarations. Each must compile and give
   the manifest lines of its last proofs.
