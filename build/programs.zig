@@ -1,6 +1,7 @@
 //! Where Sapo's build takes the programs of the proofs from (decisions 23 and 60): CBMC,
-//! Kissat and Z3 from the proofs' options, else from PATH, else from the bundle of the host, which
-//! Sapo's build.zig.zon pins.
+//! Kissat and Z3 each from the proofs' options, else from PATH, else from the bundle of the host,
+//! which Sapo's build.zig.zon pins. With the CBMC of the bundle, the solvers of the bundle come
+//! before those on PATH.
 
 const std = @import("std");
 
@@ -28,10 +29,13 @@ fn cbmc_source(cbmc: ?[]const u8, cbmc_on_path: bool, host_has_bundle: bool) Sou
 }
 
 /// Where the build takes Kissat or Z3 from: the options' `.kissat` or `.z3`, else the bundle when
-/// CBMC comes from it, else PATH.
-fn solver_source(solver: ?[]const u8, cbmc: Source) Source {
+/// CBMC comes from it, else PATH, else the bundle of the host. On a host with no bundle, the driver
+/// says how to install a solver that PATH does not hold.
+fn solver_source(solver: ?[]const u8, cbmc: Source, solver_on_path: bool, host_has_bundle: bool) Source {
     if (solver != null) return .options;
-    return if (cbmc == .bundle) .bundle else .path;
+    if (cbmc == .bundle) return .bundle;
+    if (solver_on_path or !host_has_bundle) return .path;
+    return .bundle;
 }
 
 /// The programs that the proofs' options name: their `.cbmc`, `.kissat` and `.z3`.
@@ -43,14 +47,21 @@ pub const Named = struct { cbmc: ?[]const u8, kissat: ?[]const u8, z3: ?[]const 
 pub fn add(b: *std.Build, owner: *std.Build, run: *std.Build.Step.Run, named: Named) void {
     const host = b.graph.host.result;
     const name = bundle_name(host.cpu.arch, host.os.tag, host.abi);
-    const on_path = if (b.findProgram(&.{"cbmc"}, &.{})) |_| true else |_| false;
-    const cbmc_from = cbmc_source(named.cbmc, on_path, name != null);
+    const cbmc_from = cbmc_source(named.cbmc, is_on_path(b, "cbmc"), name != null);
+    const kissat_from = solver_source(named.kissat, cbmc_from, is_on_path(b, "kissat"), name != null);
+    const z3_from = solver_source(named.z3, cbmc_from, is_on_path(b, "z3"), name != null);
+    const needs_bundle = cbmc_from == .bundle or kissat_from == .bundle or z3_from == .bundle;
     // Null while Zig has not fetched the bundle: the build runner then fetches it and runs the
     // build again.
-    const bundle = if (cbmc_from == .bundle) owner.lazyDependency(name.?, .{}) else null;
+    const bundle = if (needs_bundle) owner.lazyDependency(name.?, .{}) else null;
     add_program(b, run, .{ .prefix = "--cbmc=", .name = "cbmc", .named = named.cbmc }, cbmc_from, bundle);
-    add_program(b, run, .{ .prefix = "--kissat=", .name = "kissat", .named = named.kissat }, solver_source(named.kissat, cbmc_from), bundle);
-    add_program(b, run, .{ .prefix = "--z3=", .name = "z3", .named = named.z3 }, solver_source(named.z3, cbmc_from), bundle);
+    add_program(b, run, .{ .prefix = "--kissat=", .name = "kissat", .named = named.kissat }, kissat_from, bundle);
+    add_program(b, run, .{ .prefix = "--z3=", .name = "z3", .named = named.z3 }, z3_from, bundle);
+}
+
+fn is_on_path(b: *std.Build, program: []const u8) bool {
+    _ = b.findProgram(&.{program}, &.{}) catch return false;
+    return true;
 }
 
 /// A program of the proofs, as the driver's argument names it.
@@ -85,9 +96,18 @@ test "cbmc_source takes the options first, then PATH, then the bundle of a host 
     try std.testing.expectEqual(Source.path, cbmc_source(null, false, false));
 }
 
-test "solver_source takes the options first, then the bundle when CBMC comes from it, then PATH" {
-    try std.testing.expectEqual(Source.options, solver_source("/opt/kissat", .bundle));
-    try std.testing.expectEqual(Source.bundle, solver_source(null, .bundle));
-    try std.testing.expectEqual(Source.path, solver_source(null, .path));
-    try std.testing.expectEqual(Source.path, solver_source(null, .options));
+test "solver_source takes the options first, then the bundle when CBMC comes from it" {
+    try std.testing.expectEqual(Source.options, solver_source("/opt/z3", .bundle, true, true));
+    try std.testing.expectEqual(Source.options, solver_source("/opt/z3", .path, true, false));
+    try std.testing.expectEqual(Source.bundle, solver_source(null, .bundle, false, true));
+    try std.testing.expectEqual(Source.bundle, solver_source(null, .bundle, true, true));
+}
+
+test "solver_source takes PATH and then the bundle when CBMC comes from elsewhere" {
+    for ([_]Source{ .options, .path }) |cbmc| {
+        try std.testing.expectEqual(Source.path, solver_source(null, cbmc, true, true));
+        try std.testing.expectEqual(Source.bundle, solver_source(null, cbmc, false, true));
+        try std.testing.expectEqual(Source.path, solver_source(null, cbmc, false, false));
+        try std.testing.expectEqual(Source.path, solver_source(null, cbmc, true, false));
+    }
 }

@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 #
-# bundle_check.sh: check where a project that depends on Sapo takes CBMC from (decision 23). The
-# project, tools/bundle_check, holds the step of the README's Install, whose options name no CBMC,
-# no Kissat and no Z3. The script runs `zig build verify` there twice:
+# bundle_check.sh: check where a project that depends on Sapo takes CBMC, Kissat and Z3 from
+# (decision 23). The project, tools/bundle_check, holds the step of the README's Install, whose
+# options name none of the three. The script runs `zig build verify` there:
 #
 # 1. PATH holds a cbmc whose --version fails. The build must take it, and the driver must stop.
 # 2. PATH holds no cbmc. The build must fetch the bundle of the host, and each proof must
 #    pass, those under Kissat and Z3 too. The step must also run the replay test of the proof file.
-# 3. `zig build verify -- kissat` must prove only the proof whose name holds kissat, and run no
+# 3. PATH holds a cbmc that runs, with no Kissat and no Z3. The build must take that cbmc, and the
+#    two solvers from the bundle, and each proof must pass.
+# 4. `zig build verify -- kissat` must prove only the proof whose name holds kissat, and run no
 #    replay test. `zig build verify -- no_such` must stop the build before any run of CBMC
 #    (decision 37).
 #
@@ -31,7 +33,7 @@ work="$(mktemp -d)"
 readonly root zig work
 trap 'rm -rf "$work"' EXIT
 
-mkdir "${work}/gcc" "${work}/cbmc"
+mkdir "${work}/gcc" "${work}/cbmc" "${work}/own"
 printf '#!/bin/sh\necho "gcc $*" >>"%s/gcc.log"\nexit 1\n' "$work" >"${work}/gcc/gcc"
 printf '#!/bin/sh\necho 0.0.0\nexit 1\n' >"${work}/cbmc/cbmc"
 chmod +x "${work}/gcc/gcc" "${work}/cbmc/cbmc"
@@ -47,6 +49,28 @@ path_without_programs() {
     fi
   done
   echo "$kept"
+}
+
+# Prints the hash that the root's build.zig.zon pins for the bundle of the host.
+bundle_hash() {
+  local machine system
+  machine="$(uname -m)"
+  system="$(uname -s)"
+  awk -v name=".cbmc_${machine/#arm64/aarch64}_${system/#Darwin/macos} = " '
+    index(tolower($0), tolower(name)) { inside = 1 }
+    inside && /\.hash = / { split($0, parts, "\""); print parts[2]; exit }' "${root}/build.zig.zon"
+}
+
+# Writes to ${work}/own a cbmc, a goto-cc and a goto-instrument that log their name to
+# ${work}/own.log and run the program of the bundle.
+write_own_cbmc() {
+  local bundle program
+  bundle="${root}/tools/bundle_check/zig-pkg/$(bundle_hash)/bin"
+  for program in cbmc goto-cc goto-instrument; do
+    printf '#!/bin/sh\necho %s >>"%s/own.log"\nexec "%s/%s" "$@"\n' \
+      "$program" "$work" "$bundle" "$program" >"${work}/own/${program}"
+    chmod +x "${work}/own/${program}"
+  done
 }
 
 # A hash in the form that zig fetch writes, which no package has. The check fetches no package.
@@ -112,6 +136,18 @@ fi
 if ! grep -q -- "- sapo replay 1 pass (1 total)" "${work}/bundle.log"; then
   fail "${work}/bundle.log" "the step did not run the replay test"
 fi
+
+write_own_cbmc
+if ! PATH="${work}/own:${work}/gcc:${host_path}" "$zig" build verify >"${work}/solvers.log" 2>&1; then
+  fail "${work}/solvers.log" "the proofs did not pass with a cbmc on PATH and the solvers of the bundle"
+fi
+if ! grep -q "sapo: 6 of 6 proofs gave the result they expect" "${work}/solvers.log"; then
+  fail "${work}/solvers.log" "the report does not hold each proof with a cbmc on PATH"
+fi
+if ! grep -q "^cbmc$" "${work}/own.log"; then
+  fail "${work}/solvers.log" "the build did not take the cbmc on PATH beside the solvers of the bundle"
+fi
+
 if ! PATH="${work}/gcc:${host_path}" "$zig" build verify --summary all -- kissat >"${work}/name.log" 2>&1; then
   fail "${work}/name.log" "the proofs did not pass with a name"
 fi
@@ -145,4 +181,4 @@ fi
 if [[ -e "${work}/gcc.log" ]]; then
   fail "${work}/gcc.log" "a run started the gcc on PATH"
 fi
-echo "bundle_check.sh: the README's step took the cbmc on PATH first, and else the bundle of the host, with no gcc, its names narrow the proofs, and its entry is lazy"
+echo "bundle_check.sh: the README's step took the cbmc on PATH first, and else the bundle of the host, which also gives the solvers that PATH lacks, with no gcc, its names narrow the proofs, and its entry is lazy"

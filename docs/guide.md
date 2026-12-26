@@ -2975,8 +2975,8 @@ the type that holds it.
 | `.proofs` | each proof | The names of the proofs to prove. |
 | `.architecture` | `.x86_64` | The architecture that the build compiles the proofs for, and that CBMC models: `.x86_64` or `.aarch64`. |
 | `.cbmc` | `cbmc` on `PATH`, else the bundle | The CBMC program: a name on `PATH`, or a path. With none, the build takes `cbmc` from `PATH`, or fetches the bundle of the host when `PATH` holds none. |
-| `.kissat` | the bundle's, else `kissat` on `PATH` | The Kissat program, which CBMC runs for each proof whose solver is Kissat. With none, the build takes it from the bundle when it takes CBMC from there, and else from `PATH`. |
-| `.z3` | the bundle's, else `z3` on `PATH` | The Z3 program, which CBMC runs for each proof whose solver is Z3. With none, the build takes it as it takes Kissat. |
+| `.kissat` | the bundle's with the CBMC of the bundle, else `kissat` on `PATH`, else the bundle's | The Kissat program, which CBMC runs for each proof whose solver is Kissat. With a `cbmc` of your own and no `kissat` on `PATH`, the build fetches the bundle, whatever solver the proofs choose. With `.kissat = "kissat"` it fetches nothing for Kissat. |
+| `.z3` | as `.kissat` | The Z3 program, which CBMC runs for each proof whose solver is Z3. The build takes it as it takes Kissat. |
 | `.solver` | MiniSat | The solver of each proof whose options choose none. |
 | `.object_bits` | 16, or 10, 12 and then 16 for a proof with loop invariants or a contract | The object bits of each proof whose options set none. A proof takes these bits for each run. |
 | `.timeout_seconds` | 600 | The seconds that CBMC may run on one proof. 0 sets no limit. |
