@@ -50,7 +50,8 @@ pub const ProofOptions = struct {
     /// none, from the bundle that Sapo's build fetches for the host (decision 23).
     cbmc: ?[]const u8 = null,
     /// The Kissat and the Z3 program, each a name on PATH or a path. CBMC runs one for each proof
-    /// that chose it (decisions 13 and 60). Null takes it from CBMC's bundle, or else from PATH.
+    /// that chose it (decisions 13 and 60). Null takes it from the bundle when CBMC comes from it,
+    /// else from PATH, else from the bundle (decision 23).
     kissat: ?[]const u8 = null,
     z3: ?[]const u8 = null,
     /// The bits of a pointer that CBMC gives to the object number; null keeps the driver's, 16.

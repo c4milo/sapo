@@ -522,7 +522,8 @@ CBMC runs no assembly: it gives each output of an `asm` any value, and says noth
 - `add_proofs` names CBMC, Kissat and Z3 to the driver: `.cbmc`, `.kissat` and `.z3` of its options,
   else the programs on PATH. When PATH holds no `cbmc`, the build fetches the bundle that
   `build.zig.zon` pins for the host, and passes its `bin/cbmc`, `bin/kissat` and `bin/z3` (decision
-  23). The driver finds `goto-cc` and `goto-instrument` beside `cbmc`.
+  23). With a `cbmc` of the user, it takes from the bundle each solver that PATH does not hold. The
+  driver finds `goto-cc` and `goto-instrument` beside `cbmc`.
 - Before the first run, the driver starts each program that the selected proofs need, with
   `--version`: `cbmc`, the driver's `gcc`, `goto-cc` and `goto-instrument` for a proof with loop
   invariants or a contract, and `kissat` or `z3` for a proof that chose it. Each one runs in the

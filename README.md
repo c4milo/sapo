@@ -112,7 +112,7 @@ fails at the `std.debug.assert`.
      `.solver = .kissat` also needs [Kissat](https://github.com/arminbiere/kissat) on `PATH`, and
      one that chooses `.solver = .z3` needs [Z3](https://github.com/Z3Prover/z3).
    - A `cbmc` on `PATH` comes first. `cbmc --version` prints its version: Sapo was written against
-     6.11.0.
+     6.11.0. When `PATH` holds no `kissat` or no `z3`, the build still fetches the bundle for it.
    - Sapo reads the C with the `zig cc` of your build, so it needs no other C compiler.
 2. Add Sapo to `build.zig.zon`:
 

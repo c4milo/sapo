@@ -277,12 +277,13 @@ does not compile counts as neither.
 - Lint: `zig build lint` scores the cognitive complexity of each function, and counts the lines
   of each file.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC, for each
-  architecture. It takes `cbmc`, `kissat` and `z3` from PATH, or from the bundle when PATH holds no
-  `cbmc`. It needs no gcc: the `zig cc` of the build reads the C (decision 25). CBMC 6.11.0 is
-  the version Sapo was written against. The workflow `examples` runs `zig build test examples` on
-  each push to main and each pull request, on x86-64 Linux and arm64 Linux, with the bundle of the
-  host and a gcc that fails first on PATH. No workflow runs on macOS (decision 23 as amended on
-  2026-12-23), so run the step on a Mac before a release.
+  architecture. It takes `cbmc`, `kissat` and `z3` from PATH, or all three from the bundle when PATH
+  holds no `cbmc`. It takes a solver that PATH does not hold from the bundle too. It needs no gcc:
+  the `zig cc` of the build reads the C (decision 25). CBMC 6.11.0 is the version Sapo was written
+  against. The workflow `examples` runs `zig build test examples` on each push to main and each pull
+  request, on x86-64 Linux and arm64 Linux, with the bundle of the host and a gcc that fails first
+  on PATH. No workflow runs on macOS (decision 23 as amended on 2026-12-23), so run the step on a Mac
+  before a release.
 - Format: `zig fmt build.zig src examples tools`.
 - Bundle: `tools/cbmc_bundle.sh <work-dir> <output-dir>` builds the bundle for this machine. It
   needs git, cmake, ninja, make, patch, flex, bison 3, python3 and xz, and zig on Linux. To make a
@@ -296,7 +297,8 @@ does not compile counts as neither.
   bundle needs a new tag.
 - Bundle check: `tools/bundle_check.sh` runs the proofs of `tools/bundle_check/` with a failing
   `cbmc` on PATH, which the build must take, and with no `cbmc`, `kissat` or `z3` on PATH, where the
-  build must fetch the bundle of the host. Then `zig build verify -- kissat` must prove one proof,
+  build must fetch the bundle of the host. With a `cbmc` alone on PATH, the build must take that
+  one, and Kissat and Z3 from the bundle. Then `zig build verify -- kissat` must prove one proof,
   and `zig build verify -- no_such` must stop at `sapo names`. PATH holds no zig, and a gcc that
   fails comes first on it, so no run may need either. It needs the network the first time. A
   copy of the project then names Sapo with the README's entry of `build.zig.zon`, and Zig must

@@ -564,6 +564,19 @@ and a job waited for hours or ended with no run.
 - On a Mac, a person runs `zig build test examples` and `tools/bundle_check.sh` before a release. A
   change that breaks Sapo on macOS alone stays unseen until then.
 
+Amended 2026-12-26 by the owner: with a `cbmc` of the user, the build takes Z3 from the bundle when
+PATH holds no `z3`. Before, such a user had to install Z3 too, and a proof with `.solver = .z3`
+stopped the run.
+
+- The build looks for each solver on its own: the option of `add_proofs`, then PATH, then the bundle.
+  When CBMC comes from the bundle, its solvers still come before those on PATH.
+- Kissat follows the same rule. It had the same gap, and one function chooses both.
+- The cost: a user with a `cbmc` and without one of the solvers fetches the bundle once, also when no
+  proof chose that solver. The build cannot know the solver of a proof before it compiles the proof. A
+  user with no network names the program in the options, as `.z3 = "z3"`, and the build fetches nothing
+  for it.
+- `tools/bundle_check.sh` runs the proofs with a `cbmc` alone on PATH, and each one must pass.
+
 ## 24. The driver runs the C preprocessor, without `-m64` (2026-12-18)
 
 Decision 25 amends this decision on the same day. The driver still runs its own step with CBMC's
@@ -3673,7 +3686,8 @@ The questions, with the answer that was proposed for each:
 What the build does:
 
 - `.z3` of `add_proofs` names the program. Without it, the build takes Z3 as it takes Kissat: from
-  the bundle when CBMC comes from it, else from PATH. The driver checks that Z3 starts before the
+  the bundle when CBMC comes from it, else from PATH. Decision 23 as amended on 2026-12-26 adds the
+  bundle after PATH. The driver checks that Z3 starts before the
   first proof that chose it, and gives CBMC `--z3 --external-smt2-solver <z3>`.
 - The key of a cached result reads the bytes of Z3 for the runs of Z3 alone. They take 0.1 s to
   hash, and Kissat's take 1 ms.
