@@ -171,8 +171,8 @@ fn copy_file(arena: Allocator, io: Io, errors: *Io.Writer, arguments: Arguments,
         return false;
     }
     const is_root = std.mem.eql(u8, path, arguments.root);
-    const room = text.len + added_len_max + if (is_root) files.len * (2 * path_line_len_max) else 0;
-    var output: Io.Writer.Allocating = try .initCapacity(arena, room);
+    const capacity = text.len + added_len_max + if (is_root) files.len * (2 * path_line_len_max) else 0;
+    var output: Io.Writer.Allocating = try .initCapacity(arena, capacity);
     try output.writer.writeAll(text);
     try open_text.write_accessor(&output.writer, path);
     if (is_root) try open_text.write_index(&output.writer, arguments.root, files);

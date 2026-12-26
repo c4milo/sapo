@@ -20,9 +20,9 @@ pub const no_body_check = "no-body";
 pub const no_body_hint = "; give the proof a stub of it with sapo.stub";
 
 /// The check name of a property and the three parts of its message.
-pub const Said = struct { check: []const u8, message: []const u8, hint: []const u8, status: []const u8 };
+pub const Finding = struct { check: []const u8, message: []const u8, hint: []const u8, status: []const u8 };
 
-pub fn said_of(property: cbmc.Property) Said {
+pub fn finding_of(property: cbmc.Property) Finding {
     const leak = report_place.is_leak(property);
     const check = if (leak) report_place.leak_check else property.check;
     return .{
@@ -97,7 +97,7 @@ fn shares_line(place: Place, places: []const Place) bool {
 
 const testing = std.testing;
 
-test "said_of gives a loop past its bound sapo's message, and a copy past its limit its own" {
+test "finding_of gives a loop past its bound sapo's message, and a copy past its limit its own" {
     var property: cbmc.Property = .{
         .id = "f.unwind.0",
         .check = unwind_check,
@@ -109,9 +109,9 @@ test "said_of gives a loop past its bound sapo's message, and a copy past its li
         .status = .failure,
         .trace = &.{},
     };
-    try testing.expectEqualStrings(unwind_message, said_of(property).message);
+    try testing.expectEqualStrings(unwind_message, finding_of(property).message);
     property.message = copies.message;
-    try testing.expectEqualStrings(copies.message, said_of(property).message);
+    try testing.expectEqualStrings(copies.message, finding_of(property).message);
 }
 
 test "Written holds the first check that fails for an item of a copy, and each other check" {

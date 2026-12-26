@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.16.0",
     .dependencies = .{
         .pepegrillo = .{
-            .url = "git+https://github.com/c4milo/pepegrillo#53540160c6900953b64841366668473632d27024",
-            .hash = "pepegrillo-0.0.0-axiFUKPcDQC2IQGzXfCagOe2KdcB_Ad8t8Gb63yQCBsf",
+            .url = "git+https://github.com/c4milo/pepegrillo#beb039a6aab60e0574e3e100c38f202a56b1f70e",
+            .hash = "pepegrillo-0.0.0-axiFUJipDgCyXZhOUveey-X7y0rA05RunnZ0oiNbLoqw",
             .lazy = true,
         },
         // CBMC 6.11.0, Kissat 4.0.4 and Z3 5.5.0 for x86_64-linux, which tools/cbmc_bundle.sh

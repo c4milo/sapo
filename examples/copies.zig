@@ -31,7 +31,7 @@ const Collector = struct {
     }
 
     /// Moves the bytes up by `count`, to leave room for a header before them.
-    fn make_room(collector: *Collector, count: usize) void {
+    fn reserve_header(collector: *Collector, count: usize) void {
         @memmove(collector.bytes[count..][0..collector.len], collector.bytes[0..collector.len]);
         collector.len += count;
     }
@@ -106,16 +106,16 @@ pub fn proof_drop_keeps_the_others() void {
     sapo.assert(collector.bytes[index] == before.bytes[count + index], "the kept bytes are in order");
 }
 
-pub const proof_make_room_keeps_the_bytes_options: sapo.Options = .{ .copy_len_max = piece_max };
-pub fn proof_make_room_keeps_the_bytes() void {
+pub const proof_reserve_header_keeps_the_bytes_options: sapo.Options = .{ .copy_len_max = piece_max };
+pub fn proof_reserve_header_keeps_the_bytes() void {
     const before = sapo.any(Collector);
     const count = sapo.any(usize);
     sapo.assume(before.len <= piece_max and count <= Collector.capacity - before.len);
     var collector = before;
-    collector.make_room(count);
+    collector.reserve_header(count);
     const index = sapo.any(usize);
     sapo.assume(index < before.len);
-    sapo.assert(collector.bytes[count + index] == before.bytes[index], "the bytes are in order after the room");
+    sapo.assert(collector.bytes[count + index] == before.bytes[index], "the bytes are in order after the header");
 }
 
 fn fill_holds(collector: *Collector, piece: []const u8) bool {

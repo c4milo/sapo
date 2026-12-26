@@ -43,6 +43,10 @@ that fail it. Home: github.com/c4milo/sapo.
   TitleCase.
 - The public API follows TigerStyle first, then the idioms of Zig's standard library, as
   pepegrillo's `docs/api.md` sets out. A departure from both needs a numbered decision.
+- **Use the standard term.** Before you name a thing, look up its term in the kernel, an RFC,
+  PostgreSQL or nginx: `idle_timeout_ns`, and not `silence_ns`. Make up a word only when no term
+  exists. The lint rule `standard-terms` refuses the words that it knows, and a review asks about
+  each new name.
 - Names spell words out. One-letter names only for loop indices. `_len` counts bytes.
 - Functions stay at cognitive complexity 15 or less, `test` blocks included, scored by
   pepegrillo's scorer. Split the function; never raise the threshold.
@@ -274,8 +278,8 @@ does not compile counts as neither.
 - Build: `zig build` installs the driver, `zig-out/bin/sapo`.
 - Test: `zig build test` runs the lint, the unit tests, the test of the documents' Zig blocks, the
   check of `build/many_proofs.zig` and `zig fmt --check`.
-- Lint: `zig build lint` scores the cognitive complexity of each function, and counts the lines
-  of each file.
+- Lint: `zig build lint` scores the cognitive complexity of each function, counts the lines
+  of each file, and refuses made-up words in names.
 - Examples: `zig build examples` runs the proofs of `examples/` under CBMC, for each
   architecture. It takes `cbmc`, `kissat` and `z3` from PATH, or all three from the bundle when PATH
   holds no `cbmc`. It takes a solver that PATH does not hold from the bundle too. It needs no gcc:

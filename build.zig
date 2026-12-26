@@ -442,13 +442,15 @@ fn add_excerpt_tests(b: *std.Build) *std.Build.Step {
 }
 
 /// `zig build lint`: pepegrillo's cognitive-complexity score of each function and `test` block, at
-/// the threshold of CLAUDE.md, and its count of the lines of each file (decision 16).
+/// the threshold of CLAUDE.md, its count of the lines of each file, and its rule on
+/// made-up words in names (decision 16).
 fn add_lint_step(b: *std.Build, pepegrillo: *std.Build.Module) *std.Build.Step {
-    const step = b.step("lint", "Score the cognitive complexity of each function, and count the lines of each file");
+    const step = b.step("lint", "Score the cognitive complexity of each function, and count the lines of each file, and check the names");
     const complexity = b.addRunArtifact(tool(b, pepegrillo, "cognitive_complexity"));
     complexity.addArgs(&.{ "--max", cognitive_complexity_max });
     const file_length = b.addRunArtifact(tool(b, pepegrillo, "file_length"));
-    for ([_]*std.Build.Step.Run{ complexity, file_length }) |run| {
+    const standard_terms = b.addRunArtifact(tool(b, pepegrillo, "standard_terms"));
+    for ([_]*std.Build.Step.Run{ complexity, file_length, standard_terms }) |run| {
         // Zig keeps the packages of tools/bundle_check in its zig-pkg.
         run.addArgs(&.{ "--skip-directory", "zig-pkg" });
         run.addFileArg(b.path("build.zig"));
@@ -458,10 +460,16 @@ fn add_lint_step(b: *std.Build, pepegrillo: *std.Build.Module) *std.Build.Step {
     return step;
 }
 
-/// The tests of `tools/file_length.zig`, which pin the limit and the files the rule reads.
+/// The tests of `tools/file_length.zig`, which pin the limit and the files the rule reads, and of
+/// `tools/standard_terms.zig`.
 fn add_lint_tests(b: *std.Build, pepegrillo: *std.Build.Module) *std.Build.Step {
-    const tests = b.addTest(.{ .root_module = tool_module(b, pepegrillo, "file_length") });
-    return &b.addRunArtifact(tests).step;
+    const step = b.allocator.create(std.Build.Step) catch @panic("OOM");
+    step.* = .init(.{ .id = .custom, .name = "lint tests", .owner = b });
+    inline for (.{ "file_length", "standard_terms" }) |name| {
+        const tests = b.addTest(.{ .name = name, .root_module = tool_module(b, pepegrillo, name) });
+        step.dependOn(&b.addRunArtifact(tests).step);
+    }
+    return step;
 }
 
 /// The program `tools/<name>.zig`, which pepegrillo's code runs.
