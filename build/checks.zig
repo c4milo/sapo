@@ -193,7 +193,7 @@ pub const feature_examples = [_]CheckedExample{
     // Zig line of the copy, and so does a copy past `.copy_len_max` (decision 65).
     .{ .file = "examples/copies.zig", .proofs = 10, .failures = &checks_values.copies },
     // The checks that Zig's C leaves out: a number, a tag name, a `switch` and an error (decision 63).
-    // The C type of a handler names the enum that it returns.
+    // The C typedef of a handler's type starts with the name of the enum that the handler returns.
     .{ .file = "examples/enum_values.zig", .proofs = 8, .failures = &checks_values.enum_values },
     // A name that the C cuts, and a message with bytes that JSON refuses.
     .{ .file = "examples/report_text.zig", .proofs = 2, .failures = &checks_values.report_text },

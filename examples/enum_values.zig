@@ -107,8 +107,8 @@ pub fn proof_kind_of_a_call_that_stays() void {
 
 const Verdict = enum(u8) { keep, drop };
 
-/// A handler of a kind of record. In the C, the type of this function starts with the name of the
-/// enum that it returns.
+/// A handler of a kind of record. In the C, the typedef of this function type starts with the name
+/// of the enum that the function returns.
 const Handler = *const fn (len: u8) Verdict;
 
 fn on_data(len: u8) Verdict {
