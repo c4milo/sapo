@@ -4,6 +4,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const locate = @import("locate.zig");
+const undefined_types = @import("undefined_types.zig");
 
 /// The most bytes of a Zig name that the C backend puts in the name of a function. It cuts the name
 /// and then writes a byte that C refuses as three, so the C name can be longer.
@@ -75,16 +76,17 @@ pub const EnumType = struct {
 };
 
 /// The enum of a line such as `typedef uint8_t enum__a_Day_5; /* a.Day */`, or null for another
-/// line. An enum of a `char` gives null too, since the sign of one depends on the architecture.
+/// line. The typedef of a function or of an aligned enum can hold the name of an enum too, as in
+/// `typedef enum__a_Day_5 fn__Ra_Day_6(void);`, but declares another name. An enum of a `char` gives
+/// null too, since the sign of one depends on the architecture.
 pub fn enum_of_typedef(arena: Allocator, line: []const u8) Allocator.Error!?EnumType {
-    const start = "typedef ";
-    if (!std.mem.startsWith(u8, line, start) or !std.mem.endsWith(u8, line, " */")) return null;
-    const at = std.mem.indexOf(u8, line, " enum__") orelse return null;
-    const end = std.mem.indexOfPos(u8, line, at, "; /* ") orelse return null;
-    const tag = line[start.len..at];
+    const typedef = undefined_types.typedef_of(line) orelse return null;
+    if (!std.mem.startsWith(u8, typedef.name, "enum__") or !std.mem.endsWith(u8, line, " */")) return null;
+    const end = std.mem.indexOf(u8, line, "; /* ") orelse return null;
+    const tag = typedef.type_name;
     if (std.mem.eql(u8, tag, "char")) return null;
     return .{
-        .c_name = line[at + 1 .. end],
+        .c_name = typedef.name,
         .type_name = try without_numbers(arena, line[end + "; /* ".len .. line.len - " */".len]),
         .is_signed = !std.mem.startsWith(u8, tag, "u") and !std.mem.startsWith(u8, tag, "zig_u"),
     };
@@ -133,6 +135,20 @@ test "enum_of_typedef reads the name and the sign of each C type of a tag" {
         try testing.expect((try enum_of_typedef(arena, try std.mem.concat(arena, u8, &.{ "typedef ", tag, " enum__a_5; /* a */" }))).?.is_signed);
     }
     for ([_][]const u8{ "typedef char enum__a_5; /* a */", "typedef uint8_t bitpack__a_5; /* a */", "typedef uint8_t enum__a_5;", "enum__a_5 t0;" }) |line| {
+        try testing.expectEqual(null, try enum_of_typedef(arena, line));
+    }
+}
+
+test "enum_of_typedef gives null for a typedef that names an enum and declares another type" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for ([_][]const u8{
+        "typedef enum__a_Day_5 fn__Pu8_Ra_Day_6(uint8_t); /* fn (u8) a.Day */",
+        "typedef enum__a_Day_5 fn__Pu8_Pa_Day_Ra_Day_7(uint8_t, enum__a_Day_5); /* fn (u8, a.Day) a.Day */",
+        "typedef void fn__Pu8_Pa_Day_Rvoid_8(uint8_t, enum__a_Day_5); /* fn (u8, a.Day) void */",
+        "typedef enum__a_Day_5 aligned__4_a_Day_5; /* align(4) a.Day */",
+    }) |line| {
         try testing.expectEqual(null, try enum_of_typedef(arena, line));
     }
 }

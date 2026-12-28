@@ -104,3 +104,32 @@ pub fn proof_kind_of_a_call_that_stays() void {
     const again = @call(.never_tail, kind_of, .{byte});
     sapo.assert(std.meta.eql(kind, again), "two calls give one kind");
 }
+
+const Verdict = enum(u8) { keep, drop };
+
+/// A handler of a kind of record. In the C, the type of this function starts with the name of the
+/// enum that it returns.
+const Handler = *const fn (len: u8) Verdict;
+
+fn on_data(len: u8) Verdict {
+    return if (len > 0) .keep else .drop;
+}
+
+/// The handler of the kinds that carry no payload.
+fn on_control(len: u8) Verdict {
+    return if (len == 0) .keep else .drop;
+}
+
+fn handler_of(kind: Kind) Handler {
+    return switch (kind) {
+        .data => &on_data,
+        .ack, .reset => &on_control,
+    };
+}
+
+pub fn proof_handler_keeps_data_with_a_payload() void {
+    const kind = sapo.any(Kind);
+    const len = sapo.any(u8);
+    const verdict = handler_of(kind)(len);
+    sapo.assert((verdict == .keep) == ((kind == .data) == (len > 0)), "data alone has a payload");
+}
