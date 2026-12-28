@@ -414,9 +414,10 @@ shows the inline function's line. Each check keeps its own property; only its po
   - The place of both: the function, the line from its first line, and the column.
 - `missing_checks.zig` puts each of these checks at a statement of the C. The function, the line and
   the column of the last `/* file:<line>:<column> */` give the place, and the name of the enum in
-  the comment of its typedef gives the type. The numbers of `__anon_<n>`, `__struct_<n>` and the
-  like differ between two compiles, so both names leave them out. The C name of an error gives its
-  number.
+  the comment of its typedef gives the type. The typedef of a function or of an aligned enum can name
+  an enum too, so the driver reads the name that the typedef declares. The numbers of `__anon_<n>`,
+  `__struct_<n>` and the like differ between two compiles, so both names leave them out. The C name
+  of an error gives its number.
   - A copy of a number to a local of the enum is an `@enumFromInt`. The check follows it.
   - A call of `zig_tagName_<enum>` is a `@tagName`. The check of its argument comes before it.
   - A `switch` of an enum, and each `goto` to a labeled `switch`, takes its check before it.

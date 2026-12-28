@@ -166,11 +166,12 @@ fn aggregate_start(text: []const u8) ?[]const u8 {
     return name;
 }
 
-const Typedef = struct { name: []const u8, type_name: []const u8 };
+/// The name that a typedef declares, and the C type that it names.
+pub const Typedef = struct { name: []const u8, type_name: []const u8 };
 
 /// The typedef of a line `typedef uint8_t enum__builtin_OutputMode_147; /* ... */`, or null. A
 /// typedef of a function type names no value, so the reader leaves it out.
-fn typedef_of(text: []const u8) ?Typedef {
+pub fn typedef_of(text: []const u8) ?Typedef {
     if (!std.mem.startsWith(u8, text, "typedef ")) return null;
     const end = std.mem.indexOfScalar(u8, text, ';') orelse return null;
     const declaration = text["typedef ".len..end];
