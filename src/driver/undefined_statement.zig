@@ -136,11 +136,20 @@ const Parts = struct {
         try parts.before.print(parts.arena, "{s}, \"{s}|{d}|{s}\"); ", .{ place.text(parts.statement), undefined_program.check_name, column, undefined_program.message });
     }
 
-    /// The marks of a `memset`, a `memcpy` or a `memmove`, after it.
+    /// The marks of a `memset`, a `memcpy` or a `memmove`, after it. The C backend stores a constant
+    /// through an `align(1)` pointer as a copy of a compound literal, `memcpy((char *)a0,
+    /// &(struct Pair_1491){...}, ...)`. No memory holds the marks of the literal, so they come from
+    /// its text.
     fn memory(parts: *Parts, copy: memory_call.MemoryCall) Allocator.Error!void {
         if (copy.kind == .set) {
             const value: u8 = if (std.mem.eql(u8, copy.value, "0xaa")) '1' else '0';
             return parts.after.print(parts.arena, "sapo_undefined_set_range({s}, {s}, {c}); ", .{ copy.target, copy.len, value });
+        }
+        if (std.mem.cutPrefix(u8, copy.value, "&")) |value| {
+            if (undefined_literal.compound(value)) |literal| {
+                const target = try std.fmt.allocPrint(parts.arena, "(*({s} *)({s}))", .{ literal.type_name, copy.target });
+                return parts.store_literal(target, literal);
+            }
         }
         try parts.after.print(parts.arena, "sapo_undefined_copy_range({s}, {s}, {s}); ", .{ copy.target, copy.value, copy.len });
     }
@@ -194,12 +203,15 @@ const Parts = struct {
         if (whole_place(parts.function, value)) |source| {
             return parts.after.print(parts.arena, "sapo_undefined_copy({s}, {s}); ", .{ target, source });
         }
-        if (undefined_literal.compound(value)) |literal| {
-            const mask = try undefined_literal.mask(parts.arena, literal.initializer) orelse return parts.clear(target);
-            const statement = try undefined_program.mask_statement(parts.arena, target, literal.type_name, mask);
-            return parts.after.print(parts.arena, "{s} ", .{statement});
-        }
+        if (undefined_literal.compound(value)) |literal| return parts.store_literal(target, literal);
         try parts.clear(target);
+    }
+
+    /// The marks of a store of the compound literal `literal` into `target`.
+    fn store_literal(parts: *Parts, target: []const u8, literal: undefined_literal.Compound) Allocator.Error!void {
+        const mask = try undefined_literal.mask(parts.arena, literal.initializer) orelse return parts.clear(target);
+        const statement = try undefined_program.mask_statement(parts.arena, target, literal.type_name, mask);
+        try parts.after.print(parts.arena, "{s} ", .{statement});
     }
 
     fn clear(parts: *Parts, target: []const u8) Allocator.Error!void {
@@ -426,6 +438,8 @@ test "instrument checks scalar reads, and sets, clears and copies the marks of w
     try expect_instrumented(arena, &function, "t5 |= t0.a;", "SAPO_UNDEFINED(sapo_undefined_check(t5, \"undefined|7|a read of undefined memory\"); " ++
         "sapo_undefined_check(t0.a, \"undefined|7|a read of undefined memory\");) ", "SAPO_UNDEFINED(sapo_undefined_set(t5, 0);) ");
     try expect_instrumented(arena, &function, "t0 = (struct Pair_1491){UINT32_C(0xaaaaaaaa),UINT16_C(3)};", "", "SAPO_UNDEFINED({ struct Pair_1491 const sapo_mask = {UINT32_C(0xaaaaaaaa),0}; sapo_undefined_from_mask(&(t0), &sapo_mask, sizeof(t0)); }) ");
+    try expect_instrumented(arena, &function, "memcpy((char *)t2, &(struct Pair_1491){UINT32_C(0xaaaaaaaa),UINT16_C(3)}, sizeof(struct Pair_1491));", "", "SAPO_UNDEFINED({ struct Pair_1491 const sapo_mask = {UINT32_C(0xaaaaaaaa),0}; " ++
+        "sapo_undefined_from_mask(&((*(struct Pair_1491 *)((char *)t2))), &sapo_mask, sizeof((*(struct Pair_1491 *)((char *)t2)))); }) ");
     try expect_instrumented(arena, &function, "t6 = (struct arr_2){{UINT32_C(7),UINT32_C(0xaaaaaaaa)}}.array[a1];", "SAPO_UNDEFINED({ struct arr_2 const sapo_mask = {{0,UINT32_C(0xaaaaaaaa)}}; " ++
         "sapo_undefined_from_mask(&(t6), &(sapo_mask.array[a1]), sizeof(t6)); } sapo_undefined_check(t6, \"undefined|7|a read of undefined memory\");) ", "");
     try expect_instrumented(arena, &function, "t0 = (struct arr_1){{{UINT32_C(0xaaaaaaaa),UINT16_C(3)}}}.array[a1];", "", "SAPO_UNDEFINED({ struct arr_1 const sapo_mask = {{{UINT32_C(0xaaaaaaaa),0}}}; " ++

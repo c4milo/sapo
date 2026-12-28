@@ -4,6 +4,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const c_reader = @import("c_text.zig");
+const c_text_alignment = @import("c_text_alignment.zig");
 
 /// The most nested types that the reader follows from one type: a typedef of a typedef, or a
 /// struct inside a union inside a struct.
@@ -170,11 +171,13 @@ fn aggregate_start(text: []const u8) ?[]const u8 {
 pub const Typedef = struct { name: []const u8, type_name: []const u8 };
 
 /// The typedef of a line `typedef uint8_t enum__builtin_OutputMode_147; /* ... */`, or null. A
-/// typedef of a function type names no value, so the reader leaves it out.
+/// typedef of a function type names no value, so the reader leaves it out. The target of an
+/// `align(1)` pointer has a typedef with an alignment, `typedef zig_under_align(1) uint32_t
+/// aligned__1_u32_8;`. Its `type_name` leaves the alignment out.
 pub fn typedef_of(text: []const u8) ?Typedef {
     if (!std.mem.startsWith(u8, text, "typedef ")) return null;
     const end = std.mem.indexOfScalar(u8, text, ';') orelse return null;
-    const declaration = text["typedef ".len..end];
+    const declaration = c_text_alignment.without_alignment(text["typedef ".len..end]);
     if (std.mem.indexOfScalar(u8, declaration, '(') != null) return null;
     var start = declaration.len;
     while (start > 0 and c_reader.is_identifier_byte(declaration[start - 1])) start -= 1;
@@ -204,16 +207,9 @@ fn field_of(member: []const u8) ?Field {
     var start = text.len;
     while (start > 0 and c_reader.is_identifier_byte(text[start - 1])) start -= 1;
     if (start == 0 or start == text.len) return null;
-    const type_name = without_alignment(std.mem.trim(u8, text[0..start], " "));
+    const type_name = c_text_alignment.without_alignment(std.mem.trim(u8, text[0..start], " "));
     if (type_name.len == 0 or std.mem.indexOfAny(u8, type_name, "(){}=") != null) return null;
     return .{ .name = text[start..], .type_name = type_name, .array = array };
-}
-
-/// `type_name` without the `zig_align(<n>)` before it.
-fn without_alignment(type_name: []const u8) []const u8 {
-    if (!std.mem.startsWith(u8, type_name, "zig_align(")) return type_name;
-    const close = std.mem.indexOfScalar(u8, type_name, ')') orelse return type_name;
-    return std.mem.trimStart(u8, type_name[close + 1 ..], " ");
 }
 
 // Tests.
@@ -227,6 +223,8 @@ const sample =
     \\};
     \\typedef uint8_t enum__Target_Os_Tag_516; /* Target.Os.Tag */
     \\typedef struct slice_u8_51 alias_slice;
+    \\typedef zig_under_align(1) struct slice_u8_51 aligned__1_slice_u8_51; /* align(1) [:0]const u8 */
+    \\typedef zig_under_align(1) uint32_t aligned__1_u32_8; /* align(1) u32 */
     \\typedef struct tuple_2 fn__Popt_ptr(void *, int32_t); /* fn */
     \\struct arr_5_usize_515 { uintptr_t array[5]; }; /* [5]usize */
     \\struct Target_Os_VersionRange_518 { /* Target.Os.VersionRange */
@@ -260,6 +258,7 @@ test "read gives the fields of each struct and union, and of each one with no na
     try testing.expectEqualStrings("enum__Target_Os_Tag_516", types.field("struct Target_Os_VersionRange_518", "tag").?.type_name);
     try testing.expectEqualStrings("uint64_t", types.field("union Io_Address_4177", "any").?.type_name);
     try testing.expectEqualStrings("size_t", types.field("alias_slice", "len").?.type_name);
+    try testing.expectEqualStrings("size_t", types.field("aligned__1_slice_u8_51 const", "len").?.type_name);
     try testing.expectEqual(null, types.field("struct slice_u8_51", "missing"));
     try testing.expectEqual(null, types.aggregates.get("static struct slice_u8_51 demo_last__3(struct slice_u8_51 const a0)"));
 }
@@ -268,10 +267,10 @@ test "is_scalar holds for integers, bools, floats, pointers and their typedefs, 
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const types = try read(arena_state.allocator(), sample);
-    for ([_][]const u8{ "uint8_t", "bool", "zig_f64", "uint8_t const *", "struct slice_u8_51 *", "enum__Target_Os_Tag_516", "uint32_t const" }) |name| {
+    for ([_][]const u8{ "uint8_t", "bool", "zig_f64", "uint8_t const *", "struct slice_u8_51 *", "enum__Target_Os_Tag_516", "uint32_t const", "aligned__1_u32_8" }) |name| {
         try testing.expect(types.is_scalar(name));
     }
-    for ([_][]const u8{ "struct slice_u8_51", "struct slice_u8_51 const", "union Io_Address_4177", "alias_slice", "anonymous 1" }) |name| {
+    for ([_][]const u8{ "struct slice_u8_51", "struct slice_u8_51 const", "union Io_Address_4177", "alias_slice", "aligned__1_slice_u8_51", "anonymous 1" }) |name| {
         try testing.expect(!types.is_scalar(name));
     }
     try testing.expectEqualStrings("struct slice_u8_51", types.resolved("alias_slice const"));

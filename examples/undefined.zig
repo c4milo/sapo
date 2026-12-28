@@ -258,3 +258,63 @@ pub fn proof_optional_compares_with_a_constant() void {
 }
 
 pub const proof_optional_compares_with_a_constant_options: sapo.Options = .{ .undefined_reads = true };
+
+/// A slot for a limit at any address of a buffer, so its alignment is 1 and not 4.
+const LimitSlot = *align(1) ?u32;
+
+/// The limit in `slot`, or 0 when the slot holds null.
+fn limit_of(slot: *align(1) const ?u32) u32 {
+    return if (slot.*) |*limit| limit.* else 0;
+}
+
+/// The slip: the slot takes a value only when the message has a limit.
+pub fn proof_unaligned_slot_reads_undefined() void {
+    var buffer: [@sizeOf(?u32) + 1]u8 = undefined;
+    const slot: LimitSlot = @ptrCast(buffer[1..]);
+    if (sapo.any(bool)) slot.* = sapo.any(u32);
+    _ = limit_of(slot);
+}
+
+pub const proof_unaligned_slot_reads_undefined_options: sapo.Options = .{ .undefined_reads = true, .should_fail = true };
+
+/// The slip: the constant says that the slot has a limit, and leaves the limit undefined.
+pub fn proof_unaligned_constant_reads_undefined() void {
+    var buffer: [@sizeOf(?u32) + 1]u8 = undefined;
+    const slot: LimitSlot = @ptrCast(buffer[1..]);
+    slot.* = @as(u32, undefined);
+    _ = limit_of(slot);
+}
+
+pub const proof_unaligned_constant_reads_undefined_options: sapo.Options = .{ .undefined_reads = true, .should_fail = true };
+
+/// The fix: the slot holds null until the message gives a limit. The payload of a null is undefined,
+/// and no read reaches it.
+pub fn proof_unaligned_slot_reads_defined() void {
+    var buffer: [@sizeOf(?u32) + 1]u8 = undefined;
+    const slot: LimitSlot = @ptrCast(buffer[1..]);
+    slot.* = null;
+    const limit = sapo.any(u32);
+    const has_limit = sapo.any(bool);
+    if (has_limit) slot.* = limit;
+    sapo.assert(limit_of(slot) == if (has_limit) limit else 0, "the slot gives the limit of the message");
+}
+
+pub const proof_unaligned_slot_reads_defined_options: sapo.Options = .{ .undefined_reads = true };
+
+/// A limit and its unit.
+const Limit = struct { value: u32, unit: u8 };
+
+fn is_high(limit: *const Limit) bool {
+    return limit.value > 100;
+}
+
+/// The slip: no store gives `limit` its value, so its copy holds an undefined value. `limit` has the
+/// alignment of a cache line.
+pub fn proof_copy_of_aligned_limit_reads_undefined() void {
+    var limit: Limit align(64) = .{ .value = undefined, .unit = 1 };
+    limit.unit = sapo.any(u8);
+    const copy = limit;
+    _ = is_high(&copy);
+}
+
+pub const proof_copy_of_aligned_limit_reads_undefined_options: sapo.Options = .{ .undefined_reads = true, .should_fail = true };

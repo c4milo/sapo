@@ -143,7 +143,7 @@ does not compile counts as neither.
   as Zig defines it (decision 70), `lanes.zig` writes out the lanes of a vector operation in a function
   whose loop has an invariant (decision 71), `copies.zig` puts a
   copy of each item before each copy of a slice (decision 65), `c_text_marks.zig` reads a line of the C without
-  these pieces,
+  these pieces, `c_text_alignment.zig` leaves the alignment out of a declaration,
   `c_text.zig` reads functions and statements from the C, `loops.zig` finds a function's loops
   and the locals they write, `loops_counter.zig` finds the counter of a `for` loop (decision 72), `purity.zig` checks that `holds` and `.decreases` write only their own locals, `invariants.zig` makes the loop contracts,
   `invariants_symbols.zig` gives the symbol of each name in them,
