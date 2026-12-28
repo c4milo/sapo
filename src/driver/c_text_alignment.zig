@@ -4,18 +4,18 @@
 
 const std = @import("std");
 
-/// Whether `word` is an alignment. A type can start with `zig_` too: `zig_f64`, and the struct
-/// `zig_limits_Pair_1151` of a file `zig_limits.zig`.
-pub fn is_alignment(word: []const u8) bool {
-    return std.mem.startsWith(u8, word, "zig_align(") or std.mem.startsWith(u8, word, "zig_under_align(");
+/// Whether `text` starts with an alignment. A type can start with `zig_` too: `zig_f64`, and the
+/// struct `zig_limits_Pair_1151` of a file `zig_limits.zig`.
+pub fn starts_with_alignment(text: []const u8) bool {
+    return std.mem.startsWith(u8, text, "zig_align(") or std.mem.startsWith(u8, text, "zig_under_align(");
 }
 
 /// `text` without the alignment that is its first or its last word.
 pub fn without_alignment(text: []const u8) []const u8 {
     const last = if (std.mem.lastIndexOfScalar(u8, text, ' ')) |space| space + 1 else 0;
-    if (is_alignment(text[last..])) return std.mem.trimEnd(u8, text[0..last], " ");
-    if (!is_alignment(text)) return text;
-    const space = std.mem.indexOfScalar(u8, text, ' ') orelse return "";
+    if (starts_with_alignment(text[last..])) return std.mem.trimEnd(u8, text[0..last], " ");
+    if (!starts_with_alignment(text)) return text;
+    const space = std.mem.indexOfScalar(u8, text, ' ').?;
     return std.mem.trimStart(u8, text[space..], " ");
 }
 

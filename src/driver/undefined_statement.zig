@@ -136,10 +136,10 @@ const Parts = struct {
         try parts.before.print(parts.arena, "{s}, \"{s}|{d}|{s}\"); ", .{ place.text(parts.statement), undefined_program.check_name, column, undefined_program.message });
     }
 
-    /// The marks of a `memset`, a `memcpy` or a `memmove`, after it. The C backend stores a constant
-    /// through an `align(1)` pointer as a copy of a compound literal, `memcpy((char *)a0,
-    /// &(struct Pair_1491){...}, ...)`. No memory holds the marks of the literal, so they come from
-    /// its text.
+    /// The marks of a `memset`, a `memcpy` or a `memmove`, after it. The C backend can store a constant
+    /// through an `align(1)` pointer as a copy of a compound literal, as it does for a `?u32`:
+    /// `memcpy((char *)a0, &(struct opt_u32_177){...}, ...)`. No memory holds the marks of the literal,
+    /// so they come from its text.
     fn memory(parts: *Parts, copy: memory_call.MemoryCall) Allocator.Error!void {
         if (copy.kind == .set) {
             const value: u8 = if (std.mem.eql(u8, copy.value, "0xaa")) '1' else '0';

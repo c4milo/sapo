@@ -352,10 +352,12 @@ each one. A Zig update must check each fact again.
 - An undefined constant is written with 0xaa bytes. An integer, a bool, an enum and a pointer are in
   hexadecimal, as `UINT32_C(0xaaaaaaaa)` and `-INT32_C(0x55555556)`, and a defined integer is in
   decimal. An array of bytes is a string of `\252`, and so is a defined array of 0xaa bytes.
-- The target of an `align(1)` pointer has a typedef of its own, `typedef zig_under_align(1) uint32_t
-  aligned__1_u32_8;`. A load or a store through the pointer is a `memcpy`, and a store of a constant
-  copies a compound literal: `memcpy((char *)a0, &(struct opt_u32_177){...}, sizeof(...));`. A test of
-  an optional still reads its field directly, `a0->is_null`.
+- A pointer can have less alignment than the type of its target, as `*align(1) u32` has. The target
+  then has a typedef of its own, `typedef zig_under_align(1) uint32_t aligned__1_u32_8;`. A load or a
+  store of an integer through the pointer is a `memcpy`. A store of a constant can copy a global,
+  `&__anon_344`, or a compound literal. For a `?u32`, it is `memcpy((char *)a0, &(struct
+  opt_u32_177){...}, sizeof(...));`. An `if` that captures the payload by pointer, `if (p.*) |*x|`,
+  reads the field of the optional directly, `a0->is_null`.
 - A local with an alignment of its own has it before the name, ` uint32_t zig_align(64) t0;`, and a
   global has it before the type, `static zig_align(64) uint32_t limit__430 = UINT32_C(0xaaaaaaaa);`.
 - A `@memcpy` of a slice is one line, `if (t1.len != 0) memcpy(t1.ptr, t2, t1.len *
@@ -422,8 +424,9 @@ shows the inline function's line. Each check keeps its own property; only its po
   the column of the last `/* file:<line>:<column> */` give the place, and the name of the enum in
   the comment of its typedef gives the type. The typedef of a function or of an aligned enum can name
   an enum too, so the driver reads the name that the typedef declares. The numbers of `__anon_<n>`,
-  `__struct_<n>` and the like differ between two compiles, so both names leave them out. The C name
-  of an error gives its number.
+  `__struct_<n>` and the like differ between two compiles. So the driver removes them from the name
+  of the function and from the name of the enum in the comment. The C name of an error gives its
+  number.
   - A copy of a number to a local of the enum is an `@enumFromInt`. The check follows it.
   - A call of `zig_tagName_<enum>` is a `@tagName`. The check of its argument comes before it.
   - A `switch` of an enum, and each `goto` to a labeled `switch`, takes its check before it.

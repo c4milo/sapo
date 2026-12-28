@@ -308,8 +308,8 @@ fn is_high(limit: *const Limit) bool {
     return limit.value > 100;
 }
 
-/// The slip: no store gives `limit` its value, so its copy holds an undefined value. `limit` has the
-/// alignment of a cache line.
+/// The slip: no store gives `limit.value` a value, so the `value` of the copy is undefined too.
+/// `limit` has the alignment of a cache line.
 pub fn proof_copy_of_aligned_limit_reads_undefined() void {
     var limit: Limit align(64) = .{ .value = undefined, .unit = 1 };
     limit.unit = sapo.any(u8);

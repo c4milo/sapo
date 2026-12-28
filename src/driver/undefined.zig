@@ -177,7 +177,7 @@ fn without_storage(arena: Allocator, declaration: []const u8) Allocator.Error![]
     var words = std.mem.splitScalar(u8, declaration, ' ');
     var type_words: std.ArrayList([]const u8) = .empty;
     while (words.next()) |word| {
-        if (std.mem.eql(u8, word, "static") or std.mem.eql(u8, word, "zig_threadlocal") or c_text_alignment.is_alignment(word)) continue;
+        if (std.mem.eql(u8, word, "static") or std.mem.eql(u8, word, "zig_threadlocal") or c_text_alignment.starts_with_alignment(word)) continue;
         try type_words.append(arena, word);
     }
     return std.mem.join(arena, " ", type_words.items);
