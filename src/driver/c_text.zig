@@ -5,6 +5,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const c_text_marks = @import("c_text_marks.zig");
+const c_text_alignment = @import("c_text_alignment.zig");
 
 /// A C function: its definition line and the lines of its body.
 pub const Function = struct {
@@ -73,14 +74,14 @@ pub fn locals(arena: Allocator, function: Function) Allocator.Error![]const Vari
     return variables.items;
 }
 
-/// The local that `line` declares, as ` uint8_t *t10 zig_nonstring;` does, or null. ` return t3;`
-/// declares no local.
+/// The local that `line` declares, as ` uint8_t *t10 zig_nonstring;` and ` uint32_t zig_align(64) t0;`
+/// do, or null. ` return t3;` declares no local.
 pub fn local_of_line(line: []const u8) ?Variable {
     if (line.len < 2 or line[0] != ' ' or line[1] == ' ' or !std.mem.endsWith(u8, line, ";")) return null;
     if (std.mem.startsWith(u8, line, " return ")) return null;
-    if (std.mem.indexOfAny(u8, line, "=(\"") != null) return null;
+    if (std.mem.indexOfAny(u8, line, "=\"") != null) return null;
     const variable = variable_of(without_attributes(std.mem.trim(u8, line[0 .. line.len - 1], " "))) orelse return null;
-    return if (is_local_name(variable.name)) variable else null;
+    return if (is_local_name(variable.name) and std.mem.indexOfScalar(u8, variable.type_name, '(') == null) variable else null;
 }
 
 /// Whether `type_name`, a type of `Variable`, is a pointer type.
@@ -99,12 +100,12 @@ fn without_attributes(text: []const u8) []const u8 {
 }
 
 /// The name and the type of `uint8_t *const a0`: the last identifier, and the text before it
-/// without its top-level `const`.
+/// without its alignment and its top-level `const`.
 fn variable_of(text: []const u8) ?Variable {
     var start = text.len;
     while (start > 0 and is_identifier_byte(text[start - 1])) start -= 1;
     if (start == text.len or start == 0) return null;
-    var type_name = std.mem.trimEnd(u8, text[0..start], " ");
+    var type_name = c_text_alignment.without_alignment(std.mem.trimEnd(u8, text[0..start], " "));
     if (std.mem.endsWith(u8, type_name, "const")) type_name = std.mem.trimEnd(u8, type_name[0 .. type_name.len - "const".len], " ");
     return .{ .name = text[start..], .type_name = type_name };
 }
@@ -389,7 +390,7 @@ const sample =
     \\static uint64_t f__341(uint32_t const a0, struct slice_u8_1 const *const a1, uint8_t *const a2 zig_nonstring) {
     \\ uint64_t t0;
     \\ uint8_t *t10 zig_nonstring;
-    \\ struct tuple_2_u64_u1_2 t6;
+    \\ struct tuple_2_u64_u1_2 zig_align(64) t6;
     \\#line 4 "/w/p.zig"
     \\ t0 = UINT64_C(0);
     \\ /* dbg_var_ptr:total */
@@ -431,7 +432,7 @@ test "parameters and locals give each name with its type, without the top-level 
     try testing.expectEqualStrings("struct tuple_2_u64_u1_2", declared[2].type_name);
     for (found, [_]bool{ false, true, true }) |parameter, pointer| try testing.expectEqual(pointer, is_pointer_type(parameter.type_name));
     try testing.expect(!is_pointer_type(declared[0].type_name));
-    try testing.expectEqual(null, local_of_line(" return t3;"));
+    for ([_][]const u8{ " return t3;", " (void)t3;" }) |line| try testing.expectEqual(null, local_of_line(line));
     try testing.expectEqual(0, (try parameters(arena, (try find(arena, sample, "f__3410")).?)).len);
 }
 

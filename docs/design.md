@@ -352,6 +352,12 @@ each one. A Zig update must check each fact again.
 - An undefined constant is written with 0xaa bytes. An integer, a bool, an enum and a pointer are in
   hexadecimal, as `UINT32_C(0xaaaaaaaa)` and `-INT32_C(0x55555556)`, and a defined integer is in
   decimal. An array of bytes is a string of `\252`, and so is a defined array of 0xaa bytes.
+- The target of an `align(1)` pointer has a typedef of its own, `typedef zig_under_align(1) uint32_t
+  aligned__1_u32_8;`. A load or a store through the pointer is a `memcpy`, and a store of a constant
+  copies a compound literal: `memcpy((char *)a0, &(struct opt_u32_177){...}, sizeof(...));`. A test of
+  an optional still reads its field directly, `a0->is_null`.
+- A local with an alignment of its own has it before the name, ` uint32_t zig_align(64) t0;`, and a
+  global has it before the type, `static zig_align(64) uint32_t limit__430 = UINT32_C(0xaaaaaaaa);`.
 - A `@memcpy` of a slice is one line, `if (t1.len != 0) memcpy(t1.ptr, t2, t1.len *
   sizeof(uint8_t));`.
 - A `@memset` of a slice of bytes has no such `if`: `memset(t1.ptr, UINT8_C(0), t1.len);`. CBMC

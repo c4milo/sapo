@@ -368,6 +368,7 @@ test {
     _ = @import("undefined_statement.zig");
     _ = @import("rewrite_writer.zig");
     _ = @import("c_text_marks.zig");
+    _ = @import("c_text_alignment.zig");
     _ = @import("report_coverage.zig");
     _ = @import("report_calls.zig");
     _ = @import("report_check.zig");

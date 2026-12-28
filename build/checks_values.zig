@@ -8,6 +8,8 @@ pub const undefined_reads = [_][]const u8{
     "examples/undefined.zig:62:18: note: [undefined] a read of undefined memory\n",
     "examples/undefined.zig:125:21: note: [undefined] a read of undefined memory\n",
     "examples/undefined.zig:229:16: note: [undefined] a read of undefined memory\n",
+    "examples/undefined.zig:267:16: note: [undefined] a read of undefined memory\n",
+    "examples/undefined.zig:308:17: note: [undefined] a read of undefined memory\n",
 };
 
 pub const copies = [_][]const u8{

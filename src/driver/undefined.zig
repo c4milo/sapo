@@ -13,6 +13,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const c_reader = @import("c_text.zig");
+const c_text_alignment = @import("c_text_alignment.zig");
 const undefined_types = @import("undefined_types.zig");
 const undefined_literal = @import("undefined_literal.zig");
 
@@ -157,13 +158,13 @@ fn global_of(arena: Allocator, line: []const u8) Allocator.Error!?Global {
     if (line.len == 0 or line[0] == ' ' or line[0] == '#' or !std.mem.endsWith(u8, line, ";")) return null;
     const equals = std.mem.indexOf(u8, line, " = ") orelse return null;
     var declaration = line[0..equals];
-    if (std.mem.indexOfAny(u8, declaration, "()[") != null) return null;
     var start = declaration.len;
     while (start > 0 and c_reader.is_identifier_byte(declaration[start - 1])) start -= 1;
     if (start == 0 or start == declaration.len) return null;
     const name = declaration[start..];
     declaration = std.mem.trim(u8, declaration[0..start], " ");
     const stored = try without_storage(arena, declaration);
+    if (std.mem.indexOfAny(u8, stored, "()[") != null) return null;
     const type_name = if (std.mem.endsWith(u8, stored, " const")) stored[0 .. stored.len - " const".len] else stored;
     if (type_name.len == 0 or std.mem.endsWith(u8, std.mem.trimEnd(u8, type_name, " "), "*") or std.mem.endsWith(u8, type_name, "*const")) return null;
     const mask = try undefined_literal.mask(arena, line[equals + " = ".len .. line.len - 1]) orelse return null;
@@ -171,13 +172,12 @@ fn global_of(arena: Allocator, line: []const u8) Allocator.Error!?Global {
     return .{ .name = name, .type_name = type_name, .mask = mask };
 }
 
-/// The type of a global's `declaration`, without `static` and the attributes of zig.h, such as
-/// `zig_threadlocal`.
+/// The type of a global's `declaration`, without `static`, `zig_threadlocal` and the alignment.
 fn without_storage(arena: Allocator, declaration: []const u8) Allocator.Error![]const u8 {
     var words = std.mem.splitScalar(u8, declaration, ' ');
     var type_words: std.ArrayList([]const u8) = .empty;
     while (words.next()) |word| {
-        if (std.mem.eql(u8, word, "static") or std.mem.startsWith(u8, word, "zig_")) continue;
+        if (std.mem.eql(u8, word, "static") or std.mem.eql(u8, word, "zig_threadlocal") or c_text_alignment.is_alignment(word)) continue;
         try type_words.append(arena, word);
     }
     return std.mem.join(arena, " ", type_words.items);
@@ -302,6 +302,7 @@ const sample =
     \\static struct State_177 const fixed__215 = {{"\252\252\252\252"},UINT8_C(0)};
     \\static zig_threadlocal uint32_t stage__166 = UINT32_C(0xaaaaaaaa);
     \\static uint32_t count__167 = UINT32_C(3);
+    \\static zig_align(64) struct zig_limits_Pair_9 limit__168 = {UINT32_C(0xaaaaaaaa),UINT8_C(1)};
     \\static zig_cold struct slice_u8_51 last__3(struct slice_u8_51 const a0, uint32_t const a1) {
     \\ uint32_t t0;
     \\ memset(&t0, 0xaa, sizeof(uint32_t));
@@ -330,11 +331,13 @@ test "read gives the holders of each struct result and parameter, the tracked lo
     try testing.expectEqual(1, program.tracked.get("last__3").?.len);
     try testing.expect(program.entries.contains("entry__9"));
     try testing.expect(!program.entries.contains("marker__2"));
-    try testing.expectEqual(3, program.globals.items.len);
+    try testing.expectEqual(4, program.globals.items.len);
     try testing.expectEqualStrings("state__214", program.globals.items[0].name);
     try testing.expectEqualStrings("fixed__215", program.globals.items[1].name);
     try testing.expectEqualStrings("struct State_177", program.globals.items[1].type_name);
     try testing.expectEqualStrings("uint32_t", program.globals.items[2].type_name);
+    try testing.expectEqualStrings("limit__168", program.globals.items[3].name);
+    try testing.expectEqualStrings("struct zig_limits_Pair_9", program.globals.items[3].type_name);
 }
 
 test "the pieces outside each function declare each holder and give each global its marks" {
