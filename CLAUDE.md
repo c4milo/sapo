@@ -273,6 +273,8 @@ does not compile counts as neither.
 - `README.md`: what Sapo is, a first proof, the install, and what a proof covers and trusts.
   `docs/guide.md`: each feature in detail, and the reference of the library and its options. A
   new feature takes a section in the guide and a row in the README's table of features.
+- `REVIEW.md`: who reviews a pull request, and what stops a merge. Read it before you review one or ask
+  for a review.
 - `docs/design.md`: how Sapo works, and the facts of the C backend it reads.
 - `docs/decisions.md`: numbered decisions, each with the alternatives it beat. An entry marked
   **owner** waits on a ruling.
