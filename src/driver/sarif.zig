@@ -75,7 +75,7 @@ pub fn write(out: *Io.Writer, features: CpuFeatures, category: []const u8, rules
         .results = results,
     }} };
     var encoder: json.ValueEncoder(Log) = undefined;
-    encoder.init(.{ .framing = .text, .whitespace = .minified, .null_members = .omitted }, features);
+    encoder.init(.{ .framing = .text, .escapes = .required, .whitespace = .minified, .null_members = .omitted }, features);
     var buffer: [buffer_len]u8 = undefined;
     while (true) {
         const progress = try encoder.encode(&log, &buffer);
